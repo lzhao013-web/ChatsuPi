@@ -12,7 +12,7 @@ index 920e9a22eb8feca51f34fff5d7bfd0d53792c0ff..79465ba8945ae2a27cc0cebf14229329
      };
  }
 diff --git a/dist/auth/oauth/openai-chatgpt.js b/dist/auth/oauth/openai-chatgpt.js
-index 332f8c11b609fe08662af24d5d427760da7f6431..aaf828e7264c6416234dfd4ddb77dd4ff841b840 100644
+index db20b0d86ae8d27edae4b961279e2ece585e6082..ac43cb5527b5d523df2ca5988e05664bd54b7212 100644
 --- a/dist/auth/oauth/openai-chatgpt.js
 +++ b/dist/auth/oauth/openai-chatgpt.js
 @@ -107,8 +107,8 @@ function startCallbackServer(expectedState) {
@@ -72,10 +72,10 @@ index 332f8c11b609fe08662af24d5d427760da7f6431..aaf828e7264c6416234dfd4ddb77dd4f
      catch (error) {
          if (interaction.signal.aborted)
 diff --git a/dist/auth/types.d.ts b/dist/auth/types.d.ts
-index 43d80167d99804c71b9384184f20f99f0c9a0617..a1393924543602a552ff7533b3267518a70d575b 100644
+index e27675c509bee5717b2f77c9dbf0d961ed13da78..ff80c32bd67cd8782ea38381550e50d5218b5011 100644
 --- a/dist/auth/types.d.ts
 +++ b/dist/auth/types.d.ts
-@@ -200,6 +200,7 @@ export interface ApiKeyAuth {
+@@ -251,6 +251,7 @@ export interface ApiKeyAuth {
  }
  /** App-supplied context for `Models.login`. */
  export interface LoginOptions {
@@ -83,7 +83,7 @@ index 43d80167d99804c71b9384184f20f99f0c9a0617..a1393924543602a552ff7533b3267518
      /**
       * Returns the stable ID of this app installation, e.g. sent to OpenAI as its
       * agent host ID. Called only by login flows that need it, so apps can create
-@@ -231,7 +232,7 @@ export interface OAuthAuth {
+@@ -282,7 +283,7 @@ export interface OAuthAuth {
       * Exchange the refresh token. Network call; throws on failure
       * (invalid_grant etc.). `Models` runs this under the store lock.
       */

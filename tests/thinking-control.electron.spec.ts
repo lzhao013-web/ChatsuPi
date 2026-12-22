@@ -137,7 +137,7 @@ test('自动识别随未保存的模型 ID 更新并区分目录匹配、不支�
   const status = card.getByRole('status')
   const modelId = card.getByRole('textbox', { name: '供应商模型 ID', exact: true })
   await expect(status).toContainText('填写模型 ID')
-  await modelId.fill('gpt-5')
+  await modelId.fill('gpt-5.1')
   await expect(status).toContainText('Pi 目录已匹配 · OpenAI reasoning_effort')
   await expect(status).toContainText('高')
   await modelId.fill('gpt-4o')

@@ -2,7 +2,7 @@
 
 ## ChatGPT 订阅的请求代理
 
-`@earendil-works/pi-ai@1.10.0` 的 ChatGPT 登录和凭据刷新原本直接调用全局 `fetch`。补丁让登录时的 `LoginOptions.fetch` 和刷新时的 `OAuthAuth.refresh` 第三个参数传到令牌请求。未传入时仍使用全局 `fetch`。补丁不改变授权回调、令牌解析和刷新锁。
+`@earendil-works/pi-ai@1.11.0` 的 ChatGPT 登录和凭据刷新原本直接调用全局 `fetch`。补丁让登录时的 `LoginOptions.fetch` 和刷新时的 `OAuthAuth.refresh` 第三个参数传到令牌请求。未传入时仍使用全局 `fetch`。补丁不改变授权回调、令牌解析和刷新锁。
 
 桌面端使用当前连接的网络设置换取登录令牌。每次运行用同一个 `fetch` 刷新凭据和请求模型，禁止跟随重定向。升级 Pi 时，检查 SDK 是否已支持这两个入口，并验证延迟加载的 OAuth 实现仍会转发网络参数：
 
