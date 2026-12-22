@@ -186,8 +186,9 @@ export const guideTopics = [
   {
     topic: 'speech', title: '角色语音、音色与自动朗读', keywords: 'TTS 配音 参考录音 克隆 台词 播放 generate_speech',
     lines: [
-      'show_local_settings 的 page:"speech-service" 提供语音合成入口。先选服务、保存凭据、建立匹配的音色。云端用预置或已有私有音色；本地参考录音在本机导入有权使用的 MP3/WAV 并填逐字稿。',
-      '查 global / speechService 和 voiceLibrary；在实体装配 character-speech，config.voiceId 用音色库 ID。旧会话须纳入启用。换服务后检查音色匹配，地址变化后重新选择自动朗读模式。',
+      'show_local_settings 的 page:"speech-service" 提供语音合成入口。先选服务、保存凭据、建立匹配的音色。云端可手填音色 ID，支持目录的服务可点「获取音色列表」。audio.cpp 需导入有权使用的 MP3/WAV 并填逐字稿。GPT-SoVITS 需提供服务端录音路径。',
+      'MiniMax 的复刻、设计音色尚未正式合成时可手填 voice_id。只有录音时，用户可在音色库点「复刻音色」，确认后才上传 10 至 30 秒录音。7 天内未正式合成会被删除。首次正式合成会收取复刻费，生成试听也算。',
+      '查 global / speechPresets、defaultSpeechPresetId 和 voiceLibrary。在实体装配 character-speech，config.presetId 指定语音预设 ID，省略时跟随全局默认。config.voiceId 用匹配服务的音色库 ID。旧会话须纳入启用，预设或地址变化后重新选择自动朗读模式。',
       '手动配音：开场白或已完成回复的「更多消息操作 → 生成语音」可编辑提取的台词。自动配音：在「会话设置 → 对话显示 → 角色语音」选择自动生成或生成并播放，只处理之后完成的回复，没有台词跳过。改 session / speech 前查 schema。',
       'generate_speech 用主音色朗读指定台词，独立于自动配音；核对服务、台词和授权，不会自动播放。例：“用主音色播报列车即将进站，再投递到站内广播。”带 slot 的音频区可用 update_panel 的 placements 接收。',
     ],

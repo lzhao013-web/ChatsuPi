@@ -6,7 +6,7 @@
 
 | 层级 | 类型与入口 | 内容 | 唯一存储 |
 | --- | --- | --- | --- |
-| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、角色设定库、应用背景、随机源库、世界书库、状态面板库、语音服务、聊天偏好、实验性模块显示偏好、默认选择、全局修订版本 | config/global/config.json |
+| 全局 | GlobalConfiguration，global.save | 全局连接、模型配置、多份用户人设、角色设定库、应用背景、随机源库、世界书库、状态面板库、绘图预设、语音预设、音色库、聊天偏好、实验性模块显示偏好、默认选择、全局修订版本 | config/global/config.json |
 | 全局预设 | GlobalPreset、ModuleTemplate，preset.* | 创建实体时使用的模块组合，不参与运行时继承 | config/global/presets.json |
 | 模块目录 | ModuleDescriptor | 可信模块元数据与表单描述，不是用户配置副本 | 模块定义，启动时注册 |
 | 全局凭据 | connection.key、connection.chatgpt、search.key | 模型连接 Key、ChatGPT 登录凭据、Tavily/Exa Key | data/credentials/vault.sqlite，safeStorage 加密 |
@@ -170,7 +170,9 @@ OpenCode Go 优先使用已获取的官方目录，其余目录随 `@earendil-wo
 
 ### 绘图与语音服务
 
-内置云服务固定使用官方地址。绘图凭据与语音凭据独立加密，自定义兼容接口的凭据还按完整根地址区分。`speechService` 保留本地地址、模型和按供应商保存的云服务配置，未选云服务的旧配置仍使用 audio.cpp。云端音色存服务标识和音色 ID，兼容接口还存根地址。实体和预设引用音色库条目，不复制录音或凭据。会话的自动朗读选择绑定模块、服务和目标地址。
+内置云服务固定使用官方地址。绘图凭据与语音凭据独立加密，自定义兼容接口的凭据还按完整根地址区分。`speechPresets` 按 ID 保存语音服务、模型和朗读参数，`defaultSpeechPresetId` 指定全局默认。首次启动时，旧 `speechService` 中各供应商的配置分别迁入预设，默认选择沿用原先启用的服务。
+
+「角色语音」模块的 `presetId` 省略时跟随全局默认。显式绑定的预设丢失时不能改用其他服务。导入时确认跳过缺失的语音预设会写入 `null`，须重新选择。云端音色保存服务标识和音色 ID。豆包、硅基流动、OpenRouter 和百炼音色还绑定模型或资源 ID。百炼音色同时绑定工作空间地址。兼容接口和 GPT-SoVITS 音色绑定服务根地址。GPT-SoVITS 使用服务端录音路径、参考语种和文本。MiniMax 复刻成功后只把新音色 ID 加入本机音色库，不把参考录音和逐字稿复制给新音色。实体和预设引用音色库条目，不复制录音或凭据。会话自动朗读绑定模块实例、语音预设、服务和目标地址。旧会话没有预设 ID 时仍核对原有的模块实例、服务和地址。
 
 ### 角色设定库与本地设定
 
