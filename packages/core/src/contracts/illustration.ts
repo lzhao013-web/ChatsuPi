@@ -9,7 +9,7 @@ export * from './drawing-parameters'
 import type { EntityAppearance } from './appearance'
 
 import { mediaBaseUrl } from './media-endpoint'
-export { mediaCredentialScope, mediaRoot } from './media-endpoint'
+export { mediaBaseUrl, mediaCredentialScope, mediaRoot } from './media-endpoint'
 
 export const imageServices = {
   comfy: '本机 ComfyUI', webui: '本机 Stable Diffusion WebUI', openai: 'OpenAI Images', google: 'Google Gemini',
@@ -179,5 +179,6 @@ export interface IllustrationApi {
   draftSources(target: ImageTarget): Promise<SceneDraftSources>
   draft(target: ImageTarget, input: SceneDraft, modelProfileId?: string): Promise<string>
   draw(target: ImageTarget, drawing: ManualDrawing): Promise<void>
+  hasKey(service: z.infer<typeof cloudService>, baseUrl?: string): Promise<boolean>
   saveKey(service: z.infer<typeof cloudService>, key: string, baseUrl?: string): Promise<void>
 }

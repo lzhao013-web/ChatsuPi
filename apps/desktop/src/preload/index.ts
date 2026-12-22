@@ -82,6 +82,7 @@ const drawing: import('@chatsupi/core/illustration').IllustrationApi = {
   draftSources: (target) => invoke(drawingChannels.draftSources, target),
   draft: (target, input, modelProfileId) => invoke(drawingChannels.draft, target, input, modelProfileId),
   draw: (target, request) => invoke(drawingChannels.draw, target, request),
+  hasKey: (service, url) => invoke(drawingChannels.hasKey, service, url),
   saveKey: (service, key, url) => invoke(drawingChannels.saveKey, service, key, url),
 }
 contextBridge.exposeInMainWorld('drawing', drawing)

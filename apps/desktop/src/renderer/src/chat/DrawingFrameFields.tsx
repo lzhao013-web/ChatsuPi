@@ -26,7 +26,7 @@ export function DrawingFrameSelect({ layer, preset, limits, value, set }: FrameP
     else if (limits.tiers?.includes(s)) set({ tier: s })
     else set({ ratio: s })
   }
-  return <label className={layer === '预设' ? 'image-preset-ratio' : undefined}>{layer}画幅<select value={selected} onChange={e => change(e.target.value)}>
+  return <label>{layer}画幅<select value={selected} onChange={e => change(e.target.value)}>
     <option value="">{fallback(layer, preset, limits)}</option>
     {limits.tiers?.map(t => <option key={t} value={t}>{t} · 自动比例</option>)}
     {ratios.map(r => <option key={r} value={r}>{r}{limits.sizes?.[r] && ` · ${limits.sizes[r].join(' × ')}`}</option>)}

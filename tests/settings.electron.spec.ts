@@ -924,7 +924,14 @@ test('云媒体按服务和模型显示字段，试听与会话配音只发送�
   await d.getByLabel('预设画幅').selectOption(''); await expect(d.getByLabel('预设画幅')).toHaveCount(0)
   await d.getByRole('button', { name:'新建绘图预设' }).click()
   await page.getByRole('dialog', { name:'选择绘图服务' }).getByRole('button', { name:'自定义兼容接口' }).click()
-  await d.getByLabel('绘图服务根地址').fill('http://127.0.0.1:8101/v1'); await d.getByLabel('模型 ID',{exact:true}).fill('custom/test')
+  const address = d.getByLabel('绘图服务根地址')
+  await address.fill('http://127.0.0.1:8101/v1'); await d.getByLabel('模型 ID',{exact:true}).fill('custom/test')
+  const credential = d.getByRole('region', { name: '自定义兼容接口 服务凭据' })
+  await credential.getByLabel('自定义兼容接口 API Key').fill('drawing-only')
+  await credential.getByRole('button', { name: '保存此服务凭据' }).click(); await expect(credential).toContainText('已保存 API Key')
+  await address.fill('http://127.0.0.1:8101/other'); await expect(credential).toContainText('未保存 API Key')
+  await expect(credential.getByRole('button', { name: '移除此服务凭据' })).toBeHidden()
+  await address.fill('http://127.0.0.1:8101/v1/'); await expect(credential).toContainText('已保存 API Key')
   await d.getByRole('button', { name:'语音合成', exact:true }).click()
   const provider = d.getByLabel('语音供应商')
   await provider.selectOption('compatible'); await d.getByLabel('语音服务根地址').fill('http://127.0.0.1:8102/v1'); await d.getByLabel('语音模型 ID').fill('test-voice')
@@ -1018,7 +1025,6 @@ test('绘图预设的参数共用列线，可用宽度不足时单列展示', as
   const parameters = dialog.getByRole('region', { name: '预设参数' })
   const boxes = () => Promise.all([
     parameters.getByLabel('预设名称', { exact: true }),
-    parameters.getByRole('combobox', { name: '默认画面描述模型', exact: true }),
     parameters.getByRole('combobox', { name: '预设画幅', exact: true }),
     parameters.getByLabel('模型 ID', { exact: true }),
     parameters.getByRole('button', { name: '获取模型列表', exact: true }),
@@ -1027,18 +1033,16 @@ test('绘图预设的参数共用列线，可用宽度不足时单列展示', as
   for (const width of [1280, 1000, 480]) {
     await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 840), width)
     await page.setViewportSize({ width, height: 840 })
-    const [name, draft, ratio, model, discover] = await boxes()
-    for (const field of [draft, model]) {
+    const [name, ratio, model, discover] = await boxes()
+    for (const field of [ratio, model]) {
       expect(field.x).toBeCloseTo(name.x, 1)
       expect(field.width).toBeCloseTo(name.width, 1)
     }
     if (width > 480) {
-      expect(discover.x).toBeCloseTo(ratio.x, 1)
-      expect(discover.width).toBeCloseTo(ratio.width, 1)
+      expect(discover.x).toBeGreaterThan(model.x + model.width)
       expect(discover.y).toBeCloseTo(model.y, 1)
     } else {
-      expect(ratio.x).toBeCloseTo(name.x, 1)
-      expect(ratio.y).toBeGreaterThan(draft.y + draft.height)
+      expect(ratio.y).toBeGreaterThan(discover.y + discover.height)
       expect(discover.y).toBeGreaterThan(model.y + model.height)
       expect(discover.x).toBeCloseTo(name.x, 1)
     }
@@ -1062,24 +1066,28 @@ test('绘图预设按名称选择，编辑草稿随预设切换保留，服务�
   await add.click(); await picker.getByRole('button', { name: '本机 ComfyUI' }).click()
   await dialog.getByLabel('预设名称').fill('本机草稿')
   await dialog.getByLabel('API 格式工作流').fill('{"6":{"class_type":"CLIPTextEncode","inputs":{"text":"%prompt%"}},"9":{"class_type":"SaveImage","inputs":{}}}')
+  const draftSettings = dialog.getByText('画面描述拟写', { exact: true })
   const draftPrompt = dialog.getByRole('textbox', { name: '拟写提示词', exact: true })
+  await expect(draftPrompt).toBeHidden(); await draftSettings.click()
   await draftPrompt.fill('为本机模型用英文拟写。')
   await expect(dialog.getByRole('heading', { name: /服务凭据/ })).toHaveCount(0)
   await add.click(); await expect(picker).toHaveCSS('opacity', '1')
   await captureWindow(app, test.info().outputPath('drawing-preset-service-picker.png'))
   await picker.getByRole('button', { name: 'OpenAI Images', exact: true }).click()
   await dialog.getByLabel('预设名称').fill('云端草稿')
-  await expect(draftPrompt).toHaveValue('')
+  await draftSettings.click(); await expect(draftPrompt).toHaveValue('')
   await draftPrompt.fill('为云端模型用中文拟写。')
   const credentials = dialog.getByRole('region', { name: 'OpenAI Images 服务凭据' })
   await expect(credentials.getByText('独立保存')).toBeVisible()
   await expect(dialog.getByRole('region', { name: '预设参数' }).getByLabel('预设名称')).toHaveValue('云端草稿')
   const key = credentials.getByLabel('OpenAI Images API Key')
   const back = list.getByRole('button', { name: '返回绘图预设列表' })
+  await expect(credentials).toContainText('未保存 API Key')
   await key.fill('synthetic-draft'); await expect(back).toBeDisabled()
   await expect(add).toBeDisabled()
   await credentials.getByRole('button', { name: '保存此服务凭据' }).click()
-  await expect(key).toHaveValue(''); expect((await load()).global.imagePresets ?? []).toHaveLength(0)
+  await expect(key).toHaveValue(''); await expect(credentials).toContainText('已保存 API Key')
+  expect((await load()).global.imagePresets ?? []).toHaveLength(0)
   const vault = new DatabaseSync(join(profile, 'data', 'credentials', 'vault.sqlite'), { readOnly: true })
   try {
     const saved = vault.prepare('SELECT 1 FROM credentials WHERE id = ?')
@@ -1093,13 +1101,14 @@ test('绘图预设按名称选择，编辑草稿随预设切换保留，服务�
     await remove.click(); await confirm.getByRole('button', { name: '移除凭据', exact: true }).click()
     await expect(dialog.getByText('绘图凭据已移除', { exact: true })).toBeVisible()
     expect(saved.get('drawing:openai')).toBeUndefined()
+    await expect(credentials).toContainText('未保存 API Key')
   } finally { vault.close() }
   await back.click(); await list.getByRole('button', { name: /本机草稿/ }).click()
   await expect(dialog.getByLabel('预设名称')).toHaveValue('本机草稿'); await expect(key).toHaveCount(0)
-  await expect(draftPrompt).toHaveValue('为本机模型用英文拟写。')
+  await draftSettings.click(); await expect(draftPrompt).toHaveValue('为本机模型用英文拟写。')
   await back.click(); await list.getByRole('button', { name: /云端草稿/ }).click()
   await expect(key).toHaveValue(''); await expect(dialog.getByLabel('预设名称')).toHaveValue('云端草稿')
-  await expect(draftPrompt).toHaveValue('为云端模型用中文拟写。')
+  await draftSettings.click(); await expect(draftPrompt).toHaveValue('为云端模型用中文拟写。')
   await captureWindow(app, test.info().outputPath('drawing-resource-editor-dark.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
   await page.setViewportSize({ width: 480, height: 640 })
@@ -1118,7 +1127,7 @@ test('绘图预设按名称选择，编辑草稿随预设切换保留，服务�
   await expect(list.getByRole('button', { name: /本机草稿/ })).toHaveCount(0)
   await list.getByRole('button', { name: /云端草稿/ }).click()
   await expect(dialog.getByLabel('预设名称')).toHaveValue('云端草稿')
-  await draftPrompt.clear()
+  await draftSettings.click(); await draftPrompt.clear()
   await dialog.getByRole('button', { name: '保存全局设置' }).click()
   await expect(dialog).toBeHidden()
   expect((await load()).global.imagePresets?.map(preset => ({ name: preset.name, draftPrompt: preset.draftPrompt }))).toEqual([

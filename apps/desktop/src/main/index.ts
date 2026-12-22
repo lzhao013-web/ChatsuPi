@@ -467,7 +467,9 @@ async function bootstrap(): Promise<void> {
     assertSender(event)
     drawing.action(z.uuid().parse(sessionId), z.uuid().parse(id), z.enum(['stop', 'resume', 'dismiss']).parse(action))
   })
-  ipcMain.handle(drawingChannels.saveKey, (event, service, key, url) => { assertSender(event); credentials.saveMediaKey('drawing', mediaCredentialScope(cloudService.parse(service), z.string().optional().parse(url)), z.string().trim().max(4096).parse(key)) })
+  const drawingScope = (service: unknown, url: unknown) => mediaCredentialScope(cloudService.parse(service), z.string().optional().parse(url))
+  ipcMain.handle(drawingChannels.hasKey, (event, service, url) => { assertSender(event); return credentials.hasDrawingKey(drawingScope(service, url)) })
+  ipcMain.handle(drawingChannels.saveKey, (event, service, key, url) => { assertSender(event); credentials.saveMediaKey('drawing', drawingScope(service, url), z.string().trim().max(4096).parse(key)) })
   ipcMain.handle(speechChannels.saveKey, (event, provider, key, url) => { assertSender(event); credentials.saveMediaKey('speech', mediaCredentialScope(speechProvider.parse(provider), z.string().optional().parse(url)), z.string().trim().max(4096).parse(key)) })
   ipcMain.handle(drawingChannels.draftSources, (event, target: unknown) => {
     assertSender(event)

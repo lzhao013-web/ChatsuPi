@@ -6,7 +6,7 @@ import { ComfyEditor } from './ComfyEditor'
 import { DrawingOptions } from '../DrawingOptions'
 import { DrawingCapabilities } from './DrawingCapabilities'
 import { DrawingFrameSelect, DrawingFrameDetails } from '../DrawingFrameFields'
-import { MediaCredential } from './MediaCredential'
+import { DrawingCredential } from './MediaCredential'
 import { Dialog } from '../../components/ui/dialog'
 import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove, ResourceSwitcher, SettingsSection, SettingSwitch } from '../../components/ui/settings'
 import { ModelOptions } from '../ModelOptions'
@@ -61,8 +61,6 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
         <SettingsSection title="预设参数">
           <div className="image-preset-fields">
             <label>预设名称<input value={preset.name} onChange={e => save({ ...preset, name: e.target.value })} /></label>
-            <label>默认画面描述模型<select value={preset.draftModelProfileId ?? ''} onChange={e => save({ ...preset, draftModelProfileId: e.target.value || undefined })}><option value="">跟随会话模型</option><ModelOptions config={config} /></select></label>
-            {frame && <DrawingFrameSelect {...frame} />}
             {preset.service !== 'comfy' && <>
               {preset.service === 'compatible' && <>
                 <label>绘图服务根地址<input disabled={!!key} value={preset.baseUrl} placeholder="https://example.com/v1" onChange={e => save({ ...preset, baseUrl: e.target.value })} /></label>
@@ -72,11 +70,13 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
               </>}
               {preset.service === 'dashscope' && <label>业务空间 ID<input value={preset.workspace} onChange={e => save({ ...preset, workspace: e.target.value })} /></label>}
               {preset.service === 'webui' && <label>本机端口<input type="number" min={1} max={65535} value={preset.port || ''} onChange={e => save({ ...preset, port: Number(e.target.value) })} /></label>}
+              {preset.service !== 'webui' && <DrawingCredential key={preset.service === 'compatible' ? preset.baseUrl : preset.service} preset={preset} value={key} update={updateKey} act={act} />}
               <DrawingModelDiscovery preset={preset} current={preset.model} pendingKey={!!key} choose={(model, catalog) => save({ ...preset, model, ...(preset.service === 'openrouter' && catalog && { catalog }) })}
                 field={<label>{preset.service === 'webui' ? 'Checkpoint（留空使用当前模型）' : '模型 ID'}{models
                   ? <select value={preset.model} onChange={e => save({ ...preset, model: e.target.value })}>{models.map(id => <option key={id}>{id}</option>)}</select>
                   : <input value={preset.model} onChange={e => save({ ...preset, model: e.target.value })} />}</label>} />
             </>}
+            {frame && <DrawingFrameSelect {...frame} />}
           </div>
           {frame && <DrawingFrameDetails {...frame} params={preset.params} setParams={params => save({ ...preset, params })} />}
           {preset.service === 'webui' && <p className="hint">需要在本机开启 WebUI 的 --api。选一张参考图使用图生图，不选则使用文生图。</p>}
@@ -93,16 +93,18 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
           {problem && <p role="alert" className="error-box">{problem}</p>}
         </SettingsSection>
         {preset.service === 'comfy' && <ComfyEditor preset={preset} save={save} />}
-        {preset.service !== 'comfy' && <DrawingCapabilities preset={preset} save={save} />}
         {(limits && hasExtendedSizes(preset, limits) || preset.toolSize) && <SettingSwitch label="允许角色调整扩展尺寸" description={preset.service === 'comfy' ? '允许角色在常用三种比例之外，选择其他工作流画幅。' : '开启后，角色可使用更多比例、宽高或独立档位，可能增加费用。其他绘图参数仍需单独开放。'} checked={!!preset.toolSize} change={toolSize => save({ ...preset, toolSize })} />}
         {limits && <DrawingOptions preset={preset} save={save} values={preset.params} set={params => save({ ...preset, params })} />}
-        {preset.service !== 'comfy' && preset.service !== 'webui' && <MediaCredential kind="绘图" name={imageServices[preset.service]} address={preset.service === 'compatible' ? preset.baseUrl : undefined} value={key} update={updateKey} act={act} save={value => window.drawing.saveKey(preset.service, value, preset.service === 'compatible' ? preset.baseUrl : undefined)} />}
-        <SettingsSection title="画面描述拟写">
-          <label>拟写提示词<textarea rows={4} value={preset.draftPrompt ?? ''} maxLength={sceneDraftPromptLimit}
-            onChange={e => save({ ...preset, draftPrompt: e.target.value || undefined })}
-            placeholder="例如：用英文描述成图，交代主体、动作、镜头和光线。" /></label>
-          <p className="hint">手动拟写时，这段提示词会追加到内置指令。本轮角色可用绘图工具时，它也会作为画面描述的拟写规则加入系统指令，即使不绘图也会占用上下文。应用不会把它直接加到绘图提示词里。</p>
-        </SettingsSection>
+        <details className="settings-disclosure"><summary>画面描述拟写</summary>
+          <div className="grid gap-3 mt-2">
+            <label>默认画面描述模型<select value={preset.draftModelProfileId ?? ''} onChange={e => save({ ...preset, draftModelProfileId: e.target.value || undefined })}><option value="">跟随会话模型</option><ModelOptions config={config} /></select></label>
+            <label>拟写提示词<textarea rows={4} value={preset.draftPrompt ?? ''} maxLength={sceneDraftPromptLimit}
+              onChange={e => save({ ...preset, draftPrompt: e.target.value || undefined })}
+              placeholder="例如：用英文描述成图，交代主体、动作、镜头和光线。" /></label>
+            <p className="hint">用于指导手动拟写和角色绘图，不直接加入成图提示词。角色可用绘图工具时，这段要求会加入系统指令，即使不绘图也占用上下文。</p>
+          </div>
+        </details>
+        {preset.service !== 'comfy' && <DrawingCapabilities preset={preset} save={save} />}
         <div className="settings-danger-zone">
           <span className="hint">移除后不影响已保存的聊天插画，保存全局设置后生效。</span>
           <ResourceRemove disabled={!!key} onClick={() => {
