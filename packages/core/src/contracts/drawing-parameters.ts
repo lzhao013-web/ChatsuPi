@@ -2,9 +2,9 @@ import { z } from 'zod'
 import type { ImagePreset } from './illustration'
 import { comfyInputs, type ComfyInput } from './comfy-workflow'
 import { providerLimits, routerCatalog } from './drawing-capabilities'
+import { parameterKey as key, checkMediaExtra, mediaScalars, mediaExtras } from './media-extras'
 
-const key = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/).refine(k => !Object.hasOwn(Object.prototype, k) && k !== 'prototype')
-export const drawingParams = z.record(key, z.union([z.string().max(4096), z.number(), z.boolean()])).refine(v => Object.keys(v).length <= 64, '最多设置 64 个绘图参数。')
+export const drawingParams = mediaScalars.refine(v => Object.keys(v).length <= 64, '最多设置 64 个绘图参数。')
 export type DrawingParams = z.infer<typeof drawingParams>
 export const comfyControl = z.strictObject({
   key, label: z.string().trim().min(1).max(80), field: z.string().min(1), nodeId: z.string().min(1),
@@ -159,15 +159,8 @@ export function resolveParams(p: ImagePreset, overrides: DrawingParams = {}, sou
 // 兼容协议只允许额外标量，不允许覆盖应用控制的请求内容、鉴权和投递方式。
 const reserved = /^(?:model(?:id|name)?|prompt|negativeprompt|input|contents?|messages?|generationconfig|modalities|image.*|initimages|inputreferences|references|mask|stream.*|n|count|batch.*|(?:num|n|numberof)(?:images|outputs|samples|pictures|generations)|samples?|candidatecount|responsemodalities|numimagesperprompt|niter|size|width|height|aspectratio|quality|background|outputformat|responseformat|tools?|user|headers?|constructor|prototype)$/i
 function checkExtra(k: string, value?: unknown) {
-  const name = k.replaceAll('_', '')
-  if (reserved.test(name) || /key|token|auth|secret|passw|cookie|credential|webhook|callback|url|script|path|file|proxy|endpoint|address|host/i.test(name) || typeof value === 'string' && /^(?:Bearer |sk-|data:|https?:\/\/)/i.test(value.trim())) throw new Error(`额外参数不允许使用 ${k} 或其值。`)
+  checkMediaExtra(reserved, k, value)
 }
 export function extraParameters(raw?: string): DrawingParams {
-  if (!raw?.trim()) return {}
-  let data: unknown
-  try { data = JSON.parse(raw) } catch { throw new Error('额外参数须为 JSON 对象。') }
-  const parsed = drawingParams.safeParse(data)
-  if (!parsed.success) throw new Error('额外参数只接受英文标识符和字符串、数字或布尔值。')
-  for (const [k, value] of Object.entries(parsed.data)) checkExtra(k, value)
-  return parsed.data
+  return mediaExtras(raw, reserved)
 }
