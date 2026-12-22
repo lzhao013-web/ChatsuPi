@@ -7,6 +7,7 @@ import { globalAppearanceSchema, type GlobalAppearance } from '@chatsupi/core/ap
 import type { ChatCommand, ChatState, SessionSummary } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { modelRemovalImpact } from '@chatsupi/core/configuration-impact'
+import { speechConnection, speechPresetSchema, voicePresetSchema } from '@chatsupi/core/speech'
 import { randomSourcesSchema } from '@chatsupi/core/random-sources'
 import { checkResolution, drawingLimits, imagePresetSchema, resolutionKey, resolveFrame, resolveParams } from '@chatsupi/core/illustration'
 import { Button } from '../components/ui/button'
@@ -78,9 +79,10 @@ export function GlobalSettings({ state, save, scope, target }: {
     config.imagePresets !== state.global.imagePresets && JSON.stringify(config.imagePresets ?? []) !== JSON.stringify(state.global.imagePresets ?? []),
   [config.imagePresets, state.global.imagePresets])
   const speechDirty = useMemo(() =>
-    (config.speechService !== state.global.speechService && JSON.stringify(config.speechService) !== JSON.stringify(state.global.speechService))
+    config.defaultSpeechPresetId !== state.global.defaultSpeechPresetId
+    || (config.speechPresets !== state.global.speechPresets && JSON.stringify(config.speechPresets ?? []) !== JSON.stringify(state.global.speechPresets ?? []))
     || (config.voiceLibrary !== state.global.voiceLibrary && JSON.stringify(config.voiceLibrary ?? []) !== JSON.stringify(state.global.voiceLibrary ?? [])),
-  [config.speechService, config.voiceLibrary, state.global.speechService, state.global.voiceLibrary])
+  [config.speechPresets, config.defaultSpeechPresetId, config.voiceLibrary, state.global.speechPresets, state.global.defaultSpeechPresetId, state.global.voiceLibrary])
   const randomSourcesDirty = useMemo(() =>
     config.randomSources !== state.global.randomSources && JSON.stringify(config.randomSources ?? []) !== JSON.stringify(state.global.randomSources ?? []),
   [config.randomSources, state.global.randomSources])
@@ -112,7 +114,7 @@ export function GlobalSettings({ state, save, scope, target }: {
     const editor = modulePages.find((item) => item.id === id)?.editor
     if (editor === 'search-credentials') return (id === page && moduleDirty) || networkProxyDirty
     if (editor === 'image-presets') return (id === page && moduleDirty) || imagePresetsDirty
-    if (editor === 'speech-service') return speechDirty
+    if (editor === 'speech-service') return (id === page && moduleDirty) || speechDirty
     if (editor === 'random-sources') return randomSourcesDirty
     if (editor === 'character-profiles') return characterProfilesDirty
     if (editor === 'status-panels') return statusPanelsDirty
@@ -150,6 +152,20 @@ export function GlobalSettings({ state, save, scope, target }: {
     if (field) {
       setError(''); setNotice(''); setPage('budget'); setBudgetFocus({ field })
       return
+    }
+    if (speechDirty) {
+      const invalid = config.speechPresets?.find(p => {
+        if (JSON.stringify(p) === JSON.stringify(state.global.speechPresets?.find(old => old.id === p.id))) return false
+        const parsed = speechPresetSchema.safeParse(p)
+        return !parsed.success || !speechConnection(parsed.data)
+      })
+      const voice = config.voiceLibrary?.find(v => !voicePresetSchema.safeParse(v).success)
+      if (invalid || voice) {
+        setNotice(''); setError(invalid ? `语音预设「${invalid.name || '未命名'}」：请检查名称、服务地址、模型和朗读设置。` : `音色「${voice?.name || '未命名'}」：请检查名称和音色 ID。`)
+        const library = modulePages.find(item => item.editor === 'speech-service')
+        if (library) setPage(library.id)
+        return
+      }
     }
     if (imagePresetsDirty) for (const preset of config.imagePresets ?? []) {
       const previous = state.global.imagePresets?.find(p => p.id === preset.id)

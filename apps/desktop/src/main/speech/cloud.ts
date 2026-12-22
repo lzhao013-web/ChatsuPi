@@ -1,72 +1,95 @@
 import { z } from 'zod'
-import { speechAudioLimit, type CloudSpeechConnection } from '@chatsupi/core/speech'
-import { mediaErrorDetail, readMediaError } from '../media-error'
-import { modelProxyFetch, resolveProxyForUrl } from '../model-proxy'
+import { speechAudioLimit, speechExtras, type CloudSpeechConnection, type RemoteVoice } from '@chatsupi/core/speech'
+import { checkMiniMax, parseSpeechJson, readBody, speechRequest, type SpeechHttp } from './http'
+import { eventAudio, geminiAudio, type SpeechBytes } from './provider-audio'
 
-async function readBody(response: Response, limit: number) {
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error('语音服务未返回内容。')
-  const chunks: Uint8Array[] = []; let size = 0
-  try {
-    for (;;) {
-      const { done, value } = await reader.read()
-      if (done) break
-      size += value.length
-      if (size > limit) throw new Error('语音服务返回的数据过大，请缩短台词。')
-      chunks.push(value)
-    }
-  } finally { await reader.cancel() }
-  return Buffer.concat(chunks, size)
+const miniResult = z.object({ data: z.object({ audio: z.string(), status: z.literal(2) }) })
+export type CloudTurn = { voiceId: string; voice?: RemoteVoice; text: string }
+
+export async function googleSpeech(c: CloudSpeechConnection, turns: CloudTurn[], http: SpeechHttp) {
+  const ids = [...new Set(turns.map(t => t.voiceId))]
+  const speakers = ids.map((voice, index) => ({ speaker: `Speaker${index + 1}`, voice }))
+  const content = turns.map(({ text, voiceId }) => ({ type: 'text', text, annotations: [{
+    type: 'speech_metadata', style: c.instructions, speaker: ids.length > 1 ? speakers[ids.indexOf(voiceId)].speaker : undefined,
+  }] }))
+  const response = await speechRequest(`${c.baseUrl}/interactions`, http, {
+    method: 'POST', headers: { 'x-goog-api-key': http.key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: c.model, store: false, input: [{ type: 'user_input', content }],
+      response_format: { type: 'audio', mime_type: 'audio/l16', sample_rate: 24000 },
+      generation_config: { speech_config: ids.length > 1 ? { speakers } : [{ voice: ids[0] }] } }),
+  })
+  return geminiAudio(response)
 }
 
-const miniResult = z.object({ base_resp: z.object({ status_code: z.number(), status_msg: z.string().nullish() }), data: z.object({ audio: z.string().optional(), status: z.number() }).nullish() })
-
-/** 除兼容接口直接返回 WAV 外，统一请求 24 kHz、16 位单声道 PCM。 */
-export async function cloudSpeech(c: CloudSpeechConnection, voice: string, text: string, key: string, signal: AbortSignal, proxyUrl?: string) {
+export async function cloudSpeech(c: CloudSpeechConnection, turn: CloudTurn, http: SpeechHttp): Promise<SpeechBytes> {
+  const { voiceId: voice, text } = turn, { key } = http
+  const { provider, baseUrl, model, speed, volume, pitch, language, instructions } = c
   const headers: Record<string,string> = { 'Content-Type': 'application/json' }
-  if (key) {
-    if (c.provider === 'elevenlabs') headers['xi-api-key'] = key
-    else headers.Authorization = `Bearer ${key}`
-  }
+  if (provider === 'elevenlabs') headers['xi-api-key'] = key
+  else if (provider === 'doubao') headers['X-Api-Key'] = key
+  else if (key && provider !== 'sovits') headers.Authorization = `Bearer ${key}`
   let url: string, body: unknown
-  switch (c.provider) {
+  switch (provider) {
+    case 'google': return googleSpeech(c, [turn], http)
     case 'minimax':
-      url = `${c.baseUrl}/t2a_v2`
-      body = { model: c.model, text, stream: false, output_format: 'hex', voice_setting: { voice_id: voice, ...('emotion' in c && { emotion: c.emotion }), ...('speed' in c && { speed: c.speed }) }, audio_setting: { format: 'pcm', sample_rate: 24000, channel: 1 } }
+      url = `${baseUrl}/t2a_v2`
+      body = { model, text, stream: false, output_format: 'hex', language_boost: language,
+        voice_setting: { voice_id: voice, emotion: c.emotion, speed, vol: volume, pitch }, audio_setting: { format: 'pcm', sample_rate: 24000, channel: 1 } }
       break
     case 'elevenlabs':
       if (!/^[\w-]+$/.test(voice)) throw new Error('ElevenLabs 音色 ID 无效。')
-      url = `${c.baseUrl}/text-to-speech/${encodeURIComponent(voice)}?output_format=pcm_24000`
-      body = { text, model_id: c.model }
+      url = `${baseUrl}/text-to-speech/${encodeURIComponent(voice)}?output_format=pcm_24000`
+      body = { text, model_id: model, language_code: language, voice_settings: speed === undefined ? undefined : { speed } }
       break
-    case 'openai': case 'compatible':
-      url = `${c.baseUrl}/audio/speech`
-      body = { model: c.model, input: text, voice, response_format: c.provider === 'compatible' ? 'wav' : 'pcm' }
+    case 'openai': case 'openrouter': case 'compatible':
+      url = `${baseUrl}/audio/speech`
+      body = { ...speechExtras(c.extra), model, input: text, voice, instructions, speed, response_format: provider === 'compatible' ? 'wav' : 'pcm' }
+      break
+    case 'siliconflow':
+      url = `${baseUrl}/audio/speech`
+      body = { model, input: instructions ? `${instructions}<|endofprompt|>${text}` : text, voice, speed, gain: volume, response_format: 'wav', sample_rate: 24000 }
+      break
+    case 'doubao': {
+      const rate = (value?: number) => value === undefined ? undefined : Math.round(value * 100) - 100
+      url = `${baseUrl}/tts/unidirectional/sse`
+      headers['X-Api-Resource-Id'] = model
+      headers['X-Api-Request-Id'] = crypto.randomUUID()
+      body = { user: { uid: 'chatsupi' }, req_params: { text, speaker: voice, audio_params: {
+        format: 'pcm', sample_rate: 24000, speech_rate: rate(speed), loudness_rate: rate(volume),
+      } } }
+      break
+    }
+    case 'aliyun':
+      url = `${baseUrl}/services/audio/tts/SpeechSynthesizer`
+      headers['X-DashScope-SSE'] = 'enable'
+      body = { model, input: { text, voice, format: 'pcm', sample_rate: 24000, rate: speed, volume, pitch, instruction: instructions, language_hints: language && [language] } }
+      break
+    case 'fish':
+      url = `${baseUrl}/v1/tts`
+      headers.model = model
+      body = { reference_id: voice, text, format: 'wav', prosody: speed === undefined && volume === undefined ? undefined : { speed, volume } }
+      break
+    case 'sovits':
+      if (turn.voice?.provider !== 'sovits') throw new Error('请选择 GPT-SoVITS 服务端的参考录音。')
+      url = `${baseUrl}/tts`
+      body = { text, text_lang: language, ref_audio_path: voice, prompt_text: turn.voice.promptText, prompt_lang: turn.voice.promptLanguage,
+        speed_factor: speed, media_type: 'wav', streaming_mode: false }
       break
   }
-  const effectiveProxy = resolveProxyForUrl(url, proxyUrl)
-  const transport = effectiveProxy ? modelProxyFetch(effectiveProxy) : fetch
-  const response = await transport(url, { method: 'POST', headers, body: JSON.stringify(body), redirect: 'error', signal }).catch((error: unknown) => {
-    if (effectiveProxy && !signal.aborted) {
-      throw new Error('语音服务代理请求失败，请检查网络代理配置。未改走直连。', { cause: error })
-    }
-    throw error
-  })
-  if (!response.ok) {
-    const detail = await readMediaError(response, signal, key)
-    throw new Error(`语音服务返回 HTTP ${response.status}${detail ? `：${detail}` : '，请检查凭据、模型和音色。'}`)
+  const response = await speechRequest(url, http, { method: 'POST', headers, body: JSON.stringify(body) })
+  if (provider === 'doubao' || provider === 'aliyun') return eventAudio(response, provider, key)
+  if (provider === 'minimax') {
+    const result = parseSpeechJson((await readBody(response, speechAudioLimit * 2 + 65536)).toString('utf8'))
+    checkMiniMax(result, key)
+    const hex = miniResult.safeParse(result).data?.data.audio
+    if (!hex || hex.length % 4 || !/^[\da-f]+$/i.test(hex)) throw new Error('MiniMax 未返回完整的 PCM 音频。')
+    return { pcm: Buffer.from(hex, 'hex'), rate: 24000 }
   }
-  if (c.provider === 'minimax') {
-    const result = miniResult.parse(JSON.parse((await readBody(response, speechAudioLimit * 2 + 65536)).toString('utf8')))
-    if (result.base_resp.status_code !== 0) {
-      const detail = mediaErrorDetail(result.base_resp.status_msg ?? undefined, key)
-      throw new Error(`MiniMax 合成失败（${result.base_resp.status_code}）${detail ? `：${detail}` : '，请检查音色和账户。'}`)
-    }
-    const hex = result.data?.audio
-    if (result.data?.status !== 2 || !hex || hex.length % 4 || !/^[\da-f]+$/i.test(hex)) throw new Error('MiniMax 未返回完整的 PCM 音频。')
-    return { pcm: Buffer.from(hex, 'hex') }
+  const wav = ['compatible','siliconflow','fish','sovits'].includes(provider)
+  const format = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
+  if (format !== 'application/octet-stream' && !(wav ? /^audio\// : /^audio\/(?:pcm|raw|l16|x-pcm)$/).test(format ?? '')) {
+    await response.body?.cancel(); throw new Error('语音服务未返回请求的音频格式。')
   }
-  if (!/^(audio\/|application\/octet-stream)/i.test(response.headers.get('content-type') ?? '')) { await response.body?.cancel(); throw new Error('语音服务未返回音频。') }
   const bytes = await readBody(response, speechAudioLimit)
-  return c.provider === 'compatible' ? { wav: bytes } : { pcm: bytes }
+  return wav ? { wav: bytes } : { pcm: bytes, rate: provider === 'openrouter' && model.startsWith('heygen/') ? 44100 : 24000 }
 }

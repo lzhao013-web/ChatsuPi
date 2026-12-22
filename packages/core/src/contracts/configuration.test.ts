@@ -13,6 +13,17 @@ function fixture() {
   return { global, settings: { modelProfileId: modelId, userPersonaId: personaId, workspaceDirectory: null } }
 }
 describe('全局资源与会话引用契约', () => {
+  it('语音预设按 ID 传入会话，拒绝重复 ID、悬空的默认选择及夹带凭据', () => {
+    const { global, settings } = fixture()
+    const preset = { id: randomUUID(), name: '晚班', provider: 'compatible', model: 'tts', baseUrl: 'https://example.test/v1' }
+    const input = { ...global, speechPresets: [preset], defaultSpeechPresetId: preset.id }
+    expect(resolveSessionSettings(globalConfigurationSchema.parse(input), settings).scope).toMatchObject({ speechPresets: [preset], defaultSpeechPresetId: preset.id })
+    expect(() => globalConfigurationSchema.parse({ ...input, speechPresets: [preset, preset] })).toThrow('ID 重复')
+    expect(() => globalConfigurationSchema.parse({ ...input, speechPresets: [] })).toThrow('默认语音预设不存在')
+    for (const extra of [{ apiKey: 'test' }, { baseUrl: 'https://user:key@example.test/v1' }, { baseUrl: 'https://example.test/v1?token=test' }]) {
+      expect(globalConfigurationSchema.safeParse({ ...input, speechPresets: [{ ...preset, ...extra }] }).success).toBe(false)
+    }
+  })
   it('旧配置无需随机源，新增时名称唯一、选项不重复且至少一项可以抽中', () => {
     const { global, settings } = fixture()
     expect(global.randomSources).toBeUndefined()

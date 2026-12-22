@@ -1,6 +1,6 @@
 import { resourceVersion, type ReplyResource } from './entity-content'
 import { z } from 'zod'
-import { remoteVoiceSchema, speechProvider, type CloudSpeechProvider, type SpeechServiceConfig, type RemoteVoice } from './speech-providers'
+import { remoteVoiceSchema, speechConnection, speechProvider, type CloudSpeechProvider, type SpeechPreset, type RemoteVoice } from './speech-providers'
 export * from './speech-providers'
 import type { ChatMessage, ModuleInstance, SessionContext } from './conversation'
 
@@ -18,9 +18,6 @@ const serviceBaseUrl = z.string().trim().max(2048).refine((value) => {
   return !!url && /^https?:$/.test(url.protocol) && !url.username && !url.password && !url.search && !url.hash
 }, '请输入 HTTP 或 HTTPS 服务根地址，不包含凭据、查询参数或片段。')
 
-export function isDrama3Model(model: string): boolean {
-  return /(?:^|[^a-z0-9])drama[-_. ]?3(?:$|[^0-9])/i.test(model)
-}
 export const speechReferenceSchema = z.strictObject({ id: z.uuid(), name: z.string().trim().min(1).max(260) })
 export type SpeechReference = z.infer<typeof speechReferenceSchema>
 export const voicePresetSchema = z.strictObject({
@@ -38,19 +35,26 @@ export const speechSpeakerSchema = z.strictObject({
 export type SpeechSpeaker = z.infer<typeof speechSpeakerSchema>
 export type SpeechCastMember = Pick<SpeechSpeaker, 'id' | 'name' | 'aliases'>
 export const speechModuleConfig = z.strictObject({
-  voiceId: z.uuid().nullable(), primaryAliases: speechAlias, speakers: z.array(speechSpeakerSchema).max(maxAdditionalSpeechSpeakers),
+  presetId: z.uuid().nullable().optional(), voiceId: z.uuid().nullable(), primaryAliases: speechAlias, speakers: z.array(speechSpeakerSchema).max(maxAdditionalSpeechSpeakers),
 }).refine(({ speakers }) => new Set(speakers.map(({ id }) => id)).size === speakers.length, '说话人编号重复。')
 export const speechSpeakerIdsSchema = z.array(z.union([z.literal(primarySpeechSpeakerId), z.uuid()]).nullable()).max(speechInputLimit)
 export type SpeechSpeakerIds = z.infer<typeof speechSpeakerIdsSchema>
 export const speechGenerateOptionsSchema = z.strictObject({ speakerIds: speechSpeakerIdsSchema.optional(), continuePerformance: z.boolean() })
 export type SpeechGenerateOptions = z.infer<typeof speechGenerateOptionsSchema>
 export type SpeechModuleConfig = z.infer<typeof speechModuleConfig>
-export function speechVoiceBindings(instances: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>[], owner: string) {
+type SpeechInstances = Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>[]
+function speechConfigs(instances: SpeechInstances) {
   return instances.flatMap((instance) => {
     if (instance.moduleId !== speechModuleId || instance.configVersion !== speechConfigVersion) return []
     const parsed = speechModuleConfig.safeParse(instance.config)
-    if (!parsed.success) return []
-    const { voiceId, speakers } = parsed.data
+    return parsed.success ? [parsed.data] : []
+  })
+}
+export function speechPresetBindings(instances: SpeechInstances) {
+  return speechConfigs(instances).flatMap(({ presetId }) => presetId ? [presetId] : [])
+}
+export function speechVoiceBindings(instances: SpeechInstances, owner: string) {
+  return speechConfigs(instances).flatMap(({ voiceId, speakers }) => {
     return [
       ...(voiceId ? [{ voiceId, label: `${owner} · 主说话人` }] : []),
       ...speakers.flatMap(({ voiceId, name }) => voiceId ? [{ voiceId, label: `${owner} · ${name}` }] : []),
@@ -58,8 +62,13 @@ export function speechVoiceBindings(instances: Pick<ModuleInstance, 'moduleId' |
   })
 }
 
-export const speechModeSchema = z.strictObject({ instanceId: z.uuid(), baseUrl: serviceBaseUrl, provider: speechProvider.optional(), mode: z.enum(['generate', 'play']), direct: z.literal(true).optional() })
+export const speechModeSchema = z.strictObject({ instanceId: z.uuid(), presetId: z.uuid().optional(), baseUrl: serviceBaseUrl, provider: speechProvider.optional(), mode: z.enum(['generate', 'play']), direct: z.literal(true).optional() })
 export type SpeechMode = z.infer<typeof speechModeSchema>
+export function speechModeMatches(mode: SpeechMode, instanceId: string, preset?: SpeechPreset): preset is SpeechPreset {
+  if (!preset || mode.instanceId !== instanceId || mode.presetId && mode.presetId !== preset.id) return false
+  const connection = speechConnection(preset)
+  return !!connection && connection.baseUrl === mode.baseUrl && connection.provider === (mode.provider ?? 'local')
+}
 
 export function activeSpeech(entity: { instances: ModuleInstance[] }, session: { context: Pick<SessionContext, 'includedInstances' | 'instanceStates'> }) {
   return entity.instances.find((instance) => instance.moduleId === speechModuleId &&
@@ -89,12 +98,13 @@ export type SpeechJob = Pick<SpeechClip, 'id' | 'messageId' | 'versionKey'> &
 export interface SpeechState { clips: SpeechClip[]; jobs: SpeechJob[] }
 export interface SpeechEvent { sessionId: string; resultsChanged?: true; playId?: string }
 export interface SpeechApi {
-  audition(id: string, service: SpeechServiceConfig, voice: RemoteVoice): Promise<Uint8Array<ArrayBuffer>>
-  cancelAudition(id: string): Promise<void>
+  hasKey(provider: CloudSpeechProvider, baseUrl?: string): Promise<boolean>
+  audition(id: string, service: SpeechPreset, voice: RemoteVoice): Promise<Uint8Array<ArrayBuffer>>
+  cancelVoiceRequest(id: string): Promise<void>
   saveKey(provider: CloudSpeechProvider, key: string, baseUrl?: string): Promise<void>
   importReference(name: string, bytes: ArrayBuffer): Promise<SpeechReference>
   state(sessionId: string): Promise<SpeechState>
-  preview(target: SpeechTarget): Promise<{ text: string; cast: SpeechCastMember[]; issue?: string }>
+  preview(target: SpeechTarget): Promise<{ text: string; cast: SpeechCastMember[]; preset?: SpeechPreset; issue?: string }>
   direct(target: SpeechTarget, text: string, requestId: string, modelProfileId?: string): Promise<SpeechDirectionResult>
   generate(target: SpeechTarget, text: string, options: SpeechGenerateOptions): Promise<void>
   cancel(sessionId: string, id: string): Promise<void>

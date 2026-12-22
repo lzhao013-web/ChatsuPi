@@ -19,7 +19,7 @@ import { WorldBookPicker } from './WorldBookPicker'
 import { TemplateExpansion, TemplateNotes } from './TemplatePreview'
 import { MessageListField } from './MessageListField'
 import { RegexRulesField } from './RegexRulesField'
-import { VoicePicker } from './VoicePicker'
+import { SpeechPresetPicker, VoicePicker } from './VoicePicker'
 import { SpeechCastField } from './SpeechCastField'
 import { panelUpdateMode, statusPanelBindingSchema, statusStyle, statusStyleEntry, resourceKinds, statusContentSlots, statusValues, statusValueIssue } from '@chatsupi/core/status-panel'
 import { StatusValueControl, statusControlValue } from './StatusPanel'
@@ -166,11 +166,13 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
       params={config[field.paramsField] as DrawingParams | undefined} setParams={params => change({ ...config, [field.paramsField]: params })}
       change={(id, model, frame, catalog) => change({ ...config, [field.key]: id, [field.catalogField]: catalog, [field.modelField]: model, [field.ratioField]: frame.ratio ?? '', [field.sizeField]: frame.size, [field.tierField]: frame.tier })} />
 
+    if (field.kind === 'speech-preset') return <SpeechPresetPicker key={field.key} label={field.label} value={value}
+      change={presetId => change({ ...config, [field.key]: presetId })} />
     if (field.kind === 'speech-voice') return <div key={field.key}>
-      <VoicePicker label={field.label} value={typeof value === 'string' ? value : null} change={(voiceId) => change({ ...config, [field.key]: voiceId })} />
+      <VoicePicker label={field.label} presetId={config[field.presetField]} value={typeof value === 'string' ? value : null} change={(voiceId) => change({ ...config, [field.key]: voiceId })} />
       {manageVoices && <button type="button" className="text-button mt-2" onClick={manageVoices}>打开音色库</button>}
     </div>
-    if (field.kind === 'speech-cast') return <SpeechCastField key={field.key} label={field.label} speakers={Array.isArray(value) ? value as SpeechSpeaker[] : []}
+    if (field.kind === 'speech-cast') return <SpeechCastField key={field.key} label={field.label} presetId={config[field.presetField]} speakers={Array.isArray(value) ? value as SpeechSpeaker[] : []}
       change={(speakers) => change({ ...config, [field.key]: speakers })} />
     if (field.kind === 'world-book-picker') return <div key={field.key} className="mt-3">
       <WorldBookPicker label={field.label} books={books} ids={Array.isArray(value) ? value as string[] : []} change={(ids) => change({ ...config, [field.key]: ids })} />

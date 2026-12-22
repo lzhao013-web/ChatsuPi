@@ -150,6 +150,31 @@ test('实体配置损坏只阻止打开所属会话，修复后恢复原消息�
   await openSession(page, '分层会话')
   await expect(page.getByTestId('chat-message').filter({ hasText: '分层回复' })).toBeVisible()
 })
+test('旧语音服务和未启用的配置分别迁入预设，重启保留默认选择、音色和凭据', async () => {
+  const url = 'https://speech.example.test/team-a/v1', file = join(profile, 'config', 'global', 'config.json')
+  const voice = { id: randomUUID(), name: '广播', note: '', reference: null, transcript: '', remote: { provider: 'compatible', baseUrl: url, voiceId: 'host' } }
+  await page.evaluate(url => window.chatsupiSpeech.saveKey('compatible', 'test-only-voice-key', url), url)
+  const { global } = await load()
+  await app.close()
+  await writeFile(file, JSON.stringify({ ...global, voiceLibrary: [voice], speechService: {
+    baseUrl: 'http://localhost:8877', model: 'drama-3', active: 'compatible', compatible: { baseUrl: url, model: 'tts-a' },
+    minimax: { model: 'speech-2.8-hd', speed: 1.3, emotion: 'happy' },
+  } }))
+  await launch()
+  const migrated = (await load()).global
+  expect(migrated.speechPresets).toHaveLength(3)
+  expect(migrated.speechPresets).toEqual(expect.arrayContaining([
+    expect.objectContaining({ provider: 'compatible', baseUrl: url, model: 'tts-a', id: migrated.defaultSpeechPresetId }),
+    expect.objectContaining({ provider: 'local', model: 'drama-3', baseUrl: 'http://localhost:8877' }),
+    expect.objectContaining({ provider: 'minimax', model: 'speech-2.8-hd', speed: 1.3, emotion: 'happy' }),
+  ]))
+  expect(migrated.voiceLibrary).toEqual([voice])
+  expect(await page.evaluate(url => window.chatsupiSpeech.hasKey('compatible', url), url)).toBe(true)
+  expect(await readFile(file, 'utf8')).not.toMatch(/speechService|test-only-voice-key/)
+  await app.close(); await launch()
+  expect((await load()).global).toEqual(migrated)
+})
+
 test('配置缺失或不是 JSON 时仍可启动，恢复后继续迁移并保留参考音频', async () => {
   const missing = await create(), malformed = await create()
   const directory = join(profile, 'config', 'entities')

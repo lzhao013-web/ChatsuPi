@@ -1,5 +1,5 @@
 import type { ChatState, ChatCommand, Scene, RunIntent, ContextItem, CustomEntry, ModuleEntry, ModuleInstance, ModuleMode, Session, SessionSummary, VariableBinding } from '@chatsupi/core/chat-contracts'
-import { speechConnection, speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
+import { speechVersion, type SpeechTarget } from '@chatsupi/core/speech'
 import { SpeechDialog, type useReplySpeech } from './ReplySpeech'
 import type { useChat } from './useChat'
 import type { GuideReference } from './ConfigurationGuide'
@@ -72,7 +72,6 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
   const drawingAuthorId = editor.kind === 'illustration' ? session?.messages.find(m=>m.id===editor.messageId)?.speaker?.id : undefined
   const drawingAuthor = drawingAuthorId ? state.memberViews?.[drawingAuthorId]?.entity ?? state.entities.find(e=>e.id===drawingAuthorId) : entity
   const drawing = drawingAuthor && session ? activeDrawing(drawingAuthor,{...session,context:state.memberViews?.[drawingAuthor.id]?.context ?? session.context}) : undefined
-  const speechDestination = speechConnection(state.global.speechService)?.baseUrl
   return <>
     {editor.kind === 'attach-image' && state.selection === 'session' && <AttachToChat state={state} image={editor.imageId} close={() => setEditor(null)} attach={target => {
       if (target === 'guide') { void openGuide({ imageId: editor.imageId }); return }
@@ -80,7 +79,7 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
       if (target !== session?.id) choose(target)
       requestAnimationFrame(() => composerRef.current?.focus())
     }} />}
-    {editor.kind === 'speech' && session?.id === editor.target.sessionId && <SpeechDialog target={editor.target} destination={speechDestination} config={state.global} settings={session.settings}
+    {editor.kind === 'speech' && session?.id === editor.target.sessionId && <SpeechDialog target={editor.target} config={state.global} settings={session.settings}
       replacing={replySpeech.clips.some((clip) => clip.messageId === editor.target.messageId && session.messages.some((message) => message.id === clip.messageId && speechVersion(message) === clip.versionKey))}
       close={() => setEditor(null)} />}
     {editor.kind === 'illustration' && session?.id === editor.sessionId && drawing && drawingAuthor && <IllustrationDialog messageId={editor.messageId} instance={drawing} entity={drawingAuthor} state={state} close={() => setEditor(null)} />}

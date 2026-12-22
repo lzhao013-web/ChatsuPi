@@ -352,7 +352,7 @@ export function guideSettings(store: ChatStore, registry: ModuleRegistry,
           c.modelReassignment = { modelProfileId: replacementModelId, sessionIds: affected.map(s => s.id) }
           lines.push(`以下会话将改用模型 ${replacementModelId}：\n${affected.map(s => `${s.title}（${s.id}）`).join('\n')}`)
         } else if (replacementModelId) throw new ToolError('没有需要更换模型的会话。')
-        if (['models','connections','defaultModelProfileId','speechService','imagePresets'].some(k => changed.has(k))) lines.push('模型、服务或代理设置会改变后续请求的目的地、发送的数据或费用。请核对连接、模型与地址。')
+        if (['models','connections','defaultModelProfileId','speechPresets','defaultSpeechPresetId','imagePresets'].some(k => changed.has(k))) lines.push('模型、服务或代理设置会改变后续请求的目的地、发送的数据或费用。请核对连接、模型与地址。')
         if (changed.has('webProxyUrl')) lines.push('此修改影响所有实体后续运行中的网页搜索和读取。请核对代理地址。')
         if (changed.has('randomSources')) lines.push('随机源按名称供所有实体共用。改名或删除后，请检查仍引用原名的模板。')
         if (edits.some(({ path }) => path.length === 5 && path[0] === 'statusPanels' && path[2] === 'styles' && ['html', 'css'].includes(path[4]))) lines.push('外观修改会影响使用这款样式的所有面板。')

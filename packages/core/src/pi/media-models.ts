@@ -48,6 +48,17 @@ function routerEntry(m: z.infer<typeof routerModel>): MediaModel {
   return result
 }
 
+const speechEntry = z.object({ id, name: z.string().optional(), input_modalities: z.array(z.object({ type: z.string() })).optional(),
+  output_modalities: z.array(z.object({ type: z.string(), supported_parameters: z.record(z.string(), z.unknown()).optional() })) })
+function routerSpeech(m: z.infer<typeof speechEntry>): MediaModel[] {
+  const output = m.output_modalities.find(o => o.type === 'speech')
+  if (!output || m.input_modalities && !m.input_modalities.some(i => i.type === 'text')) return []
+  const params = output.supported_parameters ?? {}, formats = enumeration.safeParse(params.response_format).data
+  const speed = z.object({ type: z.literal('range'), min: z.number().positive(), max: z.number().positive() }).safeParse(params.speed).data
+  return [{ id: m.id, name: m.name || m.id, unavailable: formats && !formats.values.includes('pcm') ? '模型不支持 PCM 输出' : undefined,
+    speechCatalog: { model: m.id, instructions: Object.hasOwn(params, 'instructions'), ...(speed && speed.min <= speed.max && { speed: [speed.min, speed.max] }) } }]
+}
+
 const qwenGuide = 'https://help.aliyun.com/zh/model-studio/token-plan-image-generation.md'
 function qwenPlanModels(markdown: string): AvailableModel[] {
   const lines = markdown.split(/\r?\n/).map(line => line.trim())
@@ -88,7 +99,10 @@ export async function listMediaModels(target: MediaModelTarget, key: string, opt
   else if (provider === 'elevenlabs') headers['xi-api-key'] = key
   else if (key && provider !== 'local') headers.Authorization = `Bearer ${key}`
   let models: MediaModel[], adapted: readonly string[] | undefined
-  if (provider === 'openrouter') {
+  if (provider === 'openrouter' && target.kind === 'speech') {
+    const page = await read(new URL(`${speechRoots.openrouter}/audio/speech/models`), headers, z.object({ data: z.array(speechEntry).max(10000) }))
+    models = page.data.flatMap(routerSpeech)
+  } else if (provider === 'openrouter') {
     const page = await read(new URL('https://openrouter.ai/api/v1/images/models'), headers, z.object({ data: z.array(routerModel).max(10000) }))
     models = page.data.map(routerEntry)
   } else if (provider === 'seedream') {
@@ -103,10 +117,14 @@ export async function listMediaModels(target: MediaModelTarget, key: string, opt
     const root = provider === 'compatible' ? mediaRoot(target.baseUrl) : provider === 'local' ? localSpeechRoot(target.baseUrl)
       : provider === 'google' ? googleGeminiEndpoint : provider === 'siliconflow' ? 'https://api.siliconflow.cn/v1' : speechRoots[provider]
     const url = new URL(`${root}/models`)
-    if (provider === 'siliconflow') { url.searchParams.set('type', 'image'); adapted = imageModels.siliconflow }
+    if (provider === 'siliconflow') {
+      url.searchParams.set('type', target.kind === 'speech' ? 'audio' : 'image')
+      adapted = target.kind === 'speech' ? speechModels.siliconflow : imageModels.siliconflow
+    }
     models = await listStandardModels(url, gemini ? 'google' : 'openai', headers, options)
     // 通用目录不提供接口类型，用已知命名系列筛选候选项，不从 ID 推断额外能力。
-    if (provider === 'google') models = models.filter(m => /^gemini-(?:.*-image(?:-|$)|nano-banana-)/i.test(m.id))
+    if (provider === 'google' && target.kind === 'speech') { models = models.filter(m => /-tts(?:-|$)/i.test(m.id)); adapted = speechModels.google }
+    if (provider === 'google' && target.kind === 'drawing') models = models.filter(m => /^gemini-(?:.*-image(?:-|$)|nano-banana-)/i.test(m.id))
     if (provider === 'openai' && target.kind === 'drawing') models = models.filter(m => /^(?:gpt-image-|chatgpt-image-)/.test(m.id))
     if (provider === 'openai' && target.kind === 'speech') {
       models = models.filter(m => /(?:^|-)tts(?:-|$)/.test(m.id))
@@ -117,7 +135,7 @@ export async function listMediaModels(target: MediaModelTarget, key: string, opt
   for (const m of models) {
     const unavailable = m.unavailable ?? (adapted && !adapted.includes(m.id) && !(provider === 'seedream' && seedreamSnapshot.test(m.id)) ? '尚未适配此模型的参数'
       : target.kind === 'drawing' && !imageModelId.safeParse(m.id).success ? '此 ID 不符合绘图接口格式' : undefined)
-    if (!unique.has(m.id)) unique.set(m.id, { id: m.id, name: (m.name.trim() || m.id).slice(0, 120), ...(unavailable && { unavailable }), ...(m.catalog && { catalog: m.catalog }) })
+    if (!unique.has(m.id)) unique.set(m.id, { id: m.id, name: (m.name.trim() || m.id).slice(0, 120), ...(unavailable && { unavailable }), ...(m.catalog && { catalog: m.catalog }), ...(m.speechCatalog && { speechCatalog: m.speechCatalog }) })
   }
   return [...unique.values()].sort((a, b) => a.id.localeCompare(b.id))
 }

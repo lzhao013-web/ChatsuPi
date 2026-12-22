@@ -797,6 +797,83 @@ test('旧绘图服务从目录选模型：实体覆盖不改全局，ComfyUI 只
   expect(saved.global.imagePresets?.find(p => p.id === qwenId)).toMatchObject({ model: 'qwen-image-3.0-pro' })
 })
 
+test('语音预设按地址隔离音色和凭据，复制不切换默认，实体可固定使用副本', async () => {
+  const { global, modules } = await load()
+  const background = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#263144'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  await command({ type: 'global.save', config: { ...global, appearance: { theme: 'dark', background } } })
+  await page.reload(); await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const d = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await d.getByRole('button', { name: '语音合成', exact: true }).click()
+  const add = d.getByRole('button', { name: '新建语音预设' }), picker = page.getByRole('dialog', { name: '选择语音服务' })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await page.setViewportSize({ width: 480, height: 640 })
+  await add.press('Enter'); await picker.press('Escape'); await expect(add).toBeFocused()
+  await add.press('Enter'); await picker.getByRole('button', { name: '自定义 OpenAI Speech 兼容' }).press('Enter')
+  const name = d.getByLabel('预设名称'), root = d.getByLabel('语音服务根地址'), model = d.getByLabel('语音模型 ID')
+  const auth = d.getByRole('region', { name: '自定义 OpenAI Speech 兼容 服务凭据' })
+  const secret = auth.getByLabel('自定义 OpenAI Speech 兼容 API Key')
+  const url = 'https://speech.example.test/project-a/v1'
+  await name.fill('主站'); await root.fill(url); await model.fill('alpha')
+  await expect(auth).toContainText('未保存 API Key')
+  await secret.fill('speech-test-only'); await expect(add).toBeDisabled(); await expect(root).toBeDisabled()
+  const copy = d.getByRole('button', { name: '复制预设' })
+  await expect(copy).toBeDisabled(); await auth.getByRole('button', { name: '保存此服务凭据' }).press('Enter')
+  await expect(auth).toContainText('已保存 API Key'); await expect(secret).toHaveValue('')
+  await expect.poll(() => d.locator('.settings-content').evaluate(e => e.scrollWidth - e.clientWidth)).toBe(0)
+  await captureWindow(app, test.info().outputPath('speech-narrow.png'))
+  const library = d.getByRole('region', { name: '音色库', exact: true })
+  async function addVoice(label: string) {
+    await library.getByRole('button', { name: '添加音色' }).click()
+    await library.getByLabel('音色名称').fill(label); await library.getByLabel('服务音色 ID').fill('host')
+  }
+  await addVoice('主站声音')
+  await copy.click(); await expect(name).toHaveValue('主站 副本'); await expect(auth).toContainText('已保存 API Key')
+  await expect(library).toContainText('主站声音')
+  await name.fill('分站'); await root.fill('https://speech.example.test/project-b/v1'); await model.fill('beta')
+  await expect(auth).toContainText('未保存 API Key'); await expect(library).not.toContainText('主站声音')
+  await addVoice('分站声音'); await captureWindow(app, test.info().outputPath('speech-voice.png'))
+  await d.getByLabel('切换语音预设').selectOption({ label: '主站' })
+  await expect(root).toHaveValue(url); await expect(model).toHaveValue('alpha'); await expect(auth).toContainText('已保存 API Key')
+  await d.getByRole('button', { name: '返回语音预设列表' }).press('Enter')
+  await expect(d.getByLabel('默认语音预设').locator('selectedcontent')).toHaveText('主站')
+  await captureWindow(app, test.info().outputPath('speech-list.png'))
+  const filter = d.getByLabel('按语音预设筛选')
+  await filter.selectOption({ label: '分站' }); await expect(library).not.toContainText('主站声音')
+  await expect(library.getByRole('button', { name: /分站声音/ })).toBeVisible()
+  await d.getByRole('button', { name: /主站 · 默认/ }).click()
+  await auth.getByRole('button', { name: '移除此服务凭据' }).click()
+  await page.getByRole('alertdialog', { name: '移除语音服务凭据？' }).getByRole('button', { name: '移除凭据', exact: true }).click()
+  await expect(auth).toContainText('未保存 API Key')
+  expect(await page.evaluate(url => window.chatsupiSpeech.hasKey('compatible', url), url)).toBe(false)
+  await d.getByRole('button', { name: '保存全局设置', exact: true }).press('Enter'); await expect(d).toBeHidden()
+  const saved = (await load()).global, [first, second] = saved.speechPresets!, [one, two] = saved.voiceLibrary!
+  expect(saved.defaultSpeechPresetId).toBe(first.id); expect(second.id).not.toBe(first.id)
+  expect(JSON.stringify(saved)).not.toContain('speech-test-only')
+  const entity = await command({ type: 'entity.create', name: '值班员', presetId: null })
+  if (entity.kind !== 'entity') throw new Error('创建实体失败')
+  const owner = (await load()).entities.find(e => e.id === entity.id)!, mod = modules.find(m => m.moduleId === 'character-speech')!
+  await command({ type: 'entity.save', ...owner, confirmedRemovedIds: [], confirmedSessionIds: [], instances: [{
+    moduleId: mod.moduleId, configVersion: mod.configVersion, name: mod.name, instanceId: crypto.randomUUID(), enabled: true,
+    config: { ...mod.defaultConfig, voiceId: one.id },
+  }] })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1280, 840)); await page.setViewportSize({ width: 1280, height: 840 })
+  await page.reload(); await openEntityModules(page, '值班员')
+  await page.getByRole('button', { name: '配置角色语音', exact: true }).click()
+  const select = page.getByRole('combobox', { name: '语音预设', exact: true }), voice = page.getByRole('combobox', { name: '主音色', exact: true })
+  await expect(voice).toHaveValue(one.id); await expect(voice.locator('option')).toHaveCount(2)
+  await select.selectOption(second.id); await expect(page.getByText(/此音色与当前预设不匹配/)).toBeVisible()
+  await voice.selectOption(two.id); await expect(voice.locator('option')).toHaveCount(2)
+  await captureWindow(app, test.info().outputPath('speech-entity.png'))
+  await page.getByRole('button', { name: '保存实体', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await load()).entities.find(e => e.id === owner.id)!.instances[0].config).toMatchObject({ presetId: second.id, voiceId: two.id })
+  await expect(command({ type: 'global.save', config: { ...saved, speechPresets: [first] } })).rejects.toThrow('仍在使用语音预设')
+})
+
 test('媒体模型发现只在点击时查询：选择、取消和目录失败都不覆盖已有配置', async () => {
   await app.evaluate(() => {
     const state = Object.assign(globalThis, { directoryCalls: [] as string[], cancelledDirectory: false })
@@ -828,18 +905,23 @@ test('媒体模型发现只在点击时查询：选择、取消和目录失败�
   await captureWindow(app, test.info().outputPath('media-model-results.png'))
   await dialog.getByLabel('搜索模型').fill('Edit'); await dialog.getByRole('button', { name: 'Qwen/Qwen-Image-Edit', exact: true }).click()
   await expect(d.getByLabel('预设画幅')).toHaveValue('3:2'); await expect(d).toContainText('该模型不接受画幅'); await d.getByLabel('预设画幅').selectOption('')
-  await d.getByRole('button', { name: '语音合成', exact: true }).click(); const provider = d.getByLabel('语音供应商'), model = d.getByLabel('语音模型 ID')
+  await d.getByRole('button', { name: '语音合成', exact: true }).click(); const model = d.getByLabel('语音模型 ID')
+  const addSpeech = async (name: string) => {
+    await d.getByRole('button', { name: '新建语音预设' }).click()
+    await page.getByRole('dialog', { name: '选择语音服务' }).getByRole('button', { name, exact: true }).click()
+  }
+  await addSpeech('audio.cpp / llama-swap')
   await d.getByLabel('语音服务地址').fill('http://localhost:8110'); await discover.click(); await expect(dialog).toContainText('正在获取模型列表'); await dialog.press('Escape')
   await expect.poll(() => app.evaluate(() => (globalThis as typeof globalThis & { cancelledDirectory: boolean }).cancelledDirectory)).toBe(true)
-  await provider.selectOption('compatible'); const root = d.getByLabel('语音服务根地址'); await root.fill('https://custom.test/team-a/v1')
+  await model.fill('drama3'); await addSpeech('自定义 OpenAI Speech 兼容'); const root = d.getByLabel('语音服务根地址'); await root.fill('https://custom.test/team-a/v1')
   await d.getByLabel('自定义 OpenAI Speech 兼容 API Key').fill('custom-example'); await d.getByRole('button', { name: '保存此服务凭据' }).click()
   await discover.click(); await dialog.getByRole('button', { name: 'alias-a' }).click(); await expect(model).toHaveValue('alias-a')
   await root.fill('https://custom.test/team-b/v1'); await discover.click(); await expect(dialog.getByRole('alert')).toContainText('HTTP 404'); await expect(dialog).not.toContainText('private error detail'); await dialog.press('Escape')
-  await expect(model).toHaveValue('alias-a'); await provider.selectOption('elevenlabs'); await d.getByLabel('ElevenLabs API Key').fill('voice-example'); await d.getByRole('button', { name: '保存此服务凭据' }).click()
+  await expect(model).toHaveValue('alias-a'); await addSpeech('ElevenLabs'); await d.getByLabel('ElevenLabs API Key').fill('voice-example'); await d.getByRole('button', { name: '保存此服务凭据' }).click()
   await discover.click(); await dialog.getByRole('button', { name: /下一代语音/ }).click(); await expect(model).toHaveValue('voice-next')
-  expect((await load()).global.speechService?.active).not.toBe('elevenlabs')
+  expect((await load()).global.speechPresets).toBeUndefined()
   await d.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(d).toBeHidden()
-  expect((await load()).global.speechService?.elevenlabs?.model).toBe('voice-next'); expect(await calls()).toHaveLength(5)
+  expect((await load()).global.speechPresets?.map(p => p.model)).toEqual(['drama3', 'alias-a', 'voice-next']); expect(await calls()).toHaveLength(5)
 })
 
 test('Seedream 按所选顺序发送两张参考图，重新打开会话从本机显示插画', async () => {
@@ -1026,9 +1108,11 @@ test('云媒体按服务和模型显示字段，试听与会话配音只发送�
   await expect(credential.getByRole('button', { name: '移除此服务凭据' })).toBeHidden()
   await address.fill('http://127.0.0.1:8101/v1/'); await expect(credential).toContainText('已保存 API Key')
   await d.getByRole('button', { name:'语音合成', exact:true }).click()
-  const provider = d.getByLabel('语音供应商')
-  await provider.selectOption('compatible'); await d.getByLabel('语音服务根地址').fill('http://127.0.0.1:8102/v1'); await d.getByLabel('语音模型 ID').fill('test-voice')
-  for (const id of ['openai','elevenlabs','minimax']) { await provider.selectOption(id); await expect(d.getByLabel('语音服务根地址')).toHaveCount(0); await expect(d.getByLabel('语音服务地址')).toHaveCount(0) }
+  for (const name of ['OpenAI Speech','ElevenLabs','MiniMax']) {
+    await d.getByRole('button', { name: '新建语音预设' }).click()
+    await page.getByRole('dialog', { name: '选择语音服务' }).getByRole('button', { name, exact: true }).click()
+    await expect(d.getByLabel('语音服务根地址')).toHaveCount(0); await expect(d.getByLabel('语音服务地址')).toHaveCount(0)
+  }
   await d.getByText('朗读设置',{exact:true}).click(); await d.getByRole('combobox',{name:'情绪',exact:true}).selectOption('happy')
   await d.getByLabel('MiniMax API Key').fill('synthetic-key'); await d.getByRole('button',{ name:'保存此服务凭据' }).click()
   await d.getByRole('button',{ name:'添加音色' }).click(); await d.getByLabel('服务音色 ID').fill('private-id')
@@ -1042,13 +1126,14 @@ test('云媒体按服务和模型显示字段，试听与会话配音只发送�
   const entity = (await load()).entities.find(e => e.id === created.id)!, mod = modules.find(m => m.moduleId === 'character-speech')!, instanceId = crypto.randomUUID()
   const character = modules.find(m => m.moduleId === 'character')!
   await command({ type:'entity.save',...entity,confirmedRemovedIds:[],confirmedSessionIds:[],instances:[
-    { instanceId,moduleId:mod.moduleId,configVersion:mod.configVersion,name:mod.name,enabled:true,config:{ ...mod.defaultConfig,voiceId:profileVoice.id,speakers:[{id:guest,name:'旅客',aliases:'',voiceId:guestVoice.id}] } },
+    { instanceId,moduleId:mod.moduleId,configVersion:mod.configVersion,name:mod.name,enabled:true,config:{ ...mod.defaultConfig,presetId:global.speechPresets!.find(p => p.provider === 'minimax')!.id,voiceId:profileVoice.id,speakers:[{id:guest,name:'旅客',aliases:'',voiceId:guestVoice.id}] } },
     { instanceId:crypto.randomUUID(),moduleId:character.moduleId,configVersion:character.configVersion,name:character.name,enabled:true,config:{ ...character.defaultConfig,opening:'她答：“听到啦！”\n旅客说：“走吧。”' } },
   ] })
   const s = await command({type:'session.create',entityId:entity.id,title:'云端配音'}); if (s.kind !== 'session') throw new Error('未创建会话')
   await page.reload(); await openSession(page,'云端配音'); const card = page.getByTestId('chat-message').filter({hasText:'听到啦！'})
   await card.getByRole('button',{name:'消息操作',exact:true}).click(); await page.getByRole('button',{name:'生成语音',exact:true}).click()
   const speech = page.getByRole('dialog',{name:'生成语音',exact:true}); await expect(speech.getByText('拟写表演指导',{exact:true})).toHaveCount(0)
+  await expect(speech).toContainText('MiniMax'); await expect(speech).toContainText('https://api.minimax.cn/v1')
   await expect(speech.getByRole('button',{name:'匹配台词说话人'})).toBeVisible()
   await speech.getByLabel('第 1 行说话人').selectOption('primary'); await speech.getByLabel('第 2 行说话人').selectOption(guest)
   await speech.getByRole('button',{name:'生成语音',exact:true}).click()

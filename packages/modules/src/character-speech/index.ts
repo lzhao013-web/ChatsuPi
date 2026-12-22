@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { ModuleSessionScope } from '@chatsupi/core/configuration'
 import { ToolError, type ModuleDefinition, type ModuleToolResult, type ToolContribution } from '@chatsupi/core/modules'
-import { isDrama3Model, speechConfigVersion, speechConnection, speechModuleConfig, speechModuleId, speechProviders, speechTextSchema, voiceMatches,
+import { speechCapabilities, speechConfigVersion, selectedSpeechPreset, speechConnection, speechModuleConfig, speechModuleId, speechProviders, speechTextSchema, voiceMatches,
   type SpeechConnection, type SpeechModuleConfig, type VoicePreset } from '@chatsupi/core/speech'
 import { parseToolArguments } from '../tool-arguments'
 
@@ -11,18 +11,18 @@ const textField = '待朗读台词'
 
 function performanceTagHint(connection: SpeechConnection | undefined): string {
   if (connection) {
-    const { provider, model } = connection
-    let example: string | undefined
-    if ((provider === 'local' || provider === 'compatible') && isDrama3Model(model)) example = '[压低声音]别惊动他。'
-    if ((provider === 'elevenlabs' || provider === 'compatible') && ['eleven_v3', 'eleven_v4', 'eleven_v4_turbo'].includes(model)) example = '[whispers] 别惊动他。'
+    const { tagExample } = speechCapabilities(connection)
+    const example = tagExample && `${tagExample}${tagExample === '[whispers]' ? ' ' : ''}别惊动他。`
     if (example) return `当前语音模型支持英文半角方括号表演标签，如「${example}」。需要改变语气、情绪、音量或节奏时，在对应台词前放一条简短标签。同一语气不逐句重复标注，自然朗读即可时不加标签。标签只写在 text，不要写进聊天正文。`
   }
   return '未确认当前语音模型支持方括号表演标签，不要添加这类标签。'
 }
 
 function toolVoice(config: SpeechModuleConfig, scope: ModuleSessionScope) {
-  const connection = speechConnection(scope.speechService)
-  if (!connection) return { issue: '请在全局设置的「语音合成」中配置服务。' } as const
+  const preset = selectedSpeechPreset(scope, config.presetId)
+  if (!preset) return { issue: '请在实体的「角色语音」中选择可用的语音预设。' } as const
+  const connection = speechConnection(preset)
+  if (!connection) return { issue: `请在「语音合成」中补齐预设「${preset.name}」的服务地址和模型。` } as const
   const voice = scope.voiceLibrary?.find(({ id }) => id === config.voiceId)
   if (!voice) return { issue: '请在实体的「角色语音」中选择主音色。' } as const
   if (!voiceMatches(voice.remote, connection)) return { issue: '主音色不属于当前语音服务，请更换音色或服务。' } as const
@@ -51,7 +51,7 @@ function speechTool(config: SpeechModuleConfig, scope: ModuleSessionScope, synth
       parseToolArguments(args, input)
       if (target.issue) throw new ToolError(target.issue)
       const { connection, voice } = target
-      const data = connection.provider === 'local' ? '台词、参考音频和逐字稿' : '台词和音色 ID（可能产生费用）'
+      const data = connection.provider === 'local' ? '台词、参考音频和逐字稿' : connection.provider === 'sovits' ? '台词、服务端录音路径和参考文本' : connection.provider === 'minimax' ? '台词和音色 ID（首次使用复刻音色可能收取复刻费）' : '台词和音色 ID（可能产生费用）'
       return `${speechProviders[connection.provider]} · ${connection.baseUrl} · ${connection.model} · ${voice.name}。发送${data}。`
     },
     approvalText: {
@@ -79,16 +79,17 @@ export function characterSpeech(synthesize?: SynthesizeSpeech): ModuleDefinition
     moduleId: speechModuleId, name: '角色语音', version: '1.2.0', configVersion: speechConfigVersion, repeatable: false,
     configSchema: speechModuleConfig, defaultConfig: { voiceId: null, primaryAliases: '', speakers: [] },
     shareBindings: { voiceId: 'voice', speakers: 'cast' },
-    globalSettings: { editor: 'speech-service', label: '语音合成', description: '选择语音服务，管理角色音色。', saveMode: 'global' },
+    globalSettings: { editor: 'speech-service', label: '语音合成', description: '管理语音预设和角色音色。', saveMode: 'global' },
     publishContent: config => [{ key: 'aliases', label: '主音色别名', kind: 'text', value: config.primaryAliases }],
     ...(synthesize && { contributeTools: (config, scope) => [speechTool(config, scope, synthesize)] }),
     editor: {
       category: 'content', description: '用所选音色朗读角色台词，也可按工具授权让模型主动合成语音。', variables: [],
       hints: ['云端音色按服务选用。本地克隆使用参考录音和逐字稿，请只导入有权克隆的声音。'],
       fields: [
-        { key: 'voiceId', kind: 'speech-voice', label: '主音色' },
+        { key: 'presetId', kind: 'speech-preset', label: '语音预设' },
+        { key: 'voiceId', kind: 'speech-voice', presetField: 'presetId', label: '主音色' },
         { key: 'primaryAliases', kind: 'text', label: '主音色别名（可选）', maxLength: 240, template: false },
-        { key: 'speakers', kind: 'speech-cast', label: '其他说话人' },
+        { key: 'speakers', kind: 'speech-cast', presetField: 'presetId', label: '其他说话人' },
       ],
     },
   }

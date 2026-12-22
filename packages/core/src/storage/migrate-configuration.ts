@@ -10,6 +10,7 @@ import { migrateVoiceLibrary } from './migrate-voice-library'
 
 export function migrateConfiguration(db: Database.Database, files: ConfigFiles, initial: ModelSettings) {
   files.flush()
+  files.migrateSpeechPresets()
   if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings'").get()) migrateLayeredConfiguration(db, files, initial)
   migrateToolPreferences(db, files)
   const voiceLibraryComplete = migrateVoiceLibrary(db, files)

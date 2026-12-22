@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { visualLookSchema, type VisualLook } from './visuals'
-import { speechModeSchema, speechServiceSchema, voicePresetSchema, type SpeechMode, type SpeechServiceConfig, type VoicePreset } from './speech'
+import { speechModeSchema, speechPresetSchema, voicePresetSchema, type SpeechMode, type SpeechPreset, type VoicePreset } from './speech'
 import { parse as parseIp } from 'ipaddr.js'
 import { imagePresetSchema, type ImageLibrary, type ImagePreset } from './illustration'
 import { globalAppearanceSchema, imageAssetIdSchema, readingLayoutSchema, type EntityAppearance, type ReadingLayout } from './appearance'
@@ -84,7 +84,7 @@ export const globalConfigurationSchema = z.object({
   connections: z.array(globalConnectionSchema).min(1), models: z.array(globalModelProfileSchema).min(1), personas: z.array(globalUserPersonaSchema),
   webProxyUrl: proxyUrl.optional(),
   imagePresets: z.array(imagePresetSchema).optional(),
-  speechService: speechServiceSchema.optional(),
+  speechPresets: z.array(speechPresetSchema).optional(), defaultSpeechPresetId: z.uuid().optional(),
   voiceLibrary: z.array(voicePresetSchema).optional(),
   worldBooks: z.array(worldBookSchema).optional(),
   randomSources: randomSourcesSchema.optional(),
@@ -92,9 +92,10 @@ export const globalConfigurationSchema = z.object({
   characterProfiles: z.array(characterProfileSchema).optional(),
   modelPicker: z.array(z.object({ modelProfileId: id, folded: z.literal(true).optional() }).strict()).optional(),
 }).strict().superRefine((value, ctx) => {
-  for (const items of [value.connections, value.models, value.personas, value.characterProfiles ?? [], value.worldBooks ?? [], value.imagePresets ?? [], value.voiceLibrary ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
+  for (const items of [value.connections, value.models, value.personas, value.characterProfiles ?? [], value.worldBooks ?? [], value.imagePresets ?? [], value.speechPresets ?? [], value.voiceLibrary ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
   const modelIds = new Set(value.models.map((model) => model.id))
   if (!modelIds.has(value.defaultModelProfileId)) ctx.addIssue({ code: 'custom', message: '默认模型配置不存在' })
+  if (value.defaultSpeechPresetId && !value.speechPresets?.some(p => p.id === value.defaultSpeechPresetId)) ctx.addIssue({ code: 'custom', path: ['defaultSpeechPresetId'], message: '默认语音预设不存在。' })
   for (const preset of value.imagePresets ?? []) {
     if (preset.draftModelProfileId && !modelIds.has(preset.draftModelProfileId)) ctx.addIssue({ code: 'custom', path: ['imagePresets'], message: `绘图预设「${preset.name}」引用的画面描述模型不存在，请更换模型或选择跟随会话。` })
   }
@@ -203,7 +204,7 @@ export interface ModuleSessionScope {
   statusCurrent?: ReadonlyMap<string, import('./status-panel').StatusValues>
   statusUpdate?: readonly import('./status-panel').PanelTarget[]
   modelProfileId?: string; characterProfiles?: CharacterProfile[]; imageLibrary?: ImageLibrary; imagePresets?: ImagePreset[]; entityAppearance?: EntityAppearance
-  speechService?: SpeechServiceConfig; voiceLibrary?: VoicePreset[]
+  speechPresets?: SpeechPreset[]; defaultSpeechPresetId?: string; voiceLibrary?: VoicePreset[]
   memoryText?: ReadonlyMap<string, string>; statusText?: ReadonlyMap<string, string>; statusPanels?: StatusPanelGroup[]
   userPersona: GlobalUserPersona | null; workspaceDirectory: string | null; sessionId?: string; worldBooks?: WorldBook[]
   sceneId?: string
@@ -236,6 +237,6 @@ export function resolveSessionSettings(global: GlobalConfiguration, settings: Se
       ...(model.capabilities ? { capabilities: model.capabilities } : {}),
     },
     profile: model, connection,
-    scope: { randomSources: global.randomSources, webProxyUrl: global.webProxyUrl, modelProfileId: model.id, characterProfiles: global.characterProfiles, imagePresets: global.imagePresets, speechService: global.speechService, voiceLibrary: global.voiceLibrary, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
+    scope: { randomSources: global.randomSources, webProxyUrl: global.webProxyUrl, modelProfileId: model.id, characterProfiles: global.characterProfiles, imagePresets: global.imagePresets, speechPresets: global.speechPresets, defaultSpeechPresetId: global.defaultSpeechPresetId, voiceLibrary: global.voiceLibrary, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
   }
 }

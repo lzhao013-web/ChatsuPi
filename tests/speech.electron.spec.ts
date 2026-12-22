@@ -68,7 +68,7 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('测试端口无效')
   const baseUrl = `http://127.0.0.1:${address.port}`
-  const env = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' } as NodeJS.ProcessEnv
+  const env = { ...process.env, NO_PROXY: '127.0.0.1', CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' } as NodeJS.ProcessEnv
   delete env.ELECTRON_RUN_AS_NODE
   const app = await electron.launch({ args: [resolve('apps/desktop')], env: Object.fromEntries(Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== undefined)) })
   try {
@@ -78,8 +78,12 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
     const load = (id: string | null) => page.evaluate(id => window.chatsupiChat.load(id), id)
     await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `${baseUrl}/v1`, modelId: 'chat', authMode: 'none' }, maxTokens: 512, temperature: null })
     const { global, modules } = await load(null), voiceId = randomUUID(), styleId = randomUUID(), panelId = randomUUID(), serviceUrl = `${baseUrl}/tts`
+    const presetId = randomUUID(), defaultSpeechPresetId = randomUUID()
     await command({ type: 'global.save', config: { ...global, chatPreferences: { ...global.chatPreferences, autoSessionTitle: false },
-      speechService: { baseUrl: '', model: '', active: 'compatible', compatible: { baseUrl: serviceUrl, model: 'broadcast-tts' } },
+      defaultSpeechPresetId, speechPresets: [
+        { id: defaultSpeechPresetId, name: '旁白', provider: 'local', baseUrl: `${baseUrl}/other`, model: 'drama3' },
+        { id: presetId, name: '车站', provider: 'compatible', baseUrl: serviceUrl, model: 'broadcast-tts' },
+      ],
       voiceLibrary: [{ id: voiceId, name: '广播音色', note: '', transcript: '', reference: null, remote: { provider: 'compatible', baseUrl: serviceUrl, voiceId: 'announcer' } }],
       statusPanels: [{ id: randomUUID(), fields: [], styles: [{ id: styleId, name: '广播面板', html: '<panel-resources slot="announcement" type="audio" label="站内广播"></panel-resources>' }] }],
     } })
@@ -89,7 +93,7 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
     const instances = ['character-speech', 'status-panel'].map(moduleId => {
       const descriptor = modules.find(m => m.moduleId === moduleId)!
       return { moduleId, instanceId: moduleId === 'status-panel' ? panelId : randomUUID(), name: descriptor.name, configVersion: descriptor.configVersion,
-        enabled: true, config: moduleId === 'status-panel' ? { styleId } : { ...descriptor.defaultConfig, voiceId } }
+        enabled: true, config: moduleId === 'status-panel' ? { styleId } : { ...descriptor.defaultConfig, presetId, voiceId } }
     })
     await command({ type: 'entity.save', ...entity, instances, confirmedRemovedIds: [], confirmedSessionIds: [] })
     const session = await command({ type: 'session.create', entityId: entity.id, title: '车站广播' })
@@ -166,7 +170,7 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
       waitForVoice = new Promise(resolve => { finishVoice = resolve })
       const a = await command({ type: 'generate', sessionId, version: await version() })
       if (a.kind !== 'run') throw new Error('未开始原版生成')
-      await expect.poll(() => spoken.at(-1)).toMatchObject({ input: '末班车即将发车。' })
+      await expect.poll(() => spoken.at(-1)).toMatchObject({ model: 'broadcast-tts', voice: 'announcer', input: '末班车即将发车。' })
       const messageId = (await state()).session!.messages.at(-1)!.id
       const row = page.locator(`[data-message-id="${messageId}"]`), voice = row.locator('audio')
       await expect(row.getByText('正在合成语音…')).toBeVisible()
@@ -191,6 +195,22 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
       await expect(voice).toHaveAttribute('src', new RegExp(`${stored.content.value}\\.wav$`))
       await voice.evaluate((element: HTMLAudioElement) => element.load())
       await expect.poll(() => voice.evaluate((element: HTMLAudioElement) => element.duration)).toBe(0.5)
+      expect(await page.evaluate(() => document.body.dataset.played)).toBeUndefined()
+    })
+    await test.step('配音期间在同一服务改选另一预设并重新开启自动播放，不播放旧预设的结果', async () => {
+      answer = '她说：「先用原来的声音。」'
+      let finish!: () => void
+      waitForVoice = new Promise(resolve => { finish = resolve })
+      await command({ type: 'generate', sessionId, version: await version() })
+      await expect.poll(() => spoken.at(-1)).toMatchObject({ model: 'broadcast-tts', input: '先用原来的声音。' })
+      const { global, currentEntity } = await state(), next = { id: randomUUID(), name: '通知', provider: 'compatible' as const, baseUrl: serviceUrl, model: 'another-tts' }
+      await command({ type: 'global.save', config: { ...global, speechPresets: [...global.speechPresets!, next] } })
+      const updated = currentEntity!.instances.map(i => i.moduleId === 'character-speech' ? { ...i, config: { ...i.config, presetId: next.id } } : i)
+      await command({ type: 'entity.save', ...currentEntity!, instances: updated, confirmedRemovedIds: [], confirmedSessionIds: [] })
+      const session = (await state()).session!
+      await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, speech: { ...session.settings.speech!, presetId: next.id } } })
+      finish()
+      await expect(page.getByTestId('chat-message').filter({ hasText: answer }).getByLabel('播放角色语音')).toBeVisible()
       expect(await page.evaluate(() => document.body.dataset.played)).toBeUndefined()
     })
   } finally {
@@ -244,12 +264,13 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('测试端口无效')
   const baseUrl = `http://127.0.0.1:${address.port}`
-  const env = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' } as NodeJS.ProcessEnv
+  const env = { ...process.env, NO_PROXY: '127.0.0.1', CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' } as NodeJS.ProcessEnv
   delete env.ELECTRON_RUN_AS_NODE
   const launch = () => electron.launch({ args: [resolve('apps/desktop')], env: Object.fromEntries(Object.entries(env).filter((pair): pair is [string, string] => pair[1] !== undefined)) })
   let app = await launch()
   try {
     let page = await app.firstWindow()
+    await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
     const load = (id: string | null = null) => page.evaluate((id) => window.chatsupiChat.load(id), id)
     const command = (c: ChatCommand) => page.evaluate((c) => window.chatsupiChat.command(c), c)
     const chatProfileId = await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `${baseUrl}/v1`, modelId: 'chat-model', authMode: 'none' }, maxTokens: 256, temperature: null })
@@ -278,6 +299,8 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     await openSession(page, '配音会话')
     await page.getByRole('button', { name: '全局设置', exact: true }).click()
     await page.getByRole('button', { name: '语音合成', exact: true }).click()
+    await page.getByRole('button', { name: '新建语音预设' }).click()
+    await page.getByRole('button', { name: 'audio.cpp / llama-swap' }).click()
     await page.getByLabel('语音服务地址').fill(baseUrl)
     await page.getByLabel('语音模型 ID').fill('drama3-test')
     const library = () => page.getByRole('region', { name: '音色库', exact: true })
@@ -480,7 +503,25 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     expect((await load(sessionId)).session!.settings.speechDirectionModelProfileId).toBe(guideProfileId)
 
     const { global: saved } = await load()
-    await command({ type: 'global.save', config: { ...saved, speechService: { baseUrl: `${baseUrl}/changed`, model: 'drama3-test' } } })
+    const [local] = saved.speechPresets!
+    if (local.provider !== 'local') throw new Error('本地语音预设未保存')
+    await test.step('跟随默认的角色改用同地址的另一预设时，不沿用原来的自动配音授权', async () => {
+      expect((await load(sessionId)).session!.settings.speech?.presetId).toBe(local.id)
+      const other = { ...local, name: '新默认', id: randomUUID(), model: 'other' }
+      await command({ type: 'global.save', config: { ...saved, speechPresets: [local, other], defaultSpeechPresetId: other.id } })
+      reply = '他说：「新预设不应自动发送。」'
+      const previous = directionCalls.length
+      await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
+      await expect(restored).toContainText(reply)
+      await page.getByRole('button', { name: '会话设置', exact: true }).click()
+      await page.getByRole('tab', { name: '对话显示' }).click()
+      await expect(page.getByText(/语音预设、服务地址或模块已变化/)).toBeVisible()
+      await expect(page.getByLabel('回复语音模式')).toHaveValue('paused')
+      await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toHaveCount(0)
+      expect(directionCalls).toHaveLength(previous)
+      expect(spoken).toHaveLength(5)
+    })
+    await command({ type: 'global.save', config: { ...(await load()).global, defaultSpeechPresetId: local.id, speechPresets: [{ ...local, baseUrl: `${baseUrl}/changed` }] } })
     reply = '他说：「这句不自动发送。」'
     await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
     await expect(restored).toContainText(reply)
@@ -506,7 +547,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     const partialDirection = [{ line: 1, speakerId: 'primary' }, { line: 2, speakerId: guest, before: '电车', tag: '[无奈]' }, { line: 3, speakerId: '不存在的说话人' }]
     direction = JSON.stringify(partialDirection)
     const newGlobal = (await load()).global
-    await command({ type: 'global.save', config: { ...newGlobal, speechService: { baseUrl, model: 'drama3-test' } } })
+    await command({ type: 'global.save', config: { ...newGlobal, speechPresets: [local] } })
     await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
     await expect(restored.getByRole('alert')).toContainText('第 3 行的说话人未确认')
     expect(spoken).toHaveLength(5)

@@ -4,7 +4,7 @@ import type { ChatCommand, SessionChatState } from '@chatsupi/core/chat-contract
 import { defaultAutoReplyLimit, maxAutoReplyLimit, normalizeSessionSettings, sessionThinkingOverride, withSessionThinkingOverride, type SessionSettings as Settings } from '@chatsupi/core/configuration'
 import type { VisualLook } from '@chatsupi/core/visuals'
 import type { SessionThinkingLevel } from '@chatsupi/core/model'
-import { speechConnection, activeSpeech, speechModuleConfig } from '@chatsupi/core/speech'
+import { selectedSpeechPreset, speechConnection, activeSpeech, speechModuleConfig, speechModeMatches } from '@chatsupi/core/speech'
 import type { WorldBookPreview } from '@chatsupi/core/world-books'
 import { Button, IconButton } from '../components/ui/button'
 import { SettingsSection, SettingSelect, SettingSwitch } from '../components/ui/settings'
@@ -33,17 +33,21 @@ function SpeechFields({ state, settings, change, disabled }: {
 }) {
   const speech = activeSpeech(state.currentEntity, state.session)
   if (!speech) return null
-  const service = speechConnection(state.global.speechService)
-  const allowDirection = !state.global.speechService?.active || !!speechModuleConfig.safeParse(speech.config).data?.speakers.length
-  const speechMode = settings.speech?.instanceId === speech.instanceId && settings.speech.baseUrl === service?.baseUrl && (settings.speech.provider ?? 'local') === service?.provider ? settings.speech.mode : undefined
+  const module = speechModuleConfig.safeParse(speech.config).data
+  const preset = module && selectedSpeechPreset(state.global, module.presetId)
+  const service = speechConnection(preset)
+  const allowDirection = service?.provider === 'local' || !!module?.speakers.length
+  const speechMode = settings.speech && speechModeMatches(settings.speech, speech.instanceId, preset) ? settings.speech.mode : undefined
+  const paused = !!settings.speech && !speechMode
   return <SettingsSection title="角色语音">
     <fieldset disabled={disabled} className="grid gap-3">
       <div className="settings-field-grid">
-        <label>回复语音模式<select value={speechMode ?? 'manual'} onChange={event => {
+        <label>回复语音模式<select value={paused ? 'paused' : speechMode ?? 'manual'} onChange={event => {
           const mode = event.target.value
           change({ ...settings, speech: (mode === 'generate' || mode === 'play') && service?.baseUrl
-            ? { instanceId: speech.instanceId, baseUrl: service.baseUrl, provider: service.provider === 'local' ? undefined : service.provider, mode, ...(speechMode && settings.speech?.direct ? { direct: true } : {}) } : undefined })
+            ? { instanceId: speech.instanceId, presetId: preset?.id, baseUrl: service.baseUrl, provider: service.provider === 'local' ? undefined : service.provider, mode, ...(speechMode && settings.speech?.direct ? { direct: true } : {}) } : undefined })
         }}>
+          {paused && <option value="paused" disabled>自动生成已暂停</option>}
           <option value="manual">仅手动生成</option>
           <option value="generate" disabled={!service?.baseUrl || !service.model}>自动生成，手动播放</option>
           <option value="play" disabled={!service?.baseUrl || !service.model}>自动生成并播放</option>
@@ -56,11 +60,12 @@ function SpeechFields({ state, settings, change, disabled }: {
           <ModelOptions config={state.global} />
         </SettingSelect></label>}
       </div>
-      {allowDirection && speechMode && settings.speech && <SettingSwitch label={state.global.speechService?.active ? '自动匹配说话人' : '自动拟写表演指导'} checked={settings.speech.direct === true}
+      {allowDirection && speechMode && settings.speech && <SettingSwitch label={service?.provider === 'local' ? '自动拟写表演指导' : '自动匹配说话人'} checked={settings.speech.direct === true}
         description="将本次回复正文、待朗读台词和会话中启用的角色设定发给所选指导模型。不发送聊天历史或参考音频。"
         change={enabled => change({ ...settings, speech: { ...settings.speech!, direct: enabled ? true : undefined } })} />}
-      {speechMode && service && <p className="hint wrap-anywhere">只处理新回复，不补跑历史消息。自动生成会向 <code>{service.baseUrl}</code> 发送{service.provider === 'local' ? '参考音频和台词' : '所选音色 ID 和台词'}。</p>}
-      {settings.speech && !speechMode && <p className="warning-box">语音服务地址或模块已变化，自动生成已暂停。</p>}
+      <p className="hint wrap-anywhere">{service ? `语音预设：${preset?.name} · ${service.model}` : '请在实体的「角色语音」中选择可用的语音预设。'}</p>
+      {speechMode && service && <p className="hint wrap-anywhere">只处理新回复，不补跑历史消息。自动生成会向 <code>{service.baseUrl}</code> 发送{service.provider === 'local' ? '参考音频、逐字稿和台词' : service.provider === 'sovits' ? '服务端录音路径、参考文本和台词' : '所选音色 ID 和台词'}。{service.provider === 'minimax' && '首次使用复刻音色会收取复刻费。'}</p>}
+      {paused && <p className="warning-box">语音预设、服务地址或模块已变化。恢复原配置会继续自动生成，也可以重新选择模式。</p>}
     </fieldset>
   </SettingsSection>
 }

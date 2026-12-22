@@ -99,7 +99,8 @@ contextBridge.exposeInMainWorld('chatsupiImages', images)
 
 const speech: SpeechApi = {
   audition: (id, service, voice) => invoke(speechChannels.audition, id, service, voice),
-  cancelAudition: id => invoke(speechChannels.cancelAudition, id),
+  cancelVoiceRequest: id => invoke(speechChannels.cancelVoiceRequest, id),
+  hasKey: (provider, url) => invoke(speechChannels.hasKey, provider, url),
   saveKey: (provider, key, url) => invoke(speechChannels.saveKey, provider, key, url),
   importReference: (name, bytes) => invoke(speechChannels.import, name, bytes),
   state: (id) => invoke(speechChannels.state, id),

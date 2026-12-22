@@ -7,6 +7,7 @@ import { instanceSchema, type Entity, type ModuleInstance, type UnavailableEntit
 import { imageLibrarySchema } from '../contracts/illustration'
 import { entityAppearanceSchema } from '../contracts/appearance'
 import { globalConfigurationSchema, replyDisplayModeSchema, type GlobalConfiguration } from '../contracts/configuration'
+import { storedGlobalSchema } from './migrate-speech-presets'
 import { presetLibrarySchema, type PresetLibrary } from '../contracts/presets'
 
 const entitySchema = z.object({ id: z.uuid(), name: z.string().trim().min(1).max(120), revision: z.number().int().positive(), instances: z.array(instanceSchema), imageLibrary: imageLibrarySchema.optional(), appearance: entityAppearanceSchema.optional(), replyDisplayMode: replyDisplayModeSchema.optional() }).strict()
@@ -56,7 +57,7 @@ export class ConfigFiles {
     let raw: unknown
     try { raw = JSON.parse(current) } catch { return { valid: false, issue: '磁盘上的文件不是有效的 JSON。' } }
     if (path === 'global/config.json') {
-      const parsed = globalConfigurationSchema.safeParse(raw)
+      const parsed = storedGlobalSchema.safeParse(raw)
       return parsed.success ? { valid: true } : { valid: false, issue: '磁盘上的全局配置格式无效。' }
     }
     if (path === 'global/presets.json') {
@@ -82,6 +83,15 @@ export class ConfigFiles {
   }
   global(): GlobalConfiguration { const text = this.text('global/config.json'); if (text === null) throw new Error('全局配置不存在'); return globalConfigurationSchema.parse(JSON.parse(text)) }
   hasGlobal(): boolean { return this.text('global/config.json') !== null }
+  migrateSpeechPresets(): void {
+    const text = this.text('global/config.json')
+    if (text === null) return
+    const raw: unknown = JSON.parse(text)
+    if (!raw || typeof raw !== 'object' || !('speechService' in raw)) return
+    const global = storedGlobalSchema.parse(raw)
+    this.db.transaction(() => this.saveGlobal({ ...global, revision: global.revision + 1 }))()
+    this.flush()
+  }
   readEntity(id: string): Entity | UnavailableEntity {
     const file = this.file(`entities/${id}.json`)
     const unavailable = (issue: string, name?: string): UnavailableEntity => ({ id, name: name || `实体 ${id.slice(0, 8)}`, issue })

@@ -6,7 +6,6 @@ import { VisualEffect } from './VisualLook'
 import { Activity, Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
 import { initialGreetings, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type ModuleEntry, type SessionSummary } from '@chatsupi/core/chat-contracts'
 import { defaultPortraitLayout, resolveReadingTypography, type EntityAppearance } from '@chatsupi/core/appearance'
-import { speechConnection } from '@chatsupi/core/speech'
 import { useReplySpeech } from './ReplySpeech'
 
 import { SceneDeleteDialog, type SceneDeletion } from './SceneDeleteDialog'
@@ -446,7 +445,7 @@ export function Workspace() {
     else if (id === 'scene-situation' && session?.scene) setEditor({ kind: 'session-settings', page: 'basic', focus: 'situation' })
     else if (item) editContext(item)
   }} />)
-  return <DialogTheme.Provider value={baseTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={{ voices: state.global.voiceLibrary ?? [], connection: speechConnection(state.global.speechService) }}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? workspaceTheme : undefined} style={workspaceStyle} data-transition={look.transition ?? 'fade'}>
+  return <DialogTheme.Provider value={baseTheme}><DrawingPresets.Provider value={state.global.imagePresets ?? []}><VoiceLibraryOptions.Provider value={state.global}><div className={`workspace ${background ? 'has-background' : ''}`} data-bg-tone={background ? workspaceTheme : undefined} style={workspaceStyle} data-transition={look.transition ?? 'fade'}>
     {session && allowImageEffects && <PreviousBackground key={session.id} id={background} />}
     <div className="workspace-body" data-theme={workspaceTheme} data-immersive={immersive || undefined} style={imagePaletteStyle}>
       {activeDrawer === 'navigation' && <div className="drawer-backdrop navigation-backdrop" aria-hidden="true" onClick={() => closeDrawer('navigation')} />}

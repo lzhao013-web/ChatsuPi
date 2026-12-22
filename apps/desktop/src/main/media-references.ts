@@ -3,7 +3,7 @@ import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import type { ChatStore } from '@chatsupi/core/chat-store'
 import type { SpeechStore } from '@chatsupi/core/speech-store'
 import { appearanceImageIds } from '@chatsupi/core/appearance'
-import { speechVoiceBindings } from '@chatsupi/core/speech'
+import { speechPresetBindings, speechVoiceBindings } from '@chatsupi/core/speech'
 import type { ImageAssets } from './image-assets'
 
 export function validateMediaReferences(command: ChatCommand, chat: ChatStore, images: ImageAssets, speechStore: SpeechStore): void {
@@ -11,12 +11,13 @@ export function validateMediaReferences(command: ChatCommand, chat: ChatStore, i
     const options = command.options
     for (const id of appearanceImageIds(options?.appearance)) images.assertExists(id)
     for (const asset of options?.imageLibrary ?? []) images.assertExists(asset.id)
-    const voices = chat.configs.global().voiceLibrary ?? []
+    const global = chat.configs.global(), voices = global.voiceLibrary ?? []
     for (const profile of Object.values(options?.members ?? {})) {
       if (profile.avatar) images.assertExists(profile.avatar)
       if (profile.portrait) images.assertExists(profile.portrait)
       if (profile.background) images.assertExists(profile.background)
       for (const asset of profile.imageLibrary ?? []) images.assertExists(asset.id)
+      if (speechPresetBindings(profile.instances ?? []).some(id => !global.speechPresets?.some(p => p.id === id))) throw new Error('成员使用的语音预设已不存在，请重新选择。')
       if (speechVoiceBindings(profile.instances ?? [], '').some(b => !voices.some(v => v.id === b.voiceId))) throw new Error('成员使用的音色已不存在，请重新选择。')
     }
   }
@@ -36,19 +37,28 @@ export function validateMediaReferences(command: ChatCommand, chat: ChatStore, i
   }
   const voiceModules = command.type === 'entity.save' ? command.instances : command.type === 'preset.save' ? command.content.modules : undefined
   if (voiceModules) {
-    const voices = new Set(chat.configs.global().voiceLibrary?.map(({ id }) => id))
+    const global = chat.configs.global(), voices = new Set(global.voiceLibrary?.map(({ id }) => id))
+    if (speechPresetBindings(voiceModules).some(id => !global.speechPresets?.some(p => p.id === id))) throw new Error('所选语音预设已不存在，请重新选择。')
     if (speechVoiceBindings(voiceModules, '').some(({ voiceId }) => !voices.has(voiceId))) throw new Error('所选音色已不存在，请重新选择。')
   }
   if (command.type === 'global.save') {
-    const previous = chat.configs.global().voiceLibrary ?? [], next = command.config.voiceLibrary ?? []
+    const global = chat.configs.global(), previous = global.voiceLibrary ?? [], next = command.config.voiceLibrary ?? []
+    const removed = global.speechPresets?.filter(p => !command.config.speechPresets?.some(n => n.id === p.id)) ?? []
     const removedVoices = new Set(previous.filter(({ id }) => !next.some((voice) => voice.id === id)).map(({ id }) => id))
-    if (removedVoices.size) {
-      const uses = [
-        ...chat.scenes.groups().flatMap(s => Object.values(s.options?.members ?? {}).flatMap(m => speechVoiceBindings(m.instances ?? [], `场景「${s.name}」`))),
-        ...chat.entities().flatMap(({ name, instances }) => speechVoiceBindings(instances, `实体「${name}」`)),
-        ...chat.configs.presets().presets.flatMap(({ name, modules }) => speechVoiceBindings(modules, `预设「${name}」`)),
-      ].filter(({ voiceId }) => removedVoices.has(voiceId))
-      if (uses.length) throw new Error(`音色仍被使用，请先更换或取消引用：${uses.map(({ label }) => label).join('、')}`)
+    if (removed.length || removedVoices.size) {
+      const owners = [
+        ...chat.scenes.groups().flatMap(s => Object.values(s.options?.members ?? {}).map(m => ({ name: `场景「${s.name}」`, items: m.instances ?? [] }))),
+        ...chat.entities().map(e => ({ name: `实体「${e.name}」`, items: e.instances })),
+        ...chat.configs.presets().presets.map(p => ({ name: `预设「${p.name}」`, items: p.modules })),
+      ]
+      if (removed.length) for (const owner of owners) {
+        const ids = speechPresetBindings(owner.items), used = removed.find(p => ids.includes(p.id))
+        if (used) throw new Error(`${owner.name}仍在使用语音预设「${used.name}」，请先更换。`)
+      }
+      if (removedVoices.size) {
+        const uses = owners.flatMap(({ items, name }) => speechVoiceBindings(items, name)).filter(({ voiceId }) => removedVoices.has(voiceId))
+        if (uses.length) throw new Error(`音色仍被使用，请先更换或取消引用：${uses.map(({ label }) => label).join('、')}`)
+      }
     }
     for (const { id, name, reference } of next) if (reference && previous.find((voice) => voice.id === id)?.reference?.id !== reference.id && !speechStore.hasReference(reference.id)) {
       throw new Error(`音色「${name}」的参考音频不存在，请重新导入。`)

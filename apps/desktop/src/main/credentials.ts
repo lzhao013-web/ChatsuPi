@@ -81,8 +81,8 @@ export class Credentials {
     }
   }
   async drainOAuthWrites(): Promise<void> { await Promise.allSettled(this.oauthWrites.values()) }
-  hasDrawingKey(scope: string): boolean {
-    return !!this.db.prepare('SELECT 1 FROM credentials WHERE id = ?').get(`drawing:${scope}`)
+  hasMediaKey(kind: 'drawing' | 'speech', scope: string): boolean {
+    return !!this.db.prepare('SELECT 1 FROM credentials WHERE id = ?').get(`${kind}:${scope}`)
   }
   saveMediaKey(kind: 'drawing' | 'speech', scope: string, key: string): void {
     const id = `${kind}:${scope}`

@@ -4,7 +4,7 @@ import { maxAdditionalSpeechSpeakers, type SpeechSpeaker } from '@chatsupi/core/
 import { Button } from '../components/ui/button'
 import { VoicePicker } from './VoicePicker'
 
-export function SpeechCastField({ label, speakers, change }: { label: string; speakers: SpeechSpeaker[]; change: (speakers: SpeechSpeaker[]) => void }) {
+export function SpeechCastField({ label, presetId, speakers, change }: { label: string; presetId: unknown; speakers: SpeechSpeaker[]; change: (speakers: SpeechSpeaker[]) => void }) {
   const [added, setAdded] = useState<string>()
   const patch = (id: string, value: Partial<SpeechSpeaker>) => change(speakers.map((speaker) => speaker.id === id ? { ...speaker, ...value } : speaker))
   return <fieldset className="mt-4 grid gap-2">
@@ -15,7 +15,7 @@ export function SpeechCastField({ label, speakers, change }: { label: string; sp
       <div className="grid gap-2 mt-2">
         <label>说话人名称<input maxLength={120} value={speaker.name} onChange={(event) => patch(speaker.id, { name: event.target.value })} /></label>
         <label>说话人别名（可选）<input maxLength={240} value={speaker.aliases} onChange={(event) => patch(speaker.id, { aliases: event.target.value })} /></label>
-        <VoicePicker label="说话人音色" value={speaker.voiceId} change={(voiceId) => patch(speaker.id, { voiceId })} />
+        <VoicePicker label="说话人音色" presetId={presetId} value={speaker.voiceId} change={(voiceId) => patch(speaker.id, { voiceId })} />
         <div><Button type="button" variant="quiet" onClick={() => change(speakers.filter(({ id }) => id !== speaker.id))}><Trash2 size={14} aria-hidden="true" />移除说话人</Button></div>
       </div>
     </details>)}

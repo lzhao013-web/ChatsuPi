@@ -1,8 +1,10 @@
-import { cloudSpeech } from './cloud'
+import { cloudSpeech, googleSpeech, type CloudTurn } from './cloud'
 import { readMediaError } from '../media-error'
 import { ConcurrencyLimiter } from '../concurrency'
-import { type CloudSpeechConnection, localSpeechRoot, isDrama3Model, speechAudioLimit, speechRate, speechReferenceLimit, speechReferenceSeconds, type SpeechServiceConfig } from '@chatsupi/core/speech'
+import { type CloudSpeechConnection, speechVoices, localSpeechRoot, isDrama3Model, speechAudioLimit, speechRate, speechReferenceLimit, speechReferenceSeconds } from '@chatsupi/core/speech'
 import { planDramaSpeech, splitDramaPart, type DramaPart } from './drama3'
+
+type LocalSpeechService = { baseUrl: string; model: string }
 
 function readWave(wav: Buffer, reference = false) {
   const fail = () => new Error(reference ? '参考音频须为不超过 30 秒的单声道 PCM WAV。' : '语音服务没有返回有效的 PCM WAV 音频。')
@@ -61,7 +63,7 @@ class SpeechWaves {
   }
 }
 
-export async function synthesizeSpeechTurns(config: SpeechServiceConfig, turns: { referenceId: string; transcript: string; text: string }[],
+export async function synthesizeSpeechTurns(config: LocalSpeechService, turns: { referenceId: string; transcript: string; text: string }[],
   reference: (id: string) => Buffer, signal: AbortSignal, continuePerformance: boolean): Promise<Buffer> {
   const waves = new SpeechWaves()
   for (const turn of turns) {
@@ -77,7 +79,7 @@ const defaultCloudTurnConcurrency = 3
 
 export async function synthesizeCloudTurns(
   config: CloudSpeechConnection,
-  turns: { voiceId: string; text: string }[],
+  turns: CloudTurn[],
   key: string,
   signal: AbortSignal,
   proxyUrl?: string,
@@ -89,14 +91,17 @@ export async function synthesizeCloudTurns(
     return (turnSignal, work) => limiter.run(turnSignal, () => work(turnSignal))
   })()
   let results: Awaited<ReturnType<typeof cloudSpeech>>[]
-  if (turns.length === 1) {
-    results = [await runTurn(signal, (effectiveSignal) => cloudSpeech(config, turns[0].voiceId, turns[0].text, key, effectiveSignal, proxyUrl))]
+  const duo = config.provider === 'google' && new Set(turns.map(t => t.voiceId)).size === 2 && turns.every(t => speechVoices.google.some(([id]) => id === t.voiceId))
+  if (duo) {
+    results = [await runTurn(signal, signal => googleSpeech(config, turns, { key, signal, proxyUrl }))]
+  } else if (turns.length === 1) {
+    results = [await runTurn(signal, signal => cloudSpeech(config, turns[0], { key, signal, proxyUrl }))]
   } else {
     const batchController = new AbortController()
     const batchSignal = AbortSignal.any([signal, batchController.signal])
     results = await Promise.all(turns.map(async (turn) => {
       try {
-        return await runTurn(batchSignal, (effectiveSignal) => cloudSpeech(config, turn.voiceId, turn.text, key, effectiveSignal, proxyUrl))
+        return await runTurn(batchSignal, signal => cloudSpeech(config, turn, { key, signal, proxyUrl }))
       } catch (error) {
         batchController.abort()
         throw error
@@ -109,7 +114,7 @@ export async function synthesizeCloudTurns(
     else {
       const data = audio.pcm
       if (!data.length || data.length % 2) throw new Error('语音服务未返回完整的 16 位 PCM 音频。')
-      waves.append(combineWaves([{ rate: 48000, alignment: 2, data }], data.length))
+      waves.append(combineWaves([{ rate: audio.rate * 2, alignment: 2, data }], data.length))
     }
   }
   return waves.finish()
@@ -123,7 +128,7 @@ class DramaContextError extends Error {
   constructor(detail: string) { super(`Drama 3 的语音上下文不足。请缩短参考音频并使用对应逐字稿，或提高服务端的 fish_drama3.context_length。HTTP 400：${detail}`) }
 }
 
-async function fetchSpeech(config: SpeechServiceConfig, reference: string, transcript: string, text: string, signal: AbortSignal,
+async function fetchSpeech(config: LocalSpeechService, reference: string, transcript: string, text: string, signal: AbortSignal,
   maxTokens?: number, nativeChunkSize?: number): Promise<Buffer> {
   let response: Response
   try {
@@ -165,7 +170,7 @@ async function fetchSpeech(config: SpeechServiceConfig, reference: string, trans
   return Buffer.concat(parts, size)
 }
 
-export async function synthesizeSpeech(config: SpeechServiceConfig, reference: Buffer, transcript: string, text: string, signal: AbortSignal,
+export async function synthesizeSpeech(config: LocalSpeechService, reference: Buffer, transcript: string, text: string, signal: AbortSignal,
   continuePerformance = false): Promise<Buffer> {
   const encoded = reference.toString('base64')
   if (!isDrama3Model(config.model)) {

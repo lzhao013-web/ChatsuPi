@@ -10,6 +10,14 @@ function catalog(...pages: unknown[]) {
 const page = (...ids: string[]) => ({ data: ids.map(id => ({ id })) })
 
 describe('媒体模型目录', () => {
+  it('OpenRouter 的语音目录只采用可输出 PCM 的朗读模型及明确声明的设置', async () => {
+    const id = 'org/tts', options = catalog({ data: [
+      { id, output_modalities: [{ type: 'speech', supported_parameters: { response_format: { type: 'enum', values: ['pcm'] }, speed: { type: 'range', min: 0.7, max: 1.1 }, instructions: { type: 'string' }, api_key: 'secret' } }] },
+      { id: 'org/video', output_modalities: [{ type: 'video' }] },
+    ] })
+    expect(await listMediaModels({ kind: 'speech', provider: 'openrouter' }, 'key', options)).toEqual([{ id, name: id, speechCatalog: { model: id, instructions: true, speed: [0.7,1.1] } }])
+    expect(options.fetch.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/audio/speech/models')
+  })
   it('OpenRouter 使用绘图专用目录，Gemini 兼容接口只向指定根地址发送 Google 凭据', async () => {
     const options = catalog(page('google/gemini-2.5-flash-image'), { models: [{ name: 'models/test', supportedGenerationMethods: ['generateContent'] }] })
     await listMediaModels({ kind: 'drawing', provider: 'openrouter' }, 'router', options)

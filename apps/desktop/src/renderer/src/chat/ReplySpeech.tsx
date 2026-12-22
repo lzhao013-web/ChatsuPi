@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AudioLines, Download, Trash2 } from 'lucide-react'
-import { isDrama3Model, speechInputLimit, type SpeechCastMember, type SpeechClip, type SpeechDirectionDiagnostic, type SpeechJob, type SpeechSpeakerIds, type SpeechState, type SpeechTarget } from '@chatsupi/core/speech'
+import { isDrama3Model, speechConnection, type SpeechPreset, speechInputLimit, type SpeechCastMember, type SpeechClip, type SpeechDirectionDiagnostic, type SpeechJob, type SpeechSpeakerIds, type SpeechState, type SpeechTarget } from '@chatsupi/core/speech'
 import type { GlobalConfiguration, SessionSettings } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
@@ -86,8 +86,8 @@ export function SpeechAttachment({ clip, job, stale, sessionId, audio, remove, r
   </div>
 }
 
-export function SpeechDialog({ target, destination, config, settings, replacing, close }: {
-  target: SpeechTarget; destination: string | undefined; config: GlobalConfiguration
+export function SpeechDialog({ target, config, settings, replacing, close }: {
+  target: SpeechTarget; config: GlobalConfiguration
   settings: SessionSettings; replacing: boolean; close: () => void
 }) {
   const [text, setText] = useState(''), [loading, setLoading] = useState(true), [busy, setBusy] = useState(false)
@@ -98,7 +98,9 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
   const directionRequest = useRef<string | null>(null)
   const [modelChoice, setModelChoice] = useState('')
   const [continuePerformance, setContinuePerformance] = useState(false)
-  const supportsContinuation = !!destination && !config.speechService?.active && isDrama3Model(config.speechService?.model ?? '')
+  const [preset, setPreset] = useState<SpeechPreset>()
+  const destination = speechConnection(preset)?.baseUrl, local = preset?.provider === 'local'
+  const supportsContinuation = !!destination && local && isDrama3Model(preset.model)
   const [directionDiagnostic, setDirectionDiagnostic] = useState<SpeechDirectionDiagnostic | null>(null)
   const [cast, setCast] = useState<SpeechCastMember[]>([]), [speakerIds, setSpeakerIds] = useState<SpeechSpeakerIds>([])
   const defaultModelId = settings.speechDirectionModelProfileId ?? settings.modelProfileId
@@ -109,8 +111,8 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
   const canDirect = !loading && !busy && !directing && !!selectedModel && !!text.trim() && text.trim().length <= speechInputLimit
   useEffect(() => {
     let active = true
-    window.chatsupiSpeech.preview(target).then(({ text, cast, issue }) => {
-      if (active) { initialText.current = text; setText(text); setCast(cast); setIssue(issue ?? '') }
+    window.chatsupiSpeech.preview(target).then(({ text, cast, issue, preset }) => {
+      if (active) { setPreset(preset); initialText.current = text; setText(text); setCast(cast); setIssue(issue ?? '') }
     }, (error: Error) => { if (active) setIssue(error.message) })
       .finally(() => { if (active) setLoading(false) })
     return () => {
@@ -130,7 +132,7 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
       if (directionRequest.current !== id) return
       if (result.ok) {
         if (result.speakerIds) setSpeakerIds(result.speakerIds)
-        if (!config.speechService?.active) setDirected(result.text)
+        if (local) setDirected(result.text)
         setDirectionDiagnostic(result.warning ?? null)
       } else setDirectionDiagnostic(result.failure)
     } catch (error) {
@@ -161,18 +163,18 @@ export function SpeechDialog({ target, destination, config, settings, replacing,
         onClick={() => void submit()}>{replacing ? '重新生成语音' : '生成语音'}</Button></div>
   </>}>
     <div className="speech-dialog-content">
-      <p className="hint">{destination ? <>{config.speechService?.active ? '音色 ID 和下方台词' : '参考音频、逐字稿和下方台词'}会发送到 <code>{destination}</code>。修改台词不会改写消息。</> : '请先在全局设置 → 模块 → 语音合成填写服务地址和模型 ID。'}</p>
+      {!loading && <p className="hint wrap-anywhere">{destination ? <>{preset?.name} · {local ? '参考音频、逐字稿和下方台词' : preset?.provider === 'sovits' ? '服务端录音路径、参考文本和下方台词' : '音色 ID 和下方台词'}会发送到 <code>{destination}</code>。{preset?.provider === 'minimax' && '首次使用复刻音色会收取复刻费。'}修改台词不会改写消息。</> : '请在「角色语音」中选择已配置地址和模型的语音预设。'}</p>}
       {issue && <p className="warning-box" role="alert">{issue}</p>}
       {loading ? <p className="hint" role="status">正在提取台词…</p> : <>
         <label>待朗读的台词<textarea rows={7} value={text} disabled={busy || directing} onChange={(event) => { setText(event.target.value); setDirected(null); setSpeakerIds([]); setError('') }} placeholder="未检测到引号台词时，可以手动填写。" /></label>
-        {(!config.speechService?.active || cast.length > 0) && <div className="grid gap-2">
+        {(local || cast.length > 0) && <div className="grid gap-2">
           <label>本次表演指导模型<select value={modelChoice} disabled={busy || directing} onChange={(event) => { setModelChoice(event.target.value); setError('') }}>
             <option value="">跟随会话设置 · {defaultModel?.name ?? '指导模型已删除'}</option>
             <ModelOptions config={config} />
           </select></label>
           {!selectedModel && <p className="warning-box" role="status">表演指导模型已不存在，请选择其他模型。</p>}
           <div><Button type="button" variant="secondary" disabled={!canDirect} onClick={() => void draft()}>
-            {config.speechService?.active ? '匹配台词说话人' : directing ? '正在拟写表演指导…' : directed === null ? '拟写表演指导' : '重新拟写表演指导'}
+            {!local ? '匹配台词说话人' : directing ? '正在拟写表演指导…' : directed === null ? '拟写表演指导' : '重新拟写表演指导'}
           </Button></div>
           {directionDiagnostic && <DirectionDetails diagnostic={directionDiagnostic} />}
           <p className="hint">拟写时，将本次回复正文、待朗读台词和会话中启用的角色设定发送给所选指导模型。{cast.length ? '同时发送说话人名称和别名。' : ''}不发送参考音频或聊天历史。更换模型不会改写已有预览。</p>

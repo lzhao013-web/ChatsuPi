@@ -15,7 +15,7 @@ export function DrawingModelDiscovery({ preset, current, pendingKey = false, cho
 }
 
 export function MediaModelDiscovery({ target, current, name, pendingKey, choose, field }: {
-  target: MediaModelTarget; current: string; name: string; pendingKey: boolean; choose: (id: string, catalog?: ModelCatalog) => void; field?: ReactNode
+  target: MediaModelTarget; current: string; name: string; pendingKey: boolean; choose: (id: string, catalog?: ModelCatalog, speechCatalog?: MediaModel['speechCatalog']) => void; field?: ReactNode
 }) {
   const active = useRef<string | null>(null)
   const [open, setOpen] = useState(false), [filter, setFilter] = useState('')
@@ -55,7 +55,7 @@ export function MediaModelDiscovery({ target, current, name, pendingKey, choose,
           {current && !models.some(m => m.id === current) && <p className="hint">当前模型 {current} 未在本次结果中列出，已保留。</p>}
           <p className="hint" role="status">{!models.length ? '目录中没有匹配当前接口的模型。' : !matches.length ? '没有匹配的模型。' : matches.length > 60 ? `共 ${matches.length} 项，显示前 60 项。请搜索以缩小范围。` : `共 ${matches.length} 项`}</p>
           {[...matches.filter(m => !m.unavailable), ...matches.filter(m => m.unavailable)].slice(0, 60).map(m => <ResourceItem key={m.id} disabled={!!m.unavailable} aria-current={m.id === current}
-            className={m.unavailable ? 'opacity-100! text-muted-foreground' : ''} onClick={() => { choose(m.id, m.catalog); close() }}>
+            className={m.unavailable ? 'opacity-100! text-muted-foreground' : ''} onClick={() => { choose(m.id, m.catalog, m.speechCatalog); close() }}>
             <strong>{m.name}</strong>{m.name !== m.id && <small>{m.id}</small>}{m.unavailable && <small>{m.unavailable}</small>}
           </ResourceItem>)}
         </div>}

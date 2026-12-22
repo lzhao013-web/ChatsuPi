@@ -25,7 +25,7 @@ const icons: Record<string, LucideIcon> = {
 const keywords: Record<string, string> = {
   'image-presets': '绘图 插画 图片 comfyui 画幅 凭据',
   'search-credentials': '网络 代理 proxy 搜索 tavily exa 凭据',
-  'speech-service': '语音 tts 配音 音色 朗读 试听',
+  'speech-service': '语音预设 tts 配音 音色库 朗读 试听 凭据',
   'user-personas': '用户 人设 人设库 称呼 身份 默认',
   'character-profiles': '角色 设定 性格 开场白 导入 导出',
   'random-sources': '随机 词库 权重 宏 抽签',

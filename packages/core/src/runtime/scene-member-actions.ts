@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { EntityManagement } from './entity-management'
-import { speechVoiceBindings } from '../contracts/speech'
+import { speechPresetBindings, speechVoiceBindings } from '../contracts/speech'
 import { memberProfileSchema, sceneMember, type Entity, type HistoryAccess, type MemberProfile, type Scene, type SessionSummary } from '../contracts/chat'
 import { sameIds } from '../contracts/configuration-impact'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
@@ -244,6 +244,7 @@ export class SceneMemberActions {
     }
     if (next.instances && !isDeepStrictEqual(before.instances, next.instances)) {
       const voices = new Set(global.voiceLibrary?.map(v => v.id))
+      if (speechPresetBindings(next.instances).some(id => !global.speechPresets?.some(p => p.id === id))) throw new ToolError('成员引用的语音预设不存在。')
       if (speechVoiceBindings(next.instances, '').some(v => !voices.has(v.voiceId))) throw new ToolError('成员引用的音色不存在。')
       for (const i of next.instances) {
         const previous = before.instances?.find(old => old.instanceId === i.instanceId)

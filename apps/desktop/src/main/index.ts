@@ -4,7 +4,7 @@ import { DrawingService } from './illustration/service'
 import { inspectComfy } from './illustration/comfy-info'
 import { ChatStore } from '@chatsupi/core/chat-store'
 import { SpeechStore } from '@chatsupi/core/speech-store'
-import { remoteVoiceSchema, speechServiceSchema, speechProvider, speechGenerateOptionsSchema, speechTargetSchema, speechTextSchema } from '@chatsupi/core/speech'
+import { remoteVoiceSchema, speechPresetSchema, speechKeyProvider, speechGenerateOptionsSchema, speechTargetSchema, speechTextSchema } from '@chatsupi/core/speech'
 import { SpeechService } from './speech/service'
 import { createSpeechDirector } from './speech/direction'
 import { z } from 'zod'
@@ -425,8 +425,8 @@ async function bootstrap(): Promise<void> {
     finally { modelLists.delete(id) }
   })
   ipcMain.handle(mediaModelChannels.cancel, (event, id: unknown) => { assertSender(event); modelLists.get(z.uuid().parse(id))?.abort() })
-  ipcMain.handle(speechChannels.audition, (event, id, config, voice) => { assertSender(event); return speech.audition(z.uuid().parse(id), speechServiceSchema.parse(config), remoteVoiceSchema.parse(voice)) })
-  ipcMain.handle(speechChannels.cancelAudition, (event, id) => { assertSender(event); speech.cancelAudition(z.uuid().parse(id)) })
+  ipcMain.handle(speechChannels.audition, (event, id, config, voice) => { assertSender(event); return speech.audition(z.uuid().parse(id), speechPresetSchema.parse(config), remoteVoiceSchema.parse(voice)) })
+  ipcMain.handle(speechChannels.cancelVoiceRequest, (event, id) => { assertSender(event); speech.cancelVoiceRequest(z.uuid().parse(id)) })
   ipcMain.handle(speechChannels.import, (event, name: unknown, bytes: unknown) => { assertSender(event); return speech.importReference(name, bytes) })
   ipcMain.handle(speechChannels.state, (event, sessionId: unknown) => { assertSender(event); return speech.state(z.uuid().parse(sessionId)) })
   ipcMain.handle(speechChannels.preview, (event, target: unknown) => { assertSender(event); return speech.preview(speechTargetSchema.parse(target)) })
@@ -468,9 +468,11 @@ async function bootstrap(): Promise<void> {
     drawing.action(z.uuid().parse(sessionId), z.uuid().parse(id), z.enum(['stop', 'resume', 'dismiss']).parse(action))
   })
   const drawingScope = (service: unknown, url: unknown) => mediaCredentialScope(cloudService.parse(service), z.string().optional().parse(url))
-  ipcMain.handle(drawingChannels.hasKey, (event, service, url) => { assertSender(event); return credentials.hasDrawingKey(drawingScope(service, url)) })
+  ipcMain.handle(drawingChannels.hasKey, (event, service, url) => { assertSender(event); return credentials.hasMediaKey('drawing', drawingScope(service, url)) })
   ipcMain.handle(drawingChannels.saveKey, (event, service, key, url) => { assertSender(event); credentials.saveMediaKey('drawing', drawingScope(service, url), z.string().trim().max(4096).parse(key)) })
-  ipcMain.handle(speechChannels.saveKey, (event, provider, key, url) => { assertSender(event); credentials.saveMediaKey('speech', mediaCredentialScope(speechProvider.parse(provider), z.string().optional().parse(url)), z.string().trim().max(4096).parse(key)) })
+  const speechScope = (provider: unknown, url: unknown) => mediaCredentialScope(speechKeyProvider.parse(provider), z.string().optional().parse(url))
+  ipcMain.handle(speechChannels.hasKey, (event, provider, url) => { assertSender(event); return credentials.hasMediaKey('speech', speechScope(provider, url)) })
+  ipcMain.handle(speechChannels.saveKey, (event, provider, key, url) => { assertSender(event); credentials.saveMediaKey('speech', speechScope(provider, url), z.string().trim().max(4096).parse(key)) })
   ipcMain.handle(drawingChannels.draftSources, (event, target: unknown) => {
     assertSender(event)
     return chat.sceneDraftSources(imageTarget.parse(target))
@@ -602,7 +604,7 @@ async function bootstrap(): Promise<void> {
     if (voices.size) {
       const choice = await dialog.showMessageBox(window, {
         type: 'question', message: `要一起分享 ${voices.size} 个私有音色吗？`,
-        detail: `${[...voices.values()].join('、')}\n一并导出会包含这些音色的参考录音、逐字稿或云端音色 ID。请确认你有权分享。不含私有音色时只保留引用。`,
+        detail: `${[...voices.values()].join('、')}\n一并导出会包含这些音色的参考录音、逐字稿、服务端录音路径和参考文本或云端音色 ID。请确认你有权分享。不含私有音色时只保留引用。`,
         buttons: ['不含私有音色', '一并导出', '取消'], defaultId: 0, cancelId: 2, noLink: true,
       })
       if (choice.response === 2) return false
