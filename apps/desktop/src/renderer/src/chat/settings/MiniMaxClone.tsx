@@ -21,9 +21,7 @@ export function MiniMaxClone({ voices, created, close }: { voices: VoicePreset[]
   async function leave() {
     if (busy) {
       if (await ask({ title: '停止等待复刻结果？', description: '停止不能撤回已上传的录音。MiniMax 可能已经创建音色，请先核对结果再重试。', confirmLabel: '停止等待' }) && request.current) {
-        const id = request.current
-        request.current = null; setBusy(false); setError('已停止等待，复刻结果未知。')
-        void window.chatsupiSpeech.cancelVoiceRequest(id)
+        await window.chatsupiSpeech.cancelVoiceRequest(request.current)
       }
     } else if ((!reference && !voiceId) || await discard('关闭后将丢弃本次填写的音色 ID 和录音选择，不会删除云端音色。')) close()
   }
@@ -49,7 +47,7 @@ export function MiniMaxClone({ voices, created, close }: { voices: VoicePreset[]
     <Button type="button" disabled={busy || !reference || !!issue} onClick={() => void submit()}>上传并复刻</Button>
   </div>}>
     {busy && <p className="hint" role="status">正在上传录音并复刻音色…</p>}
-    {error && <p className="error-box" role="alert">{error} 若已发出请求，请先核对云端结果再重试。</p>}
+    {error && <p className="error-box" role="alert">{error}</p>}
     <fieldset className="grid min-w-0 gap-3" disabled={busy}>
       <p className="hint">需要已认证的 MiniMax 账号和 10 至 30 秒的录音。只在确认后上传，首次合成会收取复刻费。</p>
       <label>新音色 ID<input maxLength={256} spellCheck={false} value={voiceId} placeholder="例如 Station_123" onChange={e => setVoiceId(e.target.value)} /></label>

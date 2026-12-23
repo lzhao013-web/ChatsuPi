@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { speechRoots, type SpeechConnection, type VoicePage, type VoiceQuery } from '@chatsupi/core/speech'
-import { checkMiniMax, parseSpeechJson, readBody, speechRequest, type SpeechHttp } from './http'
+import { checkMiniMax, parseSpeechJson, readBody, speechRequest, SpeechRejected, SpeechOutcomeUnknown, type SpeechHttp } from './http'
 
 const id = z.string().trim().min(1).max(256), name = z.string().trim().max(256).nullish()
 const cursor = z.string().max(4096).nullish()
@@ -24,13 +24,25 @@ export async function cloneMiniMax(wav: Buffer, voiceId: string, http: SpeechHtt
   const data = new FormData()
   data.append('purpose', 'voice_clone')
   data.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'reference.wav')
-  const upload = await miniRequest('files/upload', data, http)
-  const { file } = checked(z.object({ file: z.object({ file_id: z.string().regex(/^[1-9]\d{0,18}$/) }) }), upload)
-  http.signal.throwIfAborted()
-  const clone = await miniRequest('voice_clone', `{"file_id":${file.file_id},"voice_id":${JSON.stringify(voiceId)}}`, http)
-  // 官方示例用布尔值，响应定义用含 type 的对象，0 表示正常。
-  const sensitive = z.union([z.boolean(), z.object({ type: z.int() }).transform(value => value.type !== 0)])
-  if (checked(z.object({ input_sensitive: sensitive.optional() }), clone).input_sensitive) throw new Error('MiniMax 拒绝了该录音，请检查参考内容。')
+  let fileId: string
+  try {
+    const upload = await miniRequest('files/upload', data, http)
+    fileId = checked(z.object({ file: z.object({ file_id: z.string().regex(/^[1-9]\d{0,18}$/) }) }), upload).file.file_id
+  } catch (error) {
+    if (error instanceof SpeechRejected) throw new SpeechRejected(`录音上传被拒绝：${error.message} 未提交复刻。`)
+    const reason = http.signal.aborted ? '等待已停止。' : (error as Error).message
+    throw new SpeechOutcomeUnknown(`未能确认录音上传结果：${reason} 未提交复刻。`)
+  }
+  if (http.signal.aborted) throw new DOMException('录音已上传，已停止，未提交复刻。', 'AbortError')
+  try {
+    const clone = await miniRequest('voice_clone', `{"file_id":${fileId},"voice_id":${JSON.stringify(voiceId)}}`, http)
+    // 官方示例用布尔值，响应定义用含 type 的对象，0 表示正常。
+    const sensitive = z.union([z.boolean(), z.object({ type: z.int() }).transform(value => value.type !== 0)])
+    if (checked(z.object({ input_sensitive: sensitive.optional() }), clone).input_sensitive) throw new SpeechRejected('MiniMax 拒绝了该录音，请检查参考内容。')
+  } catch (error) {
+    if (error instanceof SpeechRejected) throw new SpeechRejected(`录音已上传，复刻被拒绝：${error.message}`)
+    throw new SpeechOutcomeUnknown(`录音已上传，复刻结果未知。请先核对 MiniMax 账号中的「${voiceId}」再重试。${http.signal.aborted ? '' : (error as Error).message}`)
+  }
 }
 
 export async function listVoices(c: SpeechConnection, query: VoiceQuery, http: SpeechHttp): Promise<VoicePage> {

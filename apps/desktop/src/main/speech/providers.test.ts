@@ -129,6 +129,30 @@ it('MiniMax 上传失败或已取消时不创建音色，错误隐藏凭据', as
   expect(fetch).toHaveBeenCalledTimes(2)
 })
 
+it('MiniMax 明确拒绝上传或复刻时指出步骤，只有未收到复刻结果才要求核实', async () => {
+  const upload = () => Response.json({ base_resp: { status_code: 0 }, file: { file_id: '1234' } })
+  const rejected = () => Response.json({ base_resp: { status_code: 2061, status_msg: `not support voice_clone ${key}` } })
+  const fetch = vi.fn().mockResolvedValueOnce(rejected()).mockResolvedValueOnce(upload()).mockResolvedValueOnce(rejected())
+    .mockResolvedValueOnce(upload()).mockRejectedValueOnce(new TypeError('fetch failed'))
+  vi.stubGlobal('fetch', fetch)
+  const clone = () => cloneMiniMax(Buffer.alloc(10), 'MyVoice01', { key, signal })
+  await expect(clone()).rejects.toThrow(/上传.*2061.*套餐.*未提交复刻/)
+  const denial = clone()
+  await expect(denial).rejects.toThrow(/录音已上传.*复刻.*2061.*套餐/)
+  await expect(denial).rejects.not.toThrow(/mock-key|结果未知|核对云端/)
+  await expect(clone()).rejects.toThrow(/录音已上传.*复刻结果未知.*核对/)
+  expect(fetch).toHaveBeenCalledTimes(5)
+})
+
+it('MiniMax 复刻成功状态的响应中途断开，不显示成功或原始网络错误', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(Response.json({ base_resp: { status_code: 0 }, file: { file_id: '1234' } }))
+    .mockResolvedValueOnce(new Response(new ReadableStream({ start(controller) { controller.error(new Error('private-network')) } })))
+  vi.stubGlobal('fetch', fetch)
+  const result = cloneMiniMax(Buffer.alloc(10), 'MyVoice01', { key, signal })
+  await expect(result).rejects.toThrow(/复刻结果未知.*连接中断/)
+  await expect(result).rejects.not.toThrow('private-network')
+})
+
 it('目录只返回可选名称和 ID，不带回参考文本、账号信息或凭据', async () => {
   const fetch = vi.fn().mockResolvedValueOnce(Response.json({ voices: [{ voice_id: 'a', name: 'A' }], has_more: true, next_page_token: 'a/b' }))
     .mockResolvedValueOnce(Response.json({ voices: [{ id: 'Kore', display_name: '坚定' }] }))

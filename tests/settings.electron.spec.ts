@@ -815,7 +815,10 @@ test('MiniMax 按需查询账号音色，复刻前确认录音，不自动激活
       if (path === 'files/upload' && init?.body instanceof FormData && init.body.get('purpose') === 'voice_clone' && init.body.get('file') instanceof Blob) {
         return new Response('{"base_resp":{"status_code":0},"file":{"file_id":123456789012345678}}')
       }
-      if (path === 'voice_clone' && String(init?.body) === '{"file_id":123456789012345678,"voice_id":"Station_123"}') return Response.json({ base_resp, input_sensitive: false })
+      if (path === 'voice_clone' && String(init?.body) === '{"file_id":123456789012345678,"voice_id":"Station_123"}') {
+        if (calls.filter(p => p === path).length === 1) return Response.json({ base_resp: { status_code: 2061, status_msg: 'not support voice_clone' } })
+        return Response.json({ base_resp, input_sensitive: false })
+      }
       throw new Error('非预期合成或上传')
     }
   })
@@ -857,10 +860,14 @@ test('MiniMax 按需查询账号音色，复刻前确认录音，不自动激活
   await expect(approval).toContainText('sample.wav'); await expect(approval).toContainText('复刻费'); await approval.press('Escape')
   expect(await calls()).toEqual(Array(5).fill('get_voice'))
   await create.press('Enter'); await approval.getByRole('button', { name: '确认上传并复刻' }).press('Enter')
+  await expect(clone.getByRole('alert')).toContainText(/录音已上传.*复刻被拒绝.*2061.*套餐/)
+  await expect(clone.getByRole('alert')).not.toContainText('核对云端')
+  await captureWindow(app, test.info().outputPath('clone-plan-denied.png'))
+  await create.press('Enter'); await approval.getByRole('button', { name: '确认上传并复刻' }).press('Enter')
   await expect(id).toHaveValue('Station_123'); await expect(d).toContainText('复刻费')
   await d.getByRole('button', { name: '保存全局设置', exact: true }).click(); await expect(d).toBeHidden()
   expect((await load()).global.voiceLibrary?.map(v => [v.remote?.voiceId, v.reference])).toEqual([['my_first', null], ['Station_123', null]])
-  expect(await calls()).toEqual([...Array(5).fill('get_voice'), 'files/upload', 'voice_clone'])
+  expect(await calls()).toEqual([...Array(5).fill('get_voice'), 'files/upload', 'voice_clone', 'files/upload', 'voice_clone'])
 })
 
 test('语音预设详情按任务切换，保留草稿并在移除默认预设前确认影响', async () => {

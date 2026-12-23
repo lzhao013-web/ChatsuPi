@@ -14,6 +14,7 @@ import { selectedSpeechPreset, speechConnection, newSpeechPreset, type VoiceQuer
 import type { SpeechStore } from '@chatsupi/core/speech-store'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { extractDialogue, speechVisibleText } from './dialogue-text'
+import { SpeechOutcomeUnknown, SpeechRejected } from './http'
 import type { SpeechDirectionMaterial, SpeechDirector } from './direction'
 import { synthesizeCloudTurns, synthesizeSpeechTurns, waveDuration } from './audio'
 import { KeyedConcurrencyLimiter } from '../concurrency'
@@ -58,7 +59,10 @@ export class SpeechService {
       const timeout = milliseconds === undefined ? undefined : AbortSignal.timeout(milliseconds)
       const effective = timeout ? AbortSignal.any([signal, timeout]) : signal
       return work(effective).catch((error: unknown) => {
-        if (timeout?.aborted && !signal.aborted) throw new Error(`语音合成达到 ${milliseconds! / 1000} 秒超时上限`)
+        if (timeout?.aborted && !signal.aborted && !(error instanceof SpeechRejected)) {
+          const detail = error instanceof SpeechOutcomeUnknown ? error.message : ''
+          throw new SpeechOutcomeUnknown(`语音请求达到 ${milliseconds! / 1000} 秒超时上限。${detail}`)
+        }
         throw error
       })
     })
@@ -85,7 +89,14 @@ export class SpeechService {
     const wav = this.store.reference(referenceId)
     if (!wav || waveDuration(wav, true) < 10) throw new Error('请提供 10 至 30 秒的参考录音。')
     const config = speechConnection(newSpeechPreset('minimax'))!
-    return this.voiceRequest(id, config, (signal, key, proxyUrl) => cloneMiniMax(wav, voiceId, { signal, key, proxyUrl }))
+    let started = false
+    return this.voiceRequest(id, config, (signal, key, proxyUrl) => {
+      started = true
+      return cloneMiniMax(wav, voiceId, { signal, key, proxyUrl })
+    }).catch((error: unknown) => {
+      if (!started && error instanceof Error && error.name === 'AbortError') throw new Error('已取消排队，未上传录音或提交复刻。')
+      throw error
+    })
   }
 
   audition(id: string, service: SpeechPreset, voice: RemoteVoice) {
