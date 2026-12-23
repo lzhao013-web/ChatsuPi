@@ -1,3 +1,5 @@
+import { ReplyRelations } from '../contracts/reply-relations'
+import { ToolStore } from './tool-store'
 import { InitialSessionStore } from './initial-sessions'
 import { EntityLibraryStore } from './entity-library'
 import { SceneStore } from './scenes'
@@ -229,6 +231,14 @@ export class ChatStore {
     const rows = this.db.prepare(`${runSummaries} ORDER BY rowid`)
       .all(sessionId) as SummaryRow[]
     return rows.map(decodeSummary)
+  }
+  replyCalledTool(session: Session, runId: string, name: string): boolean {
+    const tools = new ToolStore(this.db)
+    const called = (id: string) => tools.callIndex(session.id, id).some(call => call.name === name)
+    if (called(runId)) return true
+    if (!this.db.prepare("SELECT 1 FROM chat_runs WHERE id=? AND session_id=? AND trigger='resume'").get(runId, session.id)) return false
+    const chain = new ReplyRelations(session, this.executions(session.id)).resumedRunIds(runId)
+    return [...chain].some(id => id !== runId && called(id))
   }
   dismissedRunIds(sessionId: string): string[] {
     const rows = this.db.prepare('SELECT r.id FROM chat_runs r JOIN dismissed_execution_cards d ON d.run_id = r.id WHERE r.session_id = ?').all(sessionId) as { id: string }[]

@@ -84,13 +84,19 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   const memoryWriteSet = useMemo(() => new Set(history.memoryWriteMessageIds), [history.memoryWriteMessageIds])
   const activity = useMemo(() => activityIndex(history), [history])
   const liveActivity = useMemo(() => state === history ? activity : activityIndex(state), [state, history, activity])
-  const { clips, jobs, consumed, playId } = replySpeech
+  const { clips, jobs, consumed, queue } = replySpeech
   const rows = useMemo(() => timelineRows(history, clips, jobs, activity), [history, clips, jobs, activity])
-  const requestedClip = playId && clips.find(c => c.id === playId)
-  const playingId = requestedClip && rows.some(row => row.clip === requestedClip && row.message?.text === requestedClip.sourceText) ? requestedClip.id : undefined
+  const skipped = useMemo(() => {
+    if (!queue.length) return []
+    const visible = new Set(rows.flatMap(row => row.clip && row.message?.text === row.clip.sourceText ? [row.clip.id] : []))
+    const inactive = new Set(rows.flatMap(row => row.otherJobs.map(job => job.id)))
+    for (const clip of clips) if (!visible.has(clip.id)) inactive.add(clip.id)
+    return queue.filter(item => inactive.has(item.id))
+  }, [clips, queue, rows])
+  const playingId = queue[0]?.ready && !skipped.includes(queue[0]) ? clips.find(clip => clip.id === queue[0].id)?.id : undefined
   useEffect(() => {
-    if (requestedClip && !playingId) consumed(requestedClip.id)
-  }, [consumed, requestedClip, playingId])
+    for (const item of skipped) consumed(item.id)
+  }, [consumed, skipped])
   const statusLocked = busy || !!active || generationBlocked
   const closeInlineEdit = useCallback((messageId: string) => {
     setInlineEditId(null)
@@ -234,6 +240,10 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
   const rowVoice=author && activeSpeech(author,rowSession)
   const rowDrawing=author && activeDrawing(author,rowSession)
   const snapshots = statusTurns.get(id)
+  const openSpeech = rowVoice && author && message && speechMessage(message) ? () => setEditor({ kind: 'speech', target: {
+    sessionId: session.id, messageId: id, instanceId: rowVoice.instanceId,
+    version: session.version, entityRevision: author.revision, globalRevision: state.global.revision,
+  } }) : undefined
   const renderText = (text: string, streaming = false) => <RegexReply text={text} streaming={streaming} className={streaming ? 'message-text chat-prose streaming-text' : 'message-text chat-prose'}
     depth={index < 0 ? 0 : session.messages.length - index - 1} rules={generating && active ? (extending && message?.author !== 'model' ? [] : active.regexRules) : session.scene ? session.scene.rulesBySpeaker?.[authorId] ?? [] : state.replyRegex.rules}
     issue={generating ? undefined : session.scene ? session.scene.ruleIssues?.[authorId] ?? null : state.replyRegex.issue} copy={message && !generating ? (shown) => void copyMessage(sourceKey, shown) : undefined} />
@@ -346,7 +356,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
     {focus.kind === 'saved' && active && source && live?.phase === 'attaching' && <ProcessingLive key={`processing:${sourceKey}`} run={source} phase="attaching" step={active.processingStep} />}
     {row.otherJobs.map(job => <SpeechAttachment key={job.id} otherVersion job={job} stale={false} sessionId={session.id} remove={removeSpeechForSession} report={setError} />)}
     {(clip || speechJob) && <SpeechAttachment key={`speech:${sourceKey}`} clip={clip} job={speechJob}
-      audio={audio ? <ResourceValue result={audio.content} label={audio.label} playback /> : undefined}
+      openSpeech={generating ? undefined : openSpeech} audio={audio ? <ResourceValue result={audio.content} label={audio.label} playback /> : undefined}
       stale={clip?.sourceText !== message.text} sessionId={session.id} remove={removeSpeechForSession} report={setError} />}
     {snapshots && <StatusReply key={`status:${sourceKey}`} snapshots={snapshots} />}
     {!isInlineEditing && <MessageFooter {...{ message, row, state, send }} busy={busy || statusPending} links={destinationLinks(shownAttempts)}
@@ -358,9 +368,8 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
         {state.generation.continue?.messageId === message.id && <button type="button" className="icon-button" aria-label="续写" title="续写末尾回复" disabled={busy || !!active || statusPending || statusFailed || generationBlocked || !canSend} onClick={() => send({ type: 'continue', sessionId: session.id, version: session.version, messageId: message.id })}><CornerDownRight size={14} aria-hidden="true" /></button>}
       </>}
       menu={(activate, records) => <>
-        {rowVoice && author && speechMessage(message) && <button type="button" disabled={generating || (speechJob !== undefined && speechJob.phase !== 'failed')}
-          onClick={() => activate(() => setEditor({ kind: 'speech', target: { sessionId: session.id, messageId: id, instanceId: rowVoice.instanceId,
-            version: session.version, entityRevision: author.revision, globalRevision: state.global.revision } }))}>
+        {openSpeech && <button type="button" disabled={generating || (speechJob !== undefined && speechJob.phase !== 'failed')}
+          onClick={() => activate(openSpeech)}>
           <AudioLines size={14} aria-hidden="true" />{clip ? '重新生成语音' : '生成语音'}</button>}
         {rowDrawing && !state.moduleIssues[rowDrawing.instanceId] && <button type="button" disabled={busy || !!active} onClick={() => activate(() => setEditor({ kind: 'illustration', messageId: id, sessionId: session.id }))}><Sparkles size={14} />画一张</button>}
         <button type="button" disabled={busy || locked || index === 0 || lockedMessage(session.messages[index - 1]?.id)} onClick={() => activate(() => send({ type: 'message.move', sessionId: session.id, version: session.version, messageId: message.id, direction: 'up' }))}><ArrowUp size={14} aria-hidden="true" />上移消息</button>

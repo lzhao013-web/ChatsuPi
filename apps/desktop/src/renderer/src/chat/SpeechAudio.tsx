@@ -30,7 +30,7 @@ export async function decodeSpeechReference(file: File): Promise<ArrayBuffer> {
 let playing: HTMLAudioElement | null = null
 
 export function SpeechAudio({ kind, id, label, autoPlay = false, consumed }: {
-  kind: 'reference' | 'clip' | 'asset'; id: string; label: string; autoPlay?: boolean; consumed?: (id: string) => void
+  kind: 'reference' | 'clip' | 'asset'; id: string; label: string; autoPlay?: boolean; consumed?: (id?: string) => void
 }) {
   const player = useRef<HTMLAudioElement>(null)
   const [error, setError] = useState('')
@@ -43,22 +43,33 @@ export function SpeechAudio({ kind, id, label, autoPlay = false, consumed }: {
   }, [])
   useEffect(() => {
     if (!autoPlay) return
-    consumed?.(id)
-    if (document.visibilityState !== 'visible') return
     const audio = player.current!
+    if (document.visibilityState !== 'visible' || (consumed && playing && !playing.paused)) {
+      consumed?.()
+      return
+    }
     void audio.play().catch((error: DOMException) => {
       if (audio.isConnected && error.name !== 'AbortError') setError('未能自动播放，请手动点击播放。')
+      consumed?.(id)
     })
+    return () => {
+      if (consumed) { audio.pause(); consumed(id) }
+    }
   }, [autoPlay, consumed, id])
   return <>
     <audio ref={player} controls preload="none" controlsList="nodownload" aria-label={label}
       src={`chatsupi-audio://local/${kind}/${id}.wav`} className="speech-player"
+      onEnded={() => { if (autoPlay) consumed?.(id) }}
+      onPause={event => {
+        if (autoPlay && !event.currentTarget.ended) consumed?.()
+      }}
       onPlay={(event) => {
         const audio = event.currentTarget
+        if (!autoPlay) consumed?.()
         if (playing !== audio) playing?.pause()
         playing = audio
         setError('')
-      }} onError={() => setError('无法读取或播放本地音频。')} />
+      }} onError={() => { if (autoPlay) consumed?.(id); setError('无法读取或播放本地音频。') }} />
     {error && <p className="hint" role="status">{error}</p>}
   </>
 }

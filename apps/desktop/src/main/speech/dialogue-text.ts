@@ -28,12 +28,17 @@ export function speechVisibleText(text: string, allowFontColor: boolean): string
 }
 
 export function extractDialogue(text: string, allowFontColor: boolean): string {
+  return speechPassages(text, allowFontColor).text
+}
+
+export function speechPassages(text: string, allowFontColor: boolean) {
+  const fullText = speechVisibleText(text, allowFontColor)
   const collected: string[] = []
-  for (const line of speechVisibleText(text, allowFontColor).split('\n')) {
+  for (const line of fullText.split('\n')) {
     for (const { start, end } of findDialogueSpans(line)) {
       const dialogue = line.slice(start + 1, end - 1).replace(/<\/?[a-z][^>]*>/gi, '').trim()
       if (dialogue) collected.push(dialogue)
     }
   }
-  return collected.join('\n')
+  return { text: collected.join('\n'), fullText }
 }

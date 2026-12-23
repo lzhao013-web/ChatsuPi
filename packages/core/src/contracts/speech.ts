@@ -37,9 +37,14 @@ export type SpeechCastMember = Pick<SpeechSpeaker, 'id' | 'name' | 'aliases'>
 export const speechModuleConfig = z.strictObject({
   presetId: z.uuid().nullable().optional(), voiceId: z.uuid().nullable(), primaryAliases: speechAlias, speakers: z.array(speechSpeakerSchema).max(maxAdditionalSpeechSpeakers),
 }).refine(({ speakers }) => new Set(speakers.map(({ id }) => id)).size === speakers.length, '说话人编号重复。')
-export const speechSpeakerIdsSchema = z.array(z.union([z.literal(primarySpeechSpeakerId), z.uuid()]).nullable()).max(speechInputLimit)
+const speakerId = z.union([z.literal(primarySpeechSpeakerId), z.uuid()])
+export const speechSpeakerIdsSchema = z.array(speakerId.nullable()).max(speechInputLimit)
 export type SpeechSpeakerIds = z.infer<typeof speechSpeakerIdsSchema>
-export const speechGenerateOptionsSchema = z.strictObject({ speakerIds: speechSpeakerIdsSchema.optional(), continuePerformance: z.boolean() })
+export const speechGenerateOptionsSchema = z.strictObject({
+  speakerIds: speechSpeakerIdsSchema.optional(), continuePerformance: z.boolean(),
+  voiceIds: z.record(speakerId, z.uuid()).optional(), full: z.boolean().optional(),
+  original: z.string().trim().min(1).max(speechInputLimit).optional(), modelProfileId: z.uuid().optional(),
+})
 export type SpeechGenerateOptions = z.infer<typeof speechGenerateOptionsSchema>
 export type SpeechModuleConfig = z.infer<typeof speechModuleConfig>
 type SpeechInstances = Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>[]
@@ -94,9 +99,15 @@ export interface SpeechClip {
   id: string; messageId: string; versionKey: string; sourceText: string; spokenText: string; directionFallback?: boolean; directionFailure?: SpeechDirectionDiagnostic
 }
 export type SpeechJob = Pick<SpeechClip, 'id' | 'messageId' | 'versionKey'> &
-  ({ phase: 'queued' | 'directing' | 'generating' } | { phase: 'failed'; error: string; directionFailure?: SpeechDirectionDiagnostic })
+  ({ phase: 'queued' | 'directing' | 'generating' } | { phase: 'failed'; error: string; uncertain?: true; directionFailure?: SpeechDirectionDiagnostic })
 export interface SpeechState { clips: SpeechClip[]; jobs: SpeechJob[] }
-export interface SpeechEvent { sessionId: string; resultsChanged?: true; playId?: string }
+export interface SpeechEvent { sessionId: string; resultsChanged?: true; playId?: string; pendingPlayId?: string }
+export interface SpeechDraft { text: string; options: SpeechGenerateOptions }
+export interface SpeechPreview {
+  text: string; fullText: string; speakers: SpeechSpeaker[]; preset?: SpeechPreset; issue?: string
+  voices: { id: string; name: string; issue?: string }[]
+  retry?: SpeechDraft; uncertain?: true
+}
 export const cloneVoiceId = z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_-]{6,254}[A-Za-z0-9]$/, '音色 ID 需要 8–256 位，以英文字母开头，以字母或数字结尾，中间可用 - 和 _。')
 export const miniCloneRequest = z.strictObject({ referenceId: z.uuid(), voiceId: cloneVoiceId })
 export const voiceQuery = z.strictObject({ group: z.enum(['voice_cloning','voice_generation','system']).optional(), cursor: z.string().min(1).max(4096).optional() })
@@ -111,7 +122,7 @@ export interface SpeechApi {
   saveKey(provider: CloudSpeechProvider, key: string, baseUrl?: string): Promise<void>
   importReference(name: string, bytes: ArrayBuffer): Promise<SpeechReference>
   state(sessionId: string): Promise<SpeechState>
-  preview(target: SpeechTarget): Promise<{ text: string; cast: SpeechCastMember[]; preset?: SpeechPreset; issue?: string }>
+  preview(target: SpeechTarget): Promise<SpeechPreview>
   direct(target: SpeechTarget, text: string, requestId: string, modelProfileId?: string): Promise<SpeechDirectionResult>
   generate(target: SpeechTarget, text: string, options: SpeechGenerateOptions): Promise<void>
   cancel(sessionId: string, id: string): Promise<void>

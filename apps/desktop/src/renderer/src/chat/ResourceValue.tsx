@@ -5,14 +5,14 @@ import { SpeechAudio } from './SpeechAudio'
 import { ActivityFold } from './ActivityToggle'
 import { MarkdownContent } from './MarkdownContent'
 
-export const ResourcePlayback = createContext<{ playId?: string; consumed: (id: string) => void } | null>(null)
+export const ResourcePlayback = createContext<{ playId?: string; consumed: (id?: string) => void } | null>(null)
 
 export function ResourceValue({ result, label, playback = false }: { result: ContentResult; label: string; playback?: boolean }) {
   const request = useContext(ResourcePlayback)
   if ('issue' in result) return <small className="hint">{result.issue}</small>
   switch (result.kind) {
     case 'image': return <AssetImage zoomable id={result.value} alt={label} className="status-content-image max-h-96 max-w-full rounded-lg object-contain" />
-    case 'audio': return <SpeechAudio kind="asset" id={result.value} label={label} autoPlay={playback && request?.playId === result.value} consumed={request?.consumed} />
+    case 'audio': return <SpeechAudio key={result.value} kind="asset" id={result.value} label={label} autoPlay={playback && request?.playId === result.value} consumed={request?.consumed} />
     case 'list': return <ul>{result.value.map((text, i) => <li key={i}>{text}</li>)}</ul>
     case 'boolean': return <span>{result.value ? '是' : '否'}</span>
     case 'text': case 'number': return <span className="status-content-text">{result.value}</span>

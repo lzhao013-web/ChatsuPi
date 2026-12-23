@@ -33,6 +33,7 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
     if (req.url === '/tts/audio/speech') {
       spoken.push(request)
       if (waitForVoice) await waitForVoice
+      if (request.input === '失去连接。') { res.destroy(); return }
       if (failSpeech) {
         res.writeHead(422, { 'content-type': 'application/json' }).end(JSON.stringify({ detail: { message: '该音色不支持中文', input: 'private-input' } }))
         return
@@ -100,6 +101,11 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
     const session = await command({ type: 'session.create', entityId: entity.id, title: '车站广播' })
     if (session.kind !== 'session') throw new Error('未创建会话')
     const sessionId = session.id, state = () => load(sessionId), version = async () => (await state()).session!.version
+    const initial = (await state()).session!
+    await command({ type: 'session.settings', sessionId, version: initial.version, settings: { ...initial.settings,
+      speech: { instanceId: instances[0].instanceId, baseUrl: serviceUrl, provider: 'compatible', mode: 'generate' } } })
+    answer = '「列车即将进站。」'
+    await command({ type: 'session.create', entityId: entity.id, title: '下一班车' })
     await page.reload(); await openSession(page, '车站广播')
     const approval = page.getByRole('group', { name: '需要你授权执行：合成角色语音' })
     const send = async (text: string) => {
@@ -139,6 +145,7 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
 
     await page.reload(); await openSession(page, '车站广播')
     await expect(player).toHaveCount(1)
+    answer = '广播流程结束。'
     phase = 'reuse'
     await command({ type: 'send', sessionId, version: await version(), text: '再次投递上次的广播。' })
     await expect.poll(async () => (await state()).executions.at(-1)?.status).toBe('succeeded')
@@ -154,12 +161,15 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
     await expect(page.locator(`[data-message-id="${reply.id}"] audio`)).toHaveCount(1)
 
     failSpeech = true
+    answer = '「列车即将进站。」'
     await send('再播报一次。')
     await approval.getByRole('button', { name: '允许这次调用' }).click()
     await expect.poll(async () => (await state()).executions.at(-1)?.status).toBe('succeeded')
     expect(speechResult).toMatch(/HTTP 422.*该音色不支持中文/)
     expect(speechResult).not.toContain('private-input')
     expect((await state()).replyResources).toHaveLength(2)
+    expect(spoken).toHaveLength(2)
+    expect(await page.evaluate(id => window.chatsupiSpeech.state(id), sessionId)).toEqual({ clips: [], jobs: [] })
 
     await test.step('自动配音迟到时保留原版结果，不在替换中播放，切回也不补播', async () => {
       const session = (await state()).session!
@@ -213,6 +223,74 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
       finish()
       await expect(page.getByTestId('chat-message').filter({ hasText: answer }).getByLabel('播放角色语音')).toBeVisible()
       expect(await page.evaluate(() => document.body.dataset.played)).toBeUndefined()
+    })
+    await test.step('连续回复依次播放，手动播放不被后来完成的自动配音打断', async () => {
+      await page.evaluate(() => {
+        const events: string[] = []
+        for (const type of ['play', 'ended']) document.addEventListener(type, e => {
+          const row = (e.target as Element).closest('[data-message-id]')
+          events.push(`${type}:${row?.getAttribute('data-message-id')}`)
+          document.body.dataset.audioEvents = events.join(',')
+        }, true)
+      })
+      const events = () => page.evaluate(() => document.body.dataset.audioEvents)
+      async function generate(line: string) {
+        answer = `站务员说：「${line}」`
+        const run = await command({ type: 'generate', sessionId, version: await version() })
+        if (run.kind !== 'run') throw new Error('未开始生成')
+        await expect.poll(async () => (await state()).session!.messages.at(-1)!.runId).toBe(run.id)
+        return (await state()).session!.messages.at(-1)!.id
+      }
+      let release!: () => void
+      waitForVoice = new Promise(resolve => { release = resolve })
+      const first = await generate('一号站台。'), second = await generate('二号站台。')
+      release()
+      await expect.poll(events).toBe(`play:${first},ended:${first},play:${second},ended:${second}`)
+      const audio = page.locator(`[data-message-id="${first}"] audio`)
+      await audio.evaluate(async (el: HTMLAudioElement) => { el.loop = true; await el.play() })
+      const third = await generate('三号站台。')
+      await expect(page.locator(`[data-message-id="${third}"] audio`)).toHaveCount(1)
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+      expect(await audio.evaluate((el: HTMLAudioElement) => el.paused)).toBe(false)
+      expect(await events()).not.toContain(third)
+      await audio.evaluate((el: HTMLAudioElement) => el.pause())
+      waitForVoice = new Promise(resolve => { release = resolve })
+      const fourth = await generate('切换会话不补播。')
+      await expect(page.locator(`[data-message-id="${fourth}"]`).getByText('正在合成语音…')).toBeVisible()
+      await openSession(page, '下一班车')
+      await expect(page.getByRole('heading', { name: '下一班车', exact: true })).toBeVisible()
+      await openSession(page, '车站广播')
+      await expect(page.getByRole('heading', { name: '车站广播', exact: true })).toBeVisible()
+      release()
+      await expect(page.locator(`[data-message-id="${fourth}"] audio`)).toHaveCount(1)
+      expect(await events()).not.toContain(fourth)
+    })
+    await test.step('结果未知时保留收费提示，重试可临时补选音色，不修改实体', async () => {
+      answer = '站务员说：「失去连接。」'
+      const sent = await command({ type: 'generate', sessionId, version: await version() })
+      if (sent.kind !== 'run') throw new Error('未发起配音')
+      await expect.poll(async () => (await state()).session!.messages.at(-1)!.runId).toBe(sent.id)
+      const lost = (await state()).session!.messages.at(-1)!.id
+      const row = page.locator(`[data-message-id="${lost}"]`)
+      await expect(row.getByRole('alert')).toContainText(/合成结果未知.*计费/)
+      const current = (await state()).currentEntity!
+      await command({ type: 'entity.save', ...current, confirmedRemovedIds: [], confirmedSessionIds: [], instances: current.instances.map(i =>
+        i.moduleId === 'character-speech' ? { ...i, config: { ...i.config, voiceId: null } } : i) })
+      await page.reload(); await openSession(page, '车站广播')
+      await row.getByRole('button', { name: '修改后重试' }).click()
+      const dialog = page.getByRole('dialog', { name: '生成语音', exact: true })
+      await expect(dialog.getByText(/上次合成结果未知.*重复计费/)).toBeVisible()
+      await expect(dialog.getByText('请为「站务员」选择音色。')).toBeVisible()
+      const submit = dialog.getByRole('button', { name: '生成语音', exact: true })
+      await expect(submit).toBeDisabled()
+      await dialog.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+      await captureWindow(app, test.info().outputPath('retry-unknown.png'))
+      await dialog.getByRole('combobox', { name: '本次音色' }).selectOption(voiceId)
+      await dialog.getByLabel('待朗读的台词').fill('核实后重试。')
+      await submit.press('Enter')
+      await expect(row.locator('audio')).toHaveCount(1)
+      expect(spoken.at(-1)).toMatchObject({ input: '核实后重试。', voice: 'announcer' })
+      expect((await state()).currentEntity!.instances.find(i => i.moduleId === 'character-speech')!.config.voiceId).toBeNull()
     })
   } finally {
     await app.close()
@@ -358,6 +436,12 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     const script = dialog.getByLabel('待朗读的台词')
     await expect(script).toHaveValue('去车站。')
     await script.fill('在车站见。')
+    await dialog.getByRole('button', { name: '全文', exact: true }).press('Enter')
+    await expect(script).toHaveValue('她强忍笑意，说：“去车站。”')
+    await dialog.getByRole('button', { name: '仅台词' }).press('Enter')
+    await expect(script).toHaveValue('在车站见。')
+    await dialog.locator('summary').filter({ hasText: '表演指导' }).press('Enter')
+    await captureWindow(app, test.info().outputPath('manual-voice.png'))
     const picker = dialog.getByLabel('本次表演指导模型')
     await expect(picker.locator('option:checked')).toContainText('跟随会话设置')
     await picker.selectOption(guideProfileId)
@@ -400,9 +484,22 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     failSpeech = true
     dialog = await manual(card, '重新生成语音')
     await expect(dialog.getByLabel('待朗读的台词')).toHaveValue('去车站。')
+    await dialog.getByRole('combobox', { name: '本次音色' }).selectOption(guestVoice.id)
+    await dialog.getByLabel('待朗读的台词').fill('临时修改的台词。')
     await dialog.getByRole('button', { name: '重新生成语音', exact: true }).click()
     await expect(card.getByRole('alert')).toContainText('HTTP 503')
     await expect(player).toHaveAttribute('src', new RegExp(`${first.id}\\.wav$`))
+    expect(spoken.at(-1)).toMatchObject({ input: '临时修改的台词。', reference_text: '我是配角。' })
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(480, 640))
+    await card.getByRole('button', { name: '修改后重试' }).press('Enter')
+    await expect(dialog.getByLabel('待朗读的台词')).toHaveValue('临时修改的台词。')
+    await expect(dialog.getByRole('combobox', { name: '本次音色' })).toHaveValue(guestVoice.id)
+    await expect(dialog.getByRole('button', { name: '重新生成语音', exact: true })).toBeInViewport()
+    await dialog.evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+    await captureWindow(app, test.info().outputPath('manual-retry-narrow.png'))
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await dialog.press('Escape'); await expect(dialog).toBeHidden()
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 840))
     failSpeech = false
     await page.getByRole('button', { name: '会话设置', exact: true }).click()
     await page.getByRole('tab', { name: '对话显示' }).click()
@@ -438,7 +535,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     direction = JSON.stringify([{ line: 1, before: '快走！', tag: '[压低声音]' }])
     await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
     await expect(current.getByLabel('播放角色语音')).toBeVisible()
-    expect(spoken.map(({ input }) => input)).toEqual(['[笑着说]在车站见。', '去车站。', '[压低声音]快走！'])
+    expect(spoken.map(({ input }) => input)).toEqual(['[笑着说]在车站见。', '临时修改的台词。', '[压低声音]快走！'])
     expect(directionCalls.map(({ model }) => model)).toEqual(['direction-model', 'direction-model', 'direction-model'])
     expect(JSON.parse(directionCalls[2].messages[1].content)).toEqual({
       reply, spokenLines: [{ line: 1, text: '快走！' }], characterDefinition: '车站向导现在很着急。',
@@ -504,6 +601,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     await expect(restored.getByLabel('指导模型的回复原文')).toHaveValue(direction)
 
     dialog = await manual(restored, '重新生成语音')
+    await dialog.locator('summary').filter({ hasText: '表演指导' }).press('Enter')
     const retryPicker = dialog.getByLabel('本次表演指导模型')
     await expect(retryPicker.locator('option:checked')).toHaveText('跟随会话设置 · 导演模型')
     await retryPicker.selectOption(chatProfileId)
@@ -566,7 +664,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     const partialDirection = [{ line: 1, speakerId: 'primary' }, { line: 2, speakerId: guest, before: '电车', tag: '[无奈]' }, { line: 3, speakerId: '不存在的说话人' }]
     direction = JSON.stringify(partialDirection)
     const newGlobal = (await load()).global
-    await command({ type: 'global.save', config: { ...newGlobal, speechPresets: [local] } })
+    await command({ type: 'global.save', config: { ...newGlobal, appearance: { theme: 'dark', background: null }, speechPresets: [local] } })
     await command({ type: 'regenerate', sessionId, version: await version(), messageId: versionOne.id })
     await expect(restored.getByRole('alert')).toContainText('第 3 行的说话人未确认')
     expect(spoken).toHaveLength(5)
@@ -575,8 +673,16 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     dialog = await manual(restored, '生成语音')
     const submit = dialog.getByRole('button', { name: '生成语音', exact: true })
     await expect(submit).toBeDisabled()
+    await expect(dialog.getByLabel('第 1 行说话人')).toHaveValue('primary')
+    await expect(dialog.getByLabel('第 2 行说话人')).toHaveValue(guest)
+    await expect(dialog.getByLabel('第 3 行说话人')).toHaveValue('')
+    await expect(dialog.getByLabel('第 2 行带表演指导的台词')).toHaveValue('[无奈]电车停了。')
+    await dialog.getByLabel('第 3 行说话人').focus()
+    await expect(dialog.getByLabel('第 3 行说话人')).toBeInViewport()
+    await expect(submit).toBeInViewport()
+    await captureWindow(app, test.info().outputPath('partial-speakers.png'))
     direction = JSON.stringify([...partialDirection, { line: 1, before: '不在台词中', tag: '[急促]' }])
-    await dialog.getByRole('button', { name: '拟写表演指导', exact: true }).click()
+    await dialog.getByRole('button', { name: '重新拟写表演指导', exact: true }).click()
     await expect(dialog.getByRole('alert')).toContainText('第 1 行找不到模型指定的原文片段')
     await dialog.getByText('查看指导模型的回复原文', { exact: true }).click()
     await expect(dialog.getByLabel('指导模型的回复原文')).toHaveValue(direction)
@@ -611,11 +717,18 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     ])
     dialog = await manual(restored, '重新生成语音')
     const continuation = () => dialog.getByRole('checkbox', { name: '延续上一段表演', exact: true })
+    await dialog.locator('summary').filter({ hasText: '表演指导' }).press('Enter')
     await expect(continuation()).not.toBeChecked()
     await dialog.getByLabel('待朗读的台词').fill([...passages, lines[1], lines[2]].join('\n'))
     for (const [i, id] of ['primary', 'primary', guest, 'primary'].entries()) {
       await dialog.getByRole('combobox', { name: `第 ${i + 1} 行说话人`, exact: true }).selectOption(id)
     }
+    await dialog.getByLabel('待朗读的台词').fill([...passages, '新加一行', lines[1], lines[2]].join('\n'))
+    await expect(dialog.getByLabel('第 3 行说话人')).toHaveValue('')
+    await expect(dialog.getByLabel('第 4 行说话人')).toHaveValue(guest)
+    await expect(dialog.getByRole('button', { name: '重新生成语音', exact: true })).toBeDisabled()
+    await dialog.getByLabel('待朗读的台词').fill([...passages, lines[1], lines[2]].join('\n'))
+    await expect(dialog.getByLabel('第 3 行说话人')).toHaveValue(guest)
     await continuation().check()
     await app.evaluate(() => {
       // 不实际等待三分钟。若合成任务仍使用旧总时限，它会在发请求前中止。
@@ -632,6 +745,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     expect(spoken[11].options).toMatchObject({ text_chunk_mode: 'tag_aware', text_chunk_size: expect.any(Number) })
     expect(spoken[11].options!.text_chunk_size).toBeLessThan(passages.join('\n').length)
     dialog = await manual(restored, '重新生成语音')
+    await dialog.locator('summary').filter({ hasText: '表演指导' }).press('Enter')
     await expect(continuation()).not.toBeChecked()
     hangDirection = true
     const lastDirectionCount = directionCalls.length

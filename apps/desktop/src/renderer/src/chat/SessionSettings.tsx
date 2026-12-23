@@ -64,7 +64,7 @@ function SpeechFields({ state, settings, change, disabled }: {
         description="将本次回复正文、待朗读台词和会话中启用的角色设定发给所选指导模型。不发送聊天历史或参考音频。"
         change={enabled => change({ ...settings, speech: { ...settings.speech!, direct: enabled ? true : undefined } })} />}
       <p className="hint wrap-anywhere">{service ? `语音预设：${preset?.name} · ${service.model}` : '请在实体的「角色语音」中选择可用的语音预设。'}</p>
-      {speechMode && service && <p className="hint wrap-anywhere">只处理新回复，不补跑历史消息。自动生成会向 <code>{service.baseUrl}</code> 发送{service.provider === 'local' ? '参考音频、逐字稿和台词' : service.provider === 'sovits' ? '服务端录音路径、参考文本和台词' : '所选音色 ID 和台词'}。{service.provider === 'minimax' && '首次使用复刻音色会收取复刻费。'}</p>}
+      {speechMode && service && <p className="hint wrap-anywhere">只处理新回复。模型已请求语音时，哪怕你拒绝了请求，也不再自动配音。自动生成会向 <code>{service.baseUrl}</code> 发送{service.provider === 'local' ? '参考音频、逐字稿和台词' : service.provider === 'sovits' ? '服务端录音路径、参考文本和台词' : '所选音色 ID 和台词'}。{service.provider === 'minimax' && '首次使用复刻音色会收取复刻费。'}</p>}
       {paused && <p className="warning-box">语音预设、服务地址或模块已变化。恢复原配置会继续自动生成，也可以重新选择模式。</p>}
     </fieldset>
   </SettingsSection>

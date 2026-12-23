@@ -1,5 +1,6 @@
 import { cloudSpeech, googleSpeech, type CloudTurn } from './cloud'
 import { readMediaError } from '../media-error'
+import { readBody, SpeechOutcomeUnknown } from './http'
 import { ConcurrencyLimiter } from '../concurrency'
 import { type CloudSpeechConnection, speechVoices, localSpeechRoot, isDrama3Model, speechAudioLimit, speechRate, speechReferenceLimit, speechReferenceSeconds } from '@chatsupi/core/speech'
 import { planDramaSpeech, splitDramaPart, type DramaPart } from './drama3'
@@ -141,7 +142,7 @@ async function fetchSpeech(config: LocalSpeechService, reference: string, transc
     })
   } catch {
     signal.throwIfAborted()
-    throw new Error('无法连接语音服务，请检查地址与服务状态。')
+    throw new SpeechOutcomeUnknown('无法连接语音服务，请检查地址与服务状态。')
   }
   if (!response.ok) {
     const detail = await readMediaError(response, signal)
@@ -154,20 +155,7 @@ async function fetchSpeech(config: LocalSpeechService, reference: string, transc
     await response.body?.cancel()
     throw new Error('语音服务未返回 WAV 音频。')
   }
-  const reader = response.body?.getReader()
-  if (!reader) throw new Error('语音服务返回了空音频。')
-  const parts: Buffer[] = []
-  let size = 0
-  try {
-    while (true) {
-      const { value, done } = await reader.read()
-      if (done) break
-      size += value.byteLength
-      if (size > speechAudioLimit) throw new Error('生成的音频超过 16 MiB，请减少本次台词。')
-      parts.push(Buffer.from(value))
-    }
-  } finally { await reader.cancel() }
-  return Buffer.concat(parts, size)
+  return readBody(response, speechAudioLimit)
 }
 
 export async function synthesizeSpeech(config: LocalSpeechService, reference: Buffer, transcript: string, text: string, signal: AbortSignal,
