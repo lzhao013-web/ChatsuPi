@@ -19,12 +19,12 @@ export function ProcessorContentPicker({ draft, selected, change }: { draft: Con
   const available = preview?.items.filter(item => item.kind !== 'image' && item.kind !== 'audio')
   const keys = new Set(selected.map(contentRefKey))
   return <details className="inspector-disclosure"><summary>引用实体公开内容 · {selected.length} 项</summary>
-    <p className="hint">勾选的内容会作为材料发送给本步骤的模型。此处不读取图片或音频。</p>
+    <p className="hint">所选内容会作为材料发送给本步骤的模型。此处不读取图片或音频。</p>
     {error && <p role="alert" className="error-box">{error}</p>}
-    {available?.map(item => {
-      const key = contentRefKey(item.ref)
-      return <label key={key} className="check-label"><input type="checkbox" checked={keys.has(key)} onChange={event => change(event.target.checked ? [...selected, item.ref] : selected.filter(ref => contentRefKey(ref) !== key))} />{item.label} · {contentKindLabels[item.kind]}</label>
-    })}
-    {available && selected.filter(ref => !available.some(item => contentRefKey(item.ref) === contentRefKey(ref))).map(ref => <label key={contentRefKey(ref)} className="check-label"><input type="checkbox" checked onChange={() => change(selected.filter(v => contentRefKey(v) !== contentRefKey(ref)))} />{ref.key} · 来源不可用（取消可移除）</label>)}
+    <div className="processor-chips">{available?.map(item => {
+      const key = contentRefKey(item.ref), on = keys.has(key)
+      return <button type="button" className="ui-chip" key={key} aria-pressed={on} onClick={() => change(on ? selected.filter(ref => contentRefKey(ref) !== key) : [...selected, item.ref])}>{item.label} · {contentKindLabels[item.kind]}</button>
+    })}</div>
+    {available && selected.filter(ref => !available.some(item => contentRefKey(item.ref) === contentRefKey(ref))).map(ref => <button type="button" key={contentRefKey(ref)} className="text-button" onClick={() => change(selected.filter(v => contentRefKey(v) !== contentRefKey(ref)))}>{ref.key} · 来源不可用，移除引用</button>)}
   </details>
 }

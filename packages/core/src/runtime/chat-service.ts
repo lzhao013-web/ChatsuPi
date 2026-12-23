@@ -1,7 +1,7 @@
 import { speakerSettings } from './scene-profile'
 import { visualAssets } from '../contracts/visuals'
 import { ProcessingStore } from '../storage/processing-store'
-import { configSchemaFor, type FlowTrial, type ProcessingAttempt, type ProcessingDetail, type ProcessingTrial } from '../contracts/processing'
+import { configSchemaFor, type FlowTrial, type FlowTrialProgress, type ProcessingAttempt, type ProcessingDetail, type ProcessingTrial } from '../contracts/processing'
 import { trialStep, type ProcessingIO } from './processing'
 import { trialFlow } from './processing-trial'
 import { Scenes } from './scenes'
@@ -162,9 +162,9 @@ export class ChatService {
     this.trials.set(jobId, { controller, done })
     return done
   }
-  trialFlow(jobId: string, request: FlowTrial) {
+  trialFlow(jobId: string, request: FlowTrial, progress?: (update: FlowTrialProgress) => void) {
     const global = this.store.configs.global()
-    return this.trial(jobId, global.runBudget, io => trialFlow(request, global, io))
+    return this.trial(jobId, global.runBudget, io => trialFlow(request, global, io, progress))
   }
   trialProcessor(jobId: string, request: ProcessingTrial) {
     const { step } = configSchemaFor(request.stage).parse({ step: request.step }), global = this.store.configs.global()

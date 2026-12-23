@@ -3,6 +3,7 @@ import { chatChannels, desktopChannels, mediaModelChannels, codeMenuChannel, dra
 import type { SpeechApi, SpeechEvent } from '@chatsupi/core/speech'
 import type { ImageAssetApi } from '@chatsupi/core/appearance'
 import type { ChatApi, WorkspaceEvent } from '@chatsupi/core/chat-contracts'
+import type { FlowTrialProgress, ProcessingDetail } from '@chatsupi/core/processing'
 import type { AppMenuAction, DesktopApi, DesktopPlatform } from '../shared/desktop'
 
 async function invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
@@ -40,7 +41,14 @@ const chat: ChatApi = {
   stopRegexProcessing: () => invoke(chatChannels.stopRegexProcessing),
   processingDetail: (sessionId, runId) => invoke(chatChannels.processingDetail, sessionId, runId),
   trialProcessor: (id, request) => invoke(chatChannels.trialProcessor, id, request),
-  trialFlow: (id, request) => invoke(chatChannels.trialFlow, id, request),
+  trialFlow: async (id, request, progress) => {
+    const listener = (_event: Electron.IpcRendererEvent, job: string, update: FlowTrialProgress) => {
+      if (job === id) progress?.(update)
+    }
+    ipcRenderer.on(chatChannels.trialProgress, listener)
+    try { return await invoke<ProcessingDetail>(chatChannels.trialFlow, id, request) }
+    finally { ipcRenderer.removeListener(chatChannels.trialProgress, listener) }
+  },
   cancelProcessorTrial: id => invoke(chatChannels.cancelProcessorTrial, id),
   previewEntityContent: (draft, refs, selections) => invoke(chatChannels.previewEntityContent, draft, refs, selections),
   statusDesignCharacters: () => invoke(chatChannels.statusDesignCharacters),

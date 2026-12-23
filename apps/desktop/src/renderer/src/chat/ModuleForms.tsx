@@ -1,7 +1,7 @@
 import { VisualEditor } from './VisualEditor'
 import { PanelContentBindings } from './PanelContentBindings'
 import type { ContentDraft } from '@chatsupi/core/entity-content'
-import type { ProcessorPeer } from './ProcessorEditor'
+import type { ProcessorPeer } from './processing-preview'
 import { ProcessingFlowEditor } from './ProcessingFlowEditor'
 import { processingFlowSchema, type ProcessingFlow } from '@chatsupi/core/processing'
 import { useId, useLayoutEffect, useRef, type ChangeEvent, type ReactNode } from 'react'

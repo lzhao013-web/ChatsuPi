@@ -664,7 +664,13 @@ async function bootstrap(): Promise<void> {
     return chat.query.history(query.sessionId, query.before)
   })
   ipcMain.handle(chatChannels.processingDetail, (event, sessionId, runId) => { assertSender(event); return chat.processingDetail(z.uuid().parse(sessionId), z.uuid().parse(runId)) })
-  ipcMain.handle(chatChannels.trialFlow, (event, id, request) => { assertSender(event); return chat.trialFlow(z.uuid().parse(id), flowTrialSchema.parse(request)) })
+  ipcMain.handle(chatChannels.trialFlow, (event, id, request) => {
+    assertSender(event)
+    const job = z.uuid().parse(id)
+    return chat.trialFlow(job, flowTrialSchema.parse(request), update => {
+      if (!event.sender.isDestroyed()) event.sender.send(chatChannels.trialProgress, job, update)
+    })
+  })
   ipcMain.handle(chatChannels.trialProcessor, (event, id, request) => { assertSender(event); return chat.trialProcessor(z.uuid().parse(id), processingTrialSchema.parse(request)) })
   ipcMain.handle(chatChannels.cancelProcessorTrial, (event, id) => { assertSender(event); chat.cancelProcessorTrial(z.uuid().parse(id)) })
   ipcMain.handle(chatChannels.previewEntityContent, (event, raw: unknown, refs: unknown, selections: unknown) => {

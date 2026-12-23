@@ -25,20 +25,21 @@ function Wire({ request }: { request: RequestSnapshot }) {
 type Phase = RunProgress['phase']
 const stepIcons = { running: CircleDot, done: Check, skipped: Minus, failed: CircleAlert, pending: Circle, main: MessageSquare }
 
-function TraceRow({ name, state, status, note, children }: {
-  name: string; state: keyof typeof stepIcons; status: string; note?: string; children: ReactNode
+export function TraceRow({ name, state, status, note, children }: {
+  name: string; state: keyof typeof stepIcons; status: string; note?: string; children?: ReactNode
 }) {
   const [open, setOpen] = useState(false)
   const Icon = stepIcons[state]
+  const title = <>
+    <Icon className="processor-node" size={15} aria-hidden="true" /><strong>{name}</strong>
+    <span className="processor-row-status">{status}</span>{children && <ChevronRight className="processor-chevron" size={14} aria-hidden="true" />}
+    {note && <span className="processor-row-note">{note}</span>}
+  </>
   return <li className="processor-row" data-state={state}>
-    <details onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary className="processor-row-toggle">
-        <Icon className="processor-node" size={15} aria-hidden="true" /><strong>{name}</strong>
-        <span className="processor-row-status">{status}</span><ChevronRight className="processor-chevron" size={14} aria-hidden="true" />
-        {note && <span className="processor-row-note">{note}</span>}
-      </summary>
+    {children ? <details onToggle={event => setOpen(event.currentTarget.open)}>
+      <summary className="processor-row-toggle">{title}</summary>
       {open && <div className="processor-row-body">{children}</div>}
-    </details>
+    </details> : <div className="processor-row-toggle">{title}</div>}
   </li>
 }
 

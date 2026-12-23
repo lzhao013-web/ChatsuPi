@@ -1,4 +1,4 @@
-import type { FlowTrial, ProcessingAttempt, ProcessingTrial, ProcessingDetail } from './processing'
+import type { FlowTrial, FlowTrialProgress, ProcessingAttempt, ProcessingTrial, ProcessingDetail } from './processing'
 import { z } from 'zod'
 import { entityFileSchema, sceneFileSchema, type NativeExportRequest } from './exchange'
 import { customMacrosSchema, initialActionSchema, sessionTitleSchema, type InitialSummary } from './initial-sessions'
@@ -328,7 +328,7 @@ export interface ChatApi {
   resolveConfigConflict: (jobId: number, resolution: import('../storage/config-files').ConfigConflictResolution) => Promise<{ backupPath?: string }>
   processingDetail: (sessionId: string, runId: string) => Promise<ProcessingDetail>
   trialProcessor: (jobId: string, request: ProcessingTrial) => Promise<ProcessingAttempt>
-  trialFlow: (jobId: string, request: FlowTrial) => Promise<ProcessingDetail>
+  trialFlow: (jobId: string, request: FlowTrial, progress?: (update: FlowTrialProgress) => void) => Promise<ProcessingDetail>
   cancelProcessorTrial: (jobId: string) => Promise<void>
   previewEntityContent: (draft: import('./entity-content').ContentDraft, refs: import('./entity-content').ContentRef[], selections?: readonly import('./entity-content').AutomaticResource[]) => Promise<import('./entity-content').ContentPreview>
   statusDesignCharacters: () => Promise<StatusDesignCharacter[]>
