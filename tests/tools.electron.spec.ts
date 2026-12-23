@@ -3168,8 +3168,8 @@ test('记忆本：空本同轮写入后可指定 book 读取，省略 book 仍�
   // 先等本次 upsert 确实由模型发出，再配置下一次模型调用。
   await waiting(a)
   const description = requests[0].tools?.find(t => t.function.name === 'memory')?.function.description
-  expect(description).toContain(`book: ${local}｜范围：仅当前会话｜可执行：read, upsert, delete｜read 须指定 book`)
-  expect(description).toContain('新条目按需注入，建议填写 summary')
+  expect(description).toContain(`book: ${local}｜范围：仅当前会话｜可执行：read, upsert, delete｜本轮开始时为空`)
+  expect(description).toContain('新条目默认按需，建议填写 summary')
   toolArgs = () => ({ operation: 'read', book: local, key: seed.key }); await approve(local, 'upsert')
   await waiting(a)
   toolArgs = () => ({ operation: 'read', key: seed.key }); await approve(local, 'read')

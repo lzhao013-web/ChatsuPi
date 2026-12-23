@@ -9,7 +9,7 @@ import type { StreamFn } from '@earendil-works/pi-agent-core'
 import { afterEach } from 'vitest'
 import type { ChatEvent, Entity } from '../src/contracts/chat'
 import { globalConfigurationSchema, type GlobalConfiguration } from '../src/contracts/configuration'
-import { memoryConfigSchema, type MemoryConfig } from '../src/contracts/memory'
+import { memoryConfigSchema, memoryIdentity, type MemoryConfig } from '../src/contracts/memory'
 import { ModuleRegistry, type ModuleDefinition } from '../src/modules/registry'
 import { assistant, responseStream, testModel } from './pi'
 import { ConfigFiles } from '../src/storage/config-files'
@@ -21,7 +21,7 @@ import { migrateMemory } from '../src/storage/memory-store'
 import { ChatService } from '../src/runtime/chat-service'
 
 const testMemoryModule: ModuleDefinition<MemoryConfig> = {
-  moduleId: 'memory', name: '记忆本', version: '1.0.0', configVersion: 1, repeatable: true,
+  ...memoryIdentity, name: '记忆本', repeatable: true,
   defaultConfig: { scope: 'session', role: 'user', position: 'end', depth: 0, read: true, write: true, guidance: '', initial: [] },
   configSchema: memoryConfigSchema, memoryBook: (config) => config,
   editor: { category: 'content', description: '测试记忆', variables: [], hints: [], fields: [] },
@@ -183,11 +183,11 @@ export async function createHarness() {
   if (!('id' in sessionCreated)) throw new Error('会话创建失败')
   const sessionId = sessionCreated.id
 
-  const waitRun = async (runId: string, owner = sessionId) => {
+  const waitRun = async (runId: string, owner = sessionId, range: 'all' | 'resource' = 'all') => {
     for (let i = 0; i < 200; i++) {
       const state = await service.load(owner)
       const pending = state.toolCalls.find((call) => call.runId === runId && call.approval)
-      if (pending) service.command({ type: 'tool.approve', sessionId: owner, runId, callId: pending.callId, approvalId: pending.approval!.id, decision: { duration: 'session', range: 'all' } })
+      if (pending) service.command({ type: 'tool.approve', sessionId: owner, runId, callId: pending.callId, approvalId: pending.approval!.id, decision: { duration: 'session', range } })
       if (!state.active.some((run) => run.runId === runId)) return state
       await new Promise((resolve) => setTimeout(resolve, 5))
     }

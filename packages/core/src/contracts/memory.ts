@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const memoryIdentity = { moduleId: 'memory', version: '1.0.0', configVersion: 1 } as const
+export const memoryIdentity = { moduleId: 'memory', version: '1.1.0', configVersion: 1 } as const
 export const memoryKey = z.string().trim().min(1).max(120).regex(/^[^\r\n]+$/u)
 export const memoryEntrySchema = z.object({ key: memoryKey, title: memoryKey, content: z.string().max(65536), summary: z.string().max(500), mode: z.enum(['pinned', 'on-demand']), enabled: z.boolean() }).strict()
 export type MemoryEntry = z.infer<typeof memoryEntrySchema>
