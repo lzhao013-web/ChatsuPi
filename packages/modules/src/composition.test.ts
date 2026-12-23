@@ -47,7 +47,7 @@ describe('真实内置模块组合', () => {
     const statusPanels = [{ id: randomUUID(), fields, styles: [{ id: styleId, name: '概要', html: '<b panel-text="field.todo"></b>' }] }]
     const [single] = registry.forSession({ ...emptyModuleScope, statusPanels }).tools(item)
     expect(() => single.validateArguments!({ changes: [{ field: 'todo', value: 42 }] })).toThrow(/「待办」（todo）.*字符串.*数字/)
-    const target = { instanceId, name: '概要', fields, protectedFields: [], evidenceRequired: [] }
+    const target = { instanceId, name: '概要', fields, protectedFields: [] }
     const [batch] = registry.forSession({ ...emptyModuleScope, statusPanels, statusUpdate: [target,
       { ...target, instanceId: second, name: '日程', fields: [{ ...field, kind: 'list', initial: [] }] },
     ] }).tools(item)

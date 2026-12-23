@@ -110,12 +110,41 @@ it('多面板批次不能部分暂存，也不能覆盖已经暂存的投递', (
   expect(() => stagePanelBatch(frames, { updates: [hp('second', 1)] })).toThrow('未启用工具更新')
 })
 
-it('工具的变化依据必须出现在正式保存的本轮正文或输入里', () => {
+it('按钮启动寻访后，外部结算能在同一轮推进阶段并保存候选', async () => {
+  const frame = panelInput()
+  frame.update = { mode: 'external', model: null }
+  frame.view.design.fields = [
+    { id: 'phase', label: '进度', kind: 'choice', choices: ['待机', '寻访中', '待选择'], initial: '待机', model: true },
+    { id: 'offers', label: '候选', kind: 'list', initial: [], model: true },
+  ]
+  frame.origin = frame.base = { phase: '寻访中', offers: [] }
+  frame.inputActions.push({ id: 'gift', label: '寻访', event: '开始寻访。', changes: [{ field: 'phase', before: '待机', value: '寻访中' }] })
+  const turn = statusTurn(frame, null, '三位 **候选** 已核定：甲、乙、丙。请选一位。', true)
+  let material: unknown
+  const result = await settleStatus(turn, { model: testModel, signal: new AbortController().signal, options: {}, budget: { requests: 1, calls: 1 },
+    streamFn: (_model, context) => {
+      material = context.messages.find(message => message.role === 'user')?.content
+      const response = assistant('')
+      response.stopReason = 'toolUse'
+      response.content = [{ type: 'toolCall', id: 'settle', name: 'update_panel', arguments: { changes: [
+        { field: 'phase', value: '待选择' }, { field: 'offers', value: ['甲', '乙', '丙'] },
+      ] } }]
+      return responseStream(response)
+    },
+  })
+  expect(result).toMatchObject({ state: 'applied', values: { phase: '待选择', offers: ['甲', '乙', '丙'] } })
+  const input = JSON.parse(String(material))
+  expect(input).toMatchObject({ initial: frame.base, alreadyApplied: [{ label: '寻访', changes: frame.inputActions[0].changes }] })
+  expect(input).not.toHaveProperty('evidenceRequired')
+})
+
+it('工具以动作后的数值为起点，重复赋值不扣数，新增消耗无需逐字引用', () => {
   const frame = panelInput()
   frame.inputActions.push({ id: 'rest', label: '休息', event: '刚休息过', changes: [{ field: 'hp', before: 4, value: 5 }] })
-  stagePanelProposal(frame, { changes: [{ field: 'hp', delta: -1, evidence: '又消耗一点' }] })
-  expect(statusTurn(frame, null, '又消耗一点', true).values.hp).toBe(4)
-  expect(statusTurn(frame, null, '继续休息', true)).toMatchObject({ values: { hp: 5 }, optionsIssue: expect.stringContaining('新变化') })
+  stagePanelProposal(frame, { changes: [{ field: 'hp', value: 5, evidence: '刚休息过' }] })
+  expect(statusTurn(frame, null, '体力恢复到 5。', true)).toMatchObject({ state: 'applied', values: { hp: 5 }, optionsIssue: undefined })
+  stagePanelProposal(frame, { changes: [{ field: 'hp', delta: -1 }] })
+  expect(statusTurn(frame, null, '搬运木箱后又消耗一点。', true).values.hp).toBe(4)
 })
 
 it('仅投递也能外部调用，模型只看到可引用的元数据，不会收到本机图片 ID', async () => {

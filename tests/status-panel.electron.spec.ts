@@ -17,7 +17,7 @@ import { audio } from './fixtures/speech-audio'
 interface ModelRequest { model: string; messages: { role: string; content: string }[]; tools?: { function: { name: string; parameters: { properties: Record<string, unknown> } } }[]; response_format?: { type: string } }
 let app: ElectronApplication, page: Page, profile: string, sessionId: string, entityId: string
 let server: ReturnType<typeof createServer>
-let requests: ModelRequest[], changes: ((StatusChanges[number] | { field: string; delta: number }) & { evidence?: string })[]
+let requests: ModelRequest[], changes: (StatusChanges[number] | { field: string; delta: number })[]
 let drafts: unknown[]
 let placements: unknown[] | undefined, mainUpdate = false, holdAfterUpdate = false
 let declaredActions: unknown[] | undefined, updates: unknown[] | undefined
@@ -1350,15 +1350,15 @@ test('交互面板：试用不会写入会话，正式动作保存属性并参�
   await expect.poll(() => panel.evaluate((element) => element.scrollWidth <= element.clientWidth && window.innerWidth <= 510)).toBe(true)
   await captureWindow(app, test.info().outputPath('interactive-travel-panel-narrow.png'))
   reply = '驿站的商队正在为出发做准备。\n\n'.repeat(16) + '短休已经完成。后来搬运木箱，又消耗 1 点体力。'
-  changes = [{ field: 'energy', delta: -1, evidence: '搬运木箱，又消耗 1 点体力' }]
+  changes = [{ field: 'energy', delta: -1 }]
   await command({ type: 'generate', ...await target() })
   await settle()
   expect(requests).toHaveLength(2)
   const input = JSON.stringify(requests[0].messages)
   expect(input).toContain('在驿站消耗一份补给，完成短休')
   expect(input).not.toContain('角色目前容易疲劳')
-  expect(JSON.parse(requests[1].messages.at(-1)!.content)).toMatchObject({ initial: { energy: 4 }, evidenceRequired: ['supplies', 'energy'],
-    alreadyApplied: [{ label: '短休' }] })
+  expect(JSON.parse(requests[1].messages.at(-1)!.content)).toMatchObject({ initial: { supplies: 2, energy: 4 },
+    alreadyApplied: [{ label: '短休', changes: [{ field: 'supplies', before: 3, value: 2 }, { field: 'energy', before: 2, value: 4 }] }] })
   const saved = await load()
   expect(saved.statusPanel?.values).toMatchObject({ supplies: 2, energy: 3 })
   const latest = page.getByRole('region', { name: '当前状态面板 · 旅行角色卡', exact: true })
@@ -1431,7 +1431,7 @@ test('归零站：固定动作和本轮选项共用状态面板，选择直接�
     { id: 'ask', label: '和她搭话', effect: { kind: 'chat.send', text: '我先问她为什么在等。' } },
     { id: 'check_carriages', label: '沿站台核对车厢', effect: { kind: 'chat.send', text: '我沿站台去核对车厢。' } },
   ]
-  changes = [{ field: 'place', value: '午夜换乘厅', evidence: '你来到午夜换乘厅' }]
+  changes = [{ field: 'place', value: '午夜换乘厅' }]
   await board.press('Enter')
   await settle()
   await expect(draft).toHaveValue('这份草稿不能被发送')
@@ -1635,7 +1635,7 @@ test('自动生成无法启动时保留动作，修复连接后可以直接生�
   expect(final.statusPanel?.actions).toHaveLength(1)
 })
 
-test('回复删除不撤回按钮动作，也不让重述已完成的动作再次结算', async () => {
+test('回复删除不撤回按钮动作，结算重报动作后的数值不再扣除', async () => {
   const before = await load()
   const panel = before.statusPanel!
   before.global.statusPanels![0].actions = [{ id: 'travel', label: '赶路', event: '走上栈桥，消耗 2 点体力。', changes: [{ field: 'hp', delta: -2 }] }]
@@ -1654,11 +1654,11 @@ test('回复删除不撤回按钮动作，也不让重述已完成的动作再�
   if (fork.kind !== 'session') throw new Error('未创建分叉')
   expect((await inspectChat(page, fork.id)).statusPanel).toMatchObject({ values: { hp: 70 } })
   reply = '走上栈桥，消耗 2 点体力。'
-  changes = [{ field: 'hp', delta: -2, evidence: '走上栈桥，消耗 2 点体力' }]
+  changes = [{ field: 'hp', value: 70 }]
   await command({ type: 'generate', ...await target() })
-  await expect.poll(current).toBe('failed')
+  await settle()
   const after = await load()
-  expect(after.statusPanel).toMatchObject({ values: { hp: 70 }, actions: [{ label: '赶路' }], current: { issue: expect.stringContaining('不要重复面板动作') } })
+  expect(after.statusPanel).toMatchObject({ values: { hp: 70 }, actions: [{ label: '赶路' }], current: { base: { hp: 70 } } })
 })
 
 test('多人会话共用一款面板时，动作只改变所选成员的状态', async () => {

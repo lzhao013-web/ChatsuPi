@@ -44,7 +44,8 @@ export type StatusValues = Record<string, StatusValue>
 export const statusChangesSchema = z.array(z.strictObject({ field: fieldId, value: statusValueSchema })).max(16)
 export type StatusChanges = z.infer<typeof statusChangesSchema>
 const delta = z.number().min(-2_000_000).max(2_000_000)
-const evidence = z.string().trim().min(1).max(200).optional()
+// 兼容旧工具调用附带的引用，结算不再核对原文。
+const evidence = z.string().max(200).optional()
 export const statusProposalSchema = z.strictObject({ changes: z.array(z.union([
   statusChangesSchema.element.extend({ evidence }), z.strictObject({ field: fieldId, delta, evidence }),
 ])).max(16) })
@@ -137,7 +138,7 @@ export function panelUpdateSchema(panel: PanelCapabilities) {
 }
 export type PanelBatch = { updates: (PanelProposal & { panelId: string })[] }
 export interface PanelTarget extends PanelCapabilities {
-  instanceId: string; name: string; evidenceRequired: string[]; fixedActions?: string[]
+  instanceId: string; name: string; fixedActions?: string[]
 }
 export function panelBatchSchema(targets: readonly PanelTarget[]) {
   const variants = targets.map(t => z.strictObject({ panelId: z.literal(t.instanceId), ...panelUpdateShape(t) }))
@@ -530,6 +531,7 @@ export function applyStatusChanges(fields: StatusField[], base: StatusValues, ch
     if (seen.has(key)) throw new Error(`同一批不能重复修改${fieldName(field)}，请合并为一项变更`)
     const issue = statusValueIssue(field, value)
     if (issue) throw new Error(issue)
+    if (JSON.stringify(next[key]) === JSON.stringify(value)) continue
     seen.add(key)
     next[key] = value
   }

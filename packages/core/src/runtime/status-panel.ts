@@ -158,14 +158,13 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     const optionKinds = availableReplyActions(design)
     const enabledOptions = optionKinds.length > 0 && registry.tools(instance).some(({ tool, info }) => 'afterReply' in tool &&
       !info.issue && !session.context.disabledTools.includes(toolPreferenceKey(info))) ? optionKinds : []
-    const evidenceRequired = [...new Set(inputActions.flatMap(action => action.changes.map(change => change.field)))]
     const declared = enabledOptions.length && current && last?.id === current.messageId && !last.edited && !unconsumed.some(({ startsReply }) => startsReply) &&
       session.context.entries.some(({ source, enabled, mode }) => enabled && source.kind === 'message' && source.messageId === last.id && mode.kind === 'message' && mode.role === 'assistant')
       ? recordFor(current.runId)?.nextActions : undefined
     const replyActions = declared?.filter(action => enabledOptions.some(kind => kind === action.effect.kind) &&
       evaluateStatusAction(fields, values, action, true).ok &&
       !journal.some(({ replyAction }) => replyAction?.runId === current!.runId && replyAction?.id === action.id))
-    const targetPanel = { instanceId, name, fields, protectedFields, evidenceRequired, optionKinds: enabledOptions, slots, fixedActions: actions?.map(a => a.label) }
+    const targetPanel = { instanceId, name, fields, protectedFields, optionKinds: enabledOptions, slots, fixedActions: actions?.map(a => a.label) }
     if (binding.update.mode === 'tool' && panelUpdateInstructions(targetPanel)) statusUpdate.push(targetPanel)
     panels.push({ view: { ...(scene && { memberId: entity.id, hasMemberFields: !!personal?.length }), instanceId, groupId, entityRevision: entity.revision, name: style.name, label: name, design, values, current, turns,
       ...(latestActions.length ? { actions: latestActions } : {}), ...(replyActions?.length ? { replyActions } : {}) }, base, origin, protectedFields, inputActions,
@@ -211,7 +210,7 @@ export function statusTurn(frame: SettlementInput, user: string | null, reply: s
   if (frame.update?.mode === 'tool') {
     if (!frame.proposal) return turn
     try {
-      return applyPanelProposal({ ...turn, ...capabilities, material: { user, reply } }, frame.proposal)
+      return applyPanelProposal({ ...turn, ...capabilities }, frame.proposal)
     } catch (error) {
       return { ...turn, optionsIssue: error instanceof Error ? error.message : '面板更新未应用。' }
     }
@@ -227,14 +226,8 @@ export function statusTurn(frame: SettlementInput, user: string | null, reply: s
 }
 
 function applyPanelProposal(turn: StatusTurn, proposal: PanelProposal): StatusTurn {
-  const taken = turn.settlementActions ?? []
-  const changes = (proposal.changes ?? []).map(({ evidence, ...change }) => {
-    const previousActions = taken.filter(action => action.changes.some(item => item.field === change.field))
-    if (previousActions.length && (!evidence || previousActions.some(action => action.event.includes(evidence)) ||
-      (turn.material && ![turn.material.user, turn.material.reply].some(text => text?.includes(evidence))))) {
-      throw new Error(`请引用本轮原文中「${change.field}」的新变化，不要重复面板动作`)
-    }
-    if (!('delta' in change)) return change
+  const changes = (proposal.changes ?? []).map(change => {
+    if ('value' in change) return change
     const previous = turn.base[change.field]
     if (typeof previous !== 'number') throw new Error(`只有数值字段可以增减：「${change.field}」`)
     return { field: change.field, value: previous + change.delta }
@@ -253,7 +246,7 @@ function applyPanelProposal(turn: StatusTurn, proposal: PanelProposal): StatusTu
   return { ...turn, values, state: 'applied', material: null, issue: undefined, nextActions, optionsIssue, placements: proposal.placements }
 }
 
-/** 工具可分多次提交。每次从同一起点校验整批，定稿后再核对原文依据。 */
+/** 工具可分多次提交。每次都从动作生效后的起点校验整批变化。 */
 export function stagePanelProposal(frame: SettlementInput, raw: unknown) {
   const turn = { ...statusSnapshot(frame), optionKinds: frame.optionKinds, slots: frame.slots, candidates: frame.candidates }
   const schema = panelUpdateSchema(turn)
@@ -295,7 +288,7 @@ export function stagePanelBatch(frames: SettlementInput[], raw: unknown, sourceI
 
 const settlingPrompt = [
   '按本轮素材和起始状态结算面板。没有可确认的变化时传 changes: []。只改可写字段，遵守字段的 rule。用 {field, value} 提交绝对值，素材给定明确的相对变化时用 {field, delta}。不从含糊描写臆测数值。文本和列表描述当前状态，不累计历史。',
-  '只用 user 和 reply 判断本轮新增变化。续写时 finalReply 含之前的正文，只用于拟定选项，不能作为再次入账的依据。alreadyApplied 中的动作和变化已经在 initial 中，重述它们不再结算。evidenceRequired 列出已受面板动作影响的字段。若要再次变更这些字段，只能结算本轮独立的新事件，并在 evidence 中逐字引用 user 或 reply 里的新依据。',
+  '只用 user 和 reply 判断本轮新增变化。续写时 finalReply 含之前的正文，只用于拟定选项，不能作为再次入账的依据。initial 已包含 alreadyApplied 中的动作结果，不要重复增减。同一字段有后续变化时，可直接提交最终值或仅提交后续增减量。',
 ].join('\n')
 const optionsPrompt = [
   '先根据 user、已执行的面板动作和最终回复（有 finalReply 看 finalReply，否则看 reply），区分已发生、只提到、仍待用户决定的行为。只为真正尚未发生、在回复结束处仍可选择的行动提供按钮。考虑本次结算后的状态。不重复已有的固定按钮，不追认或补记已经发生的事。没有自然决策点时传 actions: []，不要凑数。若工具同时要求 changes，先完成结算再拟定选项，把 changes 对应的结果视为已经发生。',
@@ -313,7 +306,6 @@ export async function settleStatus(turn: StatusTurn, request: ModelRequest): Pro
   const offers = turn.optionKinds?.length ? replyActionDeclarationSchema(turn.optionKinds) : undefined
   const toolName = panelToolName
   const taken = turn.settlementActions ?? []
-  const touched = new Set(taken.flatMap(({ changes }) => changes.map(({ field }) => field)))
   const now = Date.now()
   const output = panelUpdateSchema(turn)
   const places = !!turn.slots?.length
@@ -357,7 +349,7 @@ export async function settleStatus(turn: StatusTurn, request: ModelRequest): Pro
         ...(settles ? { fields: turn.fields.map((field) => ({ ...field, initial: undefined, modelAction: undefined, model: writableStatusField(turn, field) })) } : {}),
         ...(offers ? { optionKinds: turn.optionKinds, fixedActions: turn.fixedActionLabels ?? [], switchFields: turn.optionKinds?.includes('status.change')
           ? turn.fields.filter(statusFieldAllowsModelAction).map(({ id, label, choices }) => ({ id, label, choices })) : [] } : {}),
-        ...(taken.length ? { evidenceRequired: [...touched], alreadyApplied: taken.slice(-8).map(({ label, event, changes }) => ({ label, event, changes })) } : {}),
+        ...(taken.length ? { alreadyApplied: taken.slice(-8).map(({ label, event, changes }) => ({ label, event, changes })) } : {}),
         ...(places && { slots: turn.slots, resources: turn.candidates?.map(({ resourceId, type, label }) => ({ resourceId, type, label })) ?? [] }),
         ...turn.material }), timestamp: now },
     ],

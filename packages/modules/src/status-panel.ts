@@ -5,7 +5,7 @@ import { statusResourcePresentation, statusValues, availableReplyActions, status
 import { parseToolArguments } from './tool-arguments'
 
 export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
-  moduleId: statusPanelModuleId, name: '状态面板', version: '2.1.0', configVersion: statusPanelConfigVersion, scenePolicy: 'combine', repeatable: true,
+  moduleId: statusPanelModuleId, name: '状态面板', version: '2.2.0', configVersion: statusPanelConfigVersion, scenePolicy: 'combine', repeatable: true,
   shareBindings: { styleId: 'panel' },
   configSchema: statusPanelBindingSchema, defaultConfig: { styleId: null, update: { mode: 'tool' } }, statusBinding: (config) => config,
   editor: {
@@ -43,7 +43,7 @@ export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
         parameters: z.toJSONSchema(replyActionDeclarationSchema(allowed), { io: 'input' }) },
     })
     if (panelUpdateMode(config, group).mode !== 'tool') return tools
-    const targets = scope.statusUpdate ?? [{ instanceId, name: style.name, fields: group.fields, protectedFields: [], evidenceRequired: [],
+    const targets = scope.statusUpdate ?? [{ instanceId, name: style.name, fields: group.fields, protectedFields: [],
       optionKinds: allowed, slots: statusResourcePresentation(style.html).slots, fixedActions: group.actions?.map(a => a.label) }]
     const first = targets[0]
     if (!first || first.instanceId !== instanceId || !panelUpdateInstructions(first)) return tools
@@ -51,7 +51,6 @@ export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
     const instructions = (target: PanelTarget) => [
       multiple && `面板「${target.name}」的 panelId 为 ${target.instanceId}：`,
       panelUpdateInstructions(target),
-      target.evidenceRequired.length && `这些字段已由动作修改，再次修改须用 evidence 逐字引用本轮原文中的新依据：${JSON.stringify(target.evidenceRequired)}`,
       target.optionKinds?.length && target.fixedActions?.length && `已有固定按钮：${JSON.stringify(target.fixedActions)}`,
     ].filter(Boolean).join('\n')
     const args: z.ZodType<PanelBatch | PanelProposal> = multiple ? panelBatchSchema(targets) : panelUpdateSchema(first)
@@ -67,7 +66,7 @@ export const statusPanel: ModuleDefinition<StatusPanelBinding> = {
         }
       },
       systemInstruction: [
-        `${panelToolName} 只提交本轮新变化。先获取所需工具结果，再随正文一次提交，已交付完整正文时用 end_turn: true 结束。没有更新时不调用。不要重复结算面板动作。`,
+        `${panelToolName} 只提交本轮新变化。先获取所需工具结果，再随正文一次提交，已交付完整正文时用 end_turn: true 结束。没有更新时不调用。当前状态已包含面板动作的结果，不要重复增减。同一字段有后续变化时，可直接提交最终值或仅提交后续增减量。`,
         multiple ? '用 updates 数组一次提交，每块有更新的面板一项，带上对应的 panelId。不要跨面板重复投递同一资源。' : scope.statusCurrent && scope.statusCurrent.size > 1 && `只能更新面板「${first.name}」（${first.instanceId}）。`,
         ...targets.map(instructions),
       ].filter(Boolean).join('\n'),
