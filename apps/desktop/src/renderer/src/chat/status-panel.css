@@ -75,10 +75,9 @@
 .status-change-list :is(dt, dd) { display: inline; }
 .status-change-list dt { font-weight: 600; }
 .status-change-list dd svg { display: inline; vertical-align: -.13em; }
-.status-start-panel { min-width: 0; margin-block: 16px 8px; scroll-margin-block-start: 8px; }
+.status-start-panel { min-width: 0; margin-block: 16px 8px; }
 .status-start-header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; margin-block-end: 8px; }
 .status-start-header h3 { min-width: 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; }
-.status-start-panel:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
 .status-action-log { margin-block: 8px; padding-block-start: 8px; border-block-start: 1px solid var(--border); }
 .status-action-log h4 { font-size: 13px; font-weight: 600; }
 .status-assembly-trial { display: grid; gap: 8px; padding: 10px; min-width: 0; }

@@ -3,7 +3,7 @@ import { OwnerHome, SceneStage } from './SceneHome'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { PreviousBackground, useSessionVisuals } from './SessionVisuals'
 import { VisualEffect } from './VisualLook'
-import { Activity, Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
+import { Maximize, UsersRound, BookOpen, Ellipsis, History, Layers3, Menu, PanelLeftOpen, MessageSquarePlus, Settings, Settings2, Sparkles, UserRound, X } from 'lucide-react'
 import { initialGreetings, type ChatCommand, type Scene, type ChatInputPreviewQuery, type RunIntent, type ContextItem, type CustomEntry, type ModuleEntry, type SessionSummary } from '@chatsupi/core/chat-contracts'
 import { defaultPortraitLayout, resolveReadingTypography, type EntityAppearance } from '@chatsupi/core/appearance'
 import { useReplySpeech } from './ReplySpeech'
@@ -149,7 +149,7 @@ export function Workspace() {
   const sceneTurn = state?.sceneTurn ?? null
   const modelChoosesSpeaker = !!session?.scene && session.scene.memberIds.length > 1 && session.settings.sceneSpeakerMode === 'model'
   const panels = useSessionPanels(state, draftState, execute, follow)
-  const { actionPanels, jumpToStatus, statusPanel } = panels
+  const { actionPanels, statusPanel } = panels
   const practicePanel = useMemo(() => statusPanel && isCoursePanel(statusPanel.design), [statusPanel])
   const pendingMessage = actionPanels.find(({ panel }) => panel.current?.state === 'pending')?.panel.current?.messageId
   const statusPending = !!pendingMessage
@@ -498,8 +498,6 @@ export function Workspace() {
                 <BookOpen size={16} aria-hidden="true" />
                 {visibleBookCount !== null && visibleBookCount > 0 && <span className="world-book-activity-badge" aria-hidden="true">{visibleBookCount > 99 ? '99+' : visibleBookCount}</span>}
               </button>}
-              {!!actionPanels.length && <button type="button" className="icon-button" aria-label="定位当前状态面板" title="定位当前状态面板" {...tooltipProps({ label: '定位当前状态面板', side: 'bottom' })}
-                onClick={jumpToStatus}><Activity size={16} aria-hidden="true" /></button>}
               <button type="button" className="icon-button" aria-label="会话设置" title="会话设置" {...tooltipProps({ label: '会话设置', side: 'bottom' })} aria-haspopup="dialog" onClick={() => setEditor({ kind: 'session-settings' })}><Settings size={16} aria-hidden="true" /></button>
               <button ref={contextTrigger} type="button" className="icon-button" aria-label="上下文" title="上下文" {...tooltipProps({ label: '上下文', side: 'bottom' })} aria-expanded={contextOpen} aria-controls={contextOpen ? 'workspace-context' : undefined} onClick={() => {
                 const next = !contextOpen

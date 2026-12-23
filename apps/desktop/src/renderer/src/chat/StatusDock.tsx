@@ -73,7 +73,7 @@ export function StatusDock({ panels, session, send, locked }: {
   </ActivityToggle>
   const problems = all.filter(item => failed(item) && item !== selected)
   const first = !all.some(item => item.panel.current || item.panel.previousTurn)
-  return <section id="session-status" tabIndex={-1} aria-label={first ? '初始状态面板' : `当前状态面板 · ${panel.name}`} className="status-start-panel status-dock">
+  return <section id="session-status" aria-label={first ? '初始状态面板' : `当前状态面板 · ${panel.name}`} className="status-start-panel status-dock">
     <div className="status-dock-nav">
       {single ? <h3 aria-label={title}>{disclosure}</h3> : disclosure}
       {owners.length > 1 && <StatusChoices label="面板归属" selected={ownerId} items={owners.map(id => {

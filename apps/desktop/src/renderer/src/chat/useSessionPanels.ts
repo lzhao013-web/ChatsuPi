@@ -61,22 +61,5 @@ export function useSessionPanels(state: ChatState | null, draftState: ReturnType
       }
     },
   } : undefined
-  const jumpToStatus = () => {
-    show(true)
-    requestAnimationFrame(() => {
-      const section = document.getElementById('session-status')
-      if (!section) return
-      const focus = section.querySelector<HTMLElement>('[aria-pressed="true"]') ?? section
-      focus.focus({ preventScroll: true })
-      const scroll = () => section.scrollIntoView({ block: 'start' })
-      const frame = section.querySelector('iframe.status-style-frame:not([data-frame-sized])')
-      if (!frame) return scroll()
-      const ready = new MutationObserver(() => {
-        ready.disconnect()
-        if (document.activeElement === focus) scroll()
-      })
-      ready.observe(frame, { attributeFilter: ['data-frame-sized'] })
-    })
-  }
-  return { statusPanel, selected, statusTurns, statusOperations, actionPanels, jumpToStatus, expanded, show }
+  return { statusPanel, selected, statusTurns, statusOperations, actionPanels, expanded, show }
 }
