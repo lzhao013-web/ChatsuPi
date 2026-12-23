@@ -41,16 +41,16 @@ export function RegexReply({ text, rules, depth, streaming = false, issue, class
   const current = result?.key === key || streaming ? result?.value : undefined
   const error = issue ?? current?.error
   const shown = issue ? text : current?.text
-  const original = <ActivityFold variant={after ? 'step' : 'activity'} summary={<span>正则处理 · 查看原文</span>}>
+  const original = <>
     <pre className="regex-original tool-data-surface">{text}</pre>
     {shown !== undefined && copy && <div className="regex-original-actions"><Button type="button" variant="secondary" size="sm" onClick={() => copy(shown)}>复制处理后文本</Button></div>}
-  </ActivityFold>
+  </>
   return <>
     <div className="regex-reply" data-testid="regex-reply">
       {error && <p role="alert" className="warning-box">正则未生效，当前显示原文：{error}</p>}
       {shown === undefined ? <p className="hint" role="status">正则处理中…</p>
         : shown ? <MarkdownContent text={shown} streaming={streaming} className={className} allowFontColor /> : <p className="hint">正则处理后为空，原文仍保留。</p>}
-      {!after && original}
+      {!after && <ActivityFold summary={<span>正则处理 · 查看原文</span>}>{original}</ActivityFold>}
     </div>
     {after?.(original)}
   </>

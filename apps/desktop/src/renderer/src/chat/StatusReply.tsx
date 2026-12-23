@@ -4,7 +4,7 @@ import type { ChatCommand, Session } from '@chatsupi/core/chat-contracts'
 import type { StatusPanelView, StatusValues } from '@chatsupi/core/status-panel'
 import { StatusActionHistory, StatusValueEditor } from './StatusActions'
 import { StatusChoices } from './StatusDock'
-import { ActivityToggle } from './ActivityToggle'
+import { ActivityToggle, useActivityExpansion } from './ActivityToggle'
 import { StatusPanelContent } from './StatusPanel'
 import type { PanelSnapshot } from './useSessionPanels'
 
@@ -37,18 +37,18 @@ function changes({ panel, turn }: PanelSnapshot) {
   })
 }
 
-export function StatusReply({ snapshots, nested = false }: { snapshots: PanelSnapshot[]; nested?: boolean }) {
+export function StatusReply({ snapshots, nested = false, direct = false }: { snapshots: PanelSnapshot[]; nested?: boolean; direct?: boolean }) {
   const id = useId()
-  const [expanded, expand] = useState(false)
+  const [expanded, expand] = useActivityExpansion(direct)
   const [selection, select] = useState('changes')
   const selected = snapshots.find(item => item.panel.instanceId === selection)
   const items = snapshots.map(item => ({ ...item, diff: changes(item) }))
   const count = items.reduce((n, item) => n + item.diff.length, 0)
   return <div className={nested ? 'execution-step' : 'status-reply-panel reading-disclosure'}>
     <div className="status-dock-nav">
-      <ActivityToggle variant={nested ? 'step' : 'activity'} expanded={expanded} controls={id} toggle={() => expand(!expanded)}>
+      {!direct && <ActivityToggle variant={nested ? 'step' : 'activity'} expanded={expanded} controls={id} toggle={() => expand(!expanded)}>
         <span>状态变化</span>{count > 0 && <span className="activity-status">{count} 项</span>}
-      </ActivityToggle>
+      </ActivityToggle>}
       {expanded && <StatusChoices label="查看本轮记录" selected={selected?.panel.instanceId ?? 'changes'} select={select}
         items={[{ id: 'changes', label: '变化明细' }, ...items.map(({ panel }) => ({ id: panel.instanceId, label: `${panel.label}快照` }))]} />}
     </div>

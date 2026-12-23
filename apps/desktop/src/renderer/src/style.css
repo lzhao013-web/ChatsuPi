@@ -1326,6 +1326,9 @@ button:is(.chat-entity-name, .scene-author):hover, .chat-identity h2 button:hove
 .reply-speech-notices:empty { display: none; }
 .reply-details .step-toggle { min-width: 0; overflow-wrap: anywhere; }
 .reply-details .step-toggle > svg { flex: none; }
+.reply-details[data-single] .thinking-text { border-inline-start: 0; margin-inline-start: 0; padding-inline-start: 0; }
+.reply-details[data-single] .tool-disclosure > summary[hidden] + .tool-details { margin-inline-start: 0; }
+.reply-details .activity-toggle .tool-target { flex: 0 1 auto; }
 .reply-job-notice, .reply-job { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-width: 100%; font-size: var(--ui-meta); line-height: 1.6; overflow-wrap: anywhere; }
 .reply-job-notice { width: fit-content; margin-block: 8px; }
 .reply-job-notice > [data-ui-button] { justify-self: start; }

@@ -1,19 +1,24 @@
-import { useId, useState, type ReactNode } from 'react'
+import { Fragment, useId, useState, type ReactNode } from 'react'
 import type { ChatCommand, RunProgress, RunStep, SessionChatState } from '@chatsupi/core/chat-contracts'
 import type { DrawingJob } from '@chatsupi/core/illustration'
 import { Button } from '../components/ui/button'
 import { ActivityFold, ActivityToggle } from './ActivityToggle'
 import { DrawingStatus } from './DrawingJobs'
-import { CarrierRecord, ToolCallBatch, ToolCard } from './ExecutionTrace'
+import { CarrierContent, carrierTitle, ToolCallBatch, ToolCard, toolOutcome } from './ExecutionTrace'
 import { GenerationStatus, phaseLabels, ThinkingPanel } from './GenerationStatus'
-import { PictureDetails } from './IllustrationDialog'
+import { PictureDetails, pictureTitle } from './IllustrationDialog'
 import { ProcessingDraft, processingImpact, processingStage, ProcessingTrace } from './ProcessingTrace'
 import { SpeechClipActions, SpeechClipNotices, SpeechTask } from './ReplySpeech'
 import { MessageResources, ResourceValue } from './ResourceValue'
 import { StatusReply } from './StatusReply'
 import type { TimelineItem } from './timeline-data'
-import { bodyFirstActivity, mediaProgress, type ActivitySegment } from './transcript'
+import { bodyFirstActivity, callSummary, mediaProgress, toolCallSummary, type ActivitySegment } from './transcript'
 import type { PanelSnapshot } from './useSessionPanels'
+
+type Detail = {
+  key: string; title?: string; calls?: ActivitySegment['calls']
+  render: (direct: boolean) => ReactNode
+}
 
 type JobProps = {
   row: TimelineItem; drawingJobs: DrawingJob[]; state: SessionChatState; busy: boolean
@@ -62,9 +67,53 @@ export function ReplyDetails({ row, steps, segments, live, stepName, label, stat
   const phaseLabel = stage ? stepName : phase === 'thinking' ? '思考中' : label ?? phaseLabels[phase]
   const runLabel = toolProgress || (awaiting || !live ? '' : waitingAfterTools ? '等待模型继续回答' : phaseLabel)
   const progress = [runLabel, mediaProgress(drawings, speech)].filter(Boolean).join(' · ')
-  const carriers = steps.filter(step => step.outputCarrier)
-  const hasDetails = !!(original || processing || clip || snapshots?.length || pictures.length || notes.length || history.length || drawings.length || speech || carriers.length)
+  // 只统计能展开的项目。播放器、缩略图和需要用户处理的提示不增加折叠层级。
+  const items: Detail[] = []
+  function fold(key: string, title: string, content: ReactNode) {
+    items.push({ key, title, render: direct => <ActivityFold variant="step" direct={direct} summary={title}>{content}</ActivityFold> })
+  }
+  for (const job of drawings) items.push({ key: `drawing:${job.id}`, render: direct =>
+    <DrawingStatus compact {...{ job, sessionId, report, direct }} /> })
+  if (speech) items.push({ key: `speech:${speech.id}`, render: () =>
+    <div className="reply-job"><SpeechTask job={speech} showSource {...{ sessionId, report }} /></div> })
+  for (const { key, active, thinking, sequence, calls } of history) {
+    if (active || thinking) items.push({ key: `thinking:${key}`, title: active ? undefined : '思考内容', render: direct =>
+      <ThinkingPanel {...{ thinking, active, direct }} showStatus={false} /> })
+    if (!calls.length) continue
+    const call = calls[0]
+    const single = calls.length === 1
+    items.push({
+      key: `calls:${call.callId}`, calls,
+      render: direct => <div className="activity-segment">
+        {sequence === null && <p className="hint">旧调用 · 未记录思考位置</p>}
+        {direct && single && call.status === 'executing' && call.progress && <p className="hint">{call.progress}</p>}
+        {single ? <ToolCard {...{ call, state, send, busy, direct }} /> :
+          <ToolCallBatch {...{ calls, state, send, busy }} direct={direct || calls.some(c => c.status !== 'succeeded')} />}
+      </div>,
+    })
+  }
+  if (draft) items.push({ key: 'draft', render: () => <ProcessingDraft nested draft={draft} /> })
+  if (processing && source) fold('processing', '处理记录', <ProcessingTrace run={source} phase={live?.phase} />)
+  for (const step of steps) if (step.outputCarrier) fold(`carrier:${step.sequence}`, carrierTitle(step), <CarrierContent step={step} />)
+  if (original) fold('original', '正则处理 · 查看原文', original)
+  for (const note of notes) items.push({ key: `note:${note.id}`, title: `查看${note.label}`, render: direct =>
+    <MessageResources items={[note]} nested direct={direct} /> })
+  for (const picture of pictures) items.push({ key: `picture:${picture.id}`, title: pictureTitle(picture, true), render: direct =>
+    <PictureDetails picture={picture} nested direct={direct} onAttach={() => attach(picture.id)} /> })
+  if (clip) fold(`clip:${clip.id}`, '本次朗读的台词', <>
+    <div className="speech-spoken"><p>{clip.spokenText}</p></div>
+    <SpeechClipActions {...{ clip, sessionId, remove, report }} />
+  </>)
+  if (snapshots?.length) items.push({ key: 'status', title: '状态变化', render: direct => <StatusReply snapshots={snapshots} nested direct={direct} /> })
+  const only = items.length === 1 ? items[0] : undefined
+  const hasDetails = items.length > 0
   const status = progress && <GenerationStatus phase={phase} label={progress} />
+  const calls = !toolProgress && only?.calls
+  const call = calls && calls.length === 1 ? calls[0] : undefined
+  const title = call ? call.tool?.label ?? call.name : calls ? toolCallSummary(calls) : only?.title
+  const target = call && callSummary(call)
+  const outcome = call?.status === 'succeeded' && (toolOutcome(call) || '成功')
+  const progressName = [only ? title : '本轮详情', target, outcome, progress, stage].filter(Boolean).join('，')
   return <>
     {attention.map(call => <ToolCard key={call.callId} standalone {...{ call, state, send, busy }} />)}
     {current.filter(job => job.error).map(job => <div key={job.id} className="reply-job-notice">
@@ -76,39 +125,24 @@ export function ReplyDetails({ row, steps, segments, live, stepName, label, stat
     <MessageResources items={values} />
     {clip && <div className="reply-speech-notices"><SpeechClipNotices clip={clip} stale={clip.sourceText !== message?.text} /></div>}
     {!hasDetails && status}
-    {(hasDetails || media.length > 0) && <section className="reply-activity reply-details" data-expanded={expanded}>
+    {(hasDetails || media.length > 0) && <section className="reply-activity reply-details" data-expanded={expanded} data-single={only ? '' : undefined}>
       <div className="activity-header">
         {media.map(({ id, content, label }) => <ResourceValue key={id} result={content} label={label} playback compact />)}
         {hasDetails && <ActivityToggle expanded={expanded} controls={id} toggle={() => setExpanded(!expanded)}
-          aria-label={progress ? `本轮详情：${progress}${stage ? `，${stage}` : ''}` : undefined}>
-          {status || <span>本轮详情</span>}
+          aria-label={progress ? progressName : undefined}>
+          {!only && !status && <span>本轮详情</span>}
+          {title && <span>{title}</span>}
+          {target && <span className="tool-target" title={target}>{target}</span>}
+          {outcome && <span className="activity-status">{outcome}</span>}
+          {status}
           {stage && <span className="activity-status">{stage}</span>}
           {!progress && processing && <span className="activity-status">{processingImpact(processing)}</span>}
         </ActivityToggle>}
       </div>
       <div id={id} className="activity-content" hidden={!expanded}>
         {expanded && <>
-          {drawings.map(job => <DrawingStatus key={job.id} compact {...{ job, sessionId, report }} />)}
-          {speech && <div className="reply-job"><SpeechTask job={speech} showSource {...{ sessionId, report }} /></div>}
           {toolProgress && <p className="hint">点「停止生成」可中断本轮工具调用。已提交的请求仍可能执行或计费。</p>}
-          {history.map(({ key, active, thinking, sequence, calls }) => <div className="activity-segment" key={key}>
-            {sequence === null && <p className="hint">旧调用 · 未记录思考位置</p>}
-            <ThinkingPanel thinking={thinking} active={active} showStatus={false} />
-            {calls.length > 1 && calls.every(call => call.status === 'succeeded')
-              ? <ToolCallBatch {...{ calls, state, send, busy }} />
-              : calls.map(call => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}
-          </div>)}
-          {draft && <ProcessingDraft nested draft={draft} />}
-          {processing && source && <ActivityFold variant="step" summary="处理记录"><ProcessingTrace run={source} phase={live?.phase} /></ActivityFold>}
-          {carriers.map(step => <CarrierRecord key={step.sequence} step={step} />)}
-          {original}
-          <MessageResources items={notes} nested />
-          {pictures.map(p => <PictureDetails key={p.id} picture={p} nested onAttach={() => attach(p.id)} />)}
-          {clip && <ActivityFold variant="step" summary="本次朗读的台词">
-            <div className="speech-spoken"><p>{clip.spokenText}</p></div>
-            <SpeechClipActions {...{ clip, sessionId, remove, report }} />
-          </ActivityFold>}
-          {snapshots && <StatusReply snapshots={snapshots} nested />}
+          {items.map(item => <Fragment key={item.key}>{item.render(!!only)}</Fragment>)}
         </>}
       </div>
     </section>}

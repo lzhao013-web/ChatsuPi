@@ -94,6 +94,17 @@ test('已有会话纳入新装配的正则模块，无需选择注入位置', as
   expect(after.context.entries).toEqual(before.session!.context.entries)
 })
 
+test('正文优先只需展开一次即可阅读正则原文', async () => {
+  const { session } = await load()
+  await command({ type: 'session.settings', sessionId, version: session!.version, settings: { ...session!.settings, replyDisplayMode: 'body-first' } })
+  await send(); await idle()
+  const row = page.getByTestId('chat-message').last()
+  await expect(row.locator('.regex-reply .markdown-body')).toHaveText('正文 1')
+  await expect(row.getByRole('button', { name: /本轮详情/ })).toHaveCount(0)
+  await row.getByRole('button', { name: '正则处理 · 查看原文' }).press('Enter')
+  await expect(row.locator('.regex-original')).toHaveText(answer(1))
+})
+
 test('显示、发送和深度规则独立生效，原文与旧快照不变，停用可恢复', async () => {
   const runId = await send('极其用户消息'); await idle()
   const first = await load(), message = first.session!.messages.at(-1)!

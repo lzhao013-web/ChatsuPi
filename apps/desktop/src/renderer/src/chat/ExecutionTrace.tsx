@@ -13,7 +13,7 @@ import { Button } from '../components/ui/button'
 import { activitySummary, callSummary, replyThoughts, replyTimeline, runStatusNames, toolCallSummary, toolResultImages, toolResultSummary, toolResultText, triggerNames, type ActivitySegment } from './transcript'
 import { GenerationStatus, ThinkingPanel } from './GenerationStatus'
 import { MarkdownContent } from './MarkdownContent'
-import { ActivityToggle } from './ActivityToggle'
+import { ActivityToggle, useActivityExpansion } from './ActivityToggle'
 import './inspector-dialogs.css'
 
 type TraceView = { state: ChatState; send?: (command: ChatCommand) => void; busy?: boolean }
@@ -149,7 +149,13 @@ function SavedCall({ sessionId, runId, callId }: { sessionId: string; runId: str
   return record ? <CompletedCall call={record} /> : <p role="status">正在读取…</p>
 }
 
-type ToolCardProps = TraceView & { call: ToolCallView; standalone?: boolean }
+export function toolOutcome(call: ToolCallView) {
+  if (call.name === 'run_command' && (call.status === 'succeeded' || call.status === 'failed')) {
+    return 'result' in call ? toolResultSummary(call.result) : call.details?.summary
+  }
+}
+
+type ToolCardProps = TraceView & { call: ToolCallView; standalone?: boolean; direct?: boolean }
 export function ToolCard({ state, ...props }: ToolCardProps) {
   const active = state.active.some(run => run.runId === props.call.runId)
   const { call } = props
@@ -158,25 +164,23 @@ export function ToolCard({ state, ...props }: ToolCardProps) {
   return <ToolCardContent {...props} active={active} waitingForBatch={waitingForBatch} sessionId={state.session?.id} imageState={call.imageRequest ? state : undefined} />
 }
 
-const ToolCardContent = memo(function ToolCardContent({ call, active, waitingForBatch, sessionId, imageState, send, busy, standalone = false }:
+const ToolCardContent = memo(function ToolCardContent({ call, active, waitingForBatch, sessionId, imageState, send, busy, standalone = false, direct = false }:
   Omit<ToolCardProps, 'state'> & { active: boolean; waitingForBatch: boolean; sessionId?: string; imageState?: ChatState }) {
   const [selectedOption, setSelectedOption] = useState<ToolApprovalOption>()
   const [showParameters, setShowParameters] = useState(false)
-  const [choice, setChoice] = useState<{ approval: boolean; expanded: boolean } | null>(null)
   const [edits, setEdits] = useState<Record<string,string> | null>(null)
   const approval = call.approval
   const drawing = approval?.preview
   const issue = drawing && edits ? drawingPromptIssue(edits) : undefined
   const needsApproval = !!send && active && (!!approval || !!call.imageDownload)
-  const expanded = choice?.approval === needsApproval ? choice.expanded : needsApproval
+  const [expanded, setExpanded] = useActivityExpansion(direct, { key: needsApproval, defaultOpen: needsApproval })
   const summary = callSummary(call)
   const preview = call.changePreview
   const command = call.name === 'run_command'
   const choices = approval?.options ?? []
   const selected = edits ? undefined : choices.find(option => option.duration === selectedOption?.duration && option.range === selectedOption.range)
   const primaryLabel = selected ? selected.confirmLabel ?? '按所选范围允许' : approval?.onceLabel ?? (preview ? (preview.kind === 'create' ? '创建文件' : '应用本次修改') : command ? '运行一次' : '允许这次调用')
-  const outcome = command && (call.status === 'succeeded' || call.status === 'failed')
-    ? 'result' in call ? toolResultSummary(call.result) : call.details?.summary : undefined
+  const outcome = toolOutcome(call)
   const heading = drawing ? `生成插画${drawing.batch ? ` · 第 ${drawing.batch.index}/${drawing.batch.total} 张` : ''} · ${approval.actor}`
     : preview?.kind === 'configuration' ? '应用配置修改？'
     : preview ? (preview.kind === 'create' ? '确认新建文件' : '确认修改文件')
@@ -203,8 +207,10 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, waitingFor
   const denial = <DenyApproval key={approval?.id} label={command ? '拒绝' : '拒绝调用'} disabled={busy} toolLabel={call.targetChoices || call.imageRequest ? undefined : call.tool?.label} deny={(denialReason, decision) => decide(decision, { denialReason })} />
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
     <details className="tool-disclosure" open={expanded}>
-      <summary className={standalone ? 'tool-heading activity-toggle' : 'tool-heading'} aria-expanded={expanded} onClick={(event) => { event.preventDefault(); setChoice({ approval: needsApproval, expanded: !expanded }) }}><ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
-        {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{outcome || status}</span></summary>
+      {direct ? <summary hidden /> : <summary className={standalone ? 'tool-heading activity-toggle' : 'tool-heading'} aria-expanded={expanded} onClick={(event) => { event.preventDefault(); setExpanded(!expanded) }}>
+        <ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
+        {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{outcome || status}</span>
+      </summary>}
       {needsApproval && call.targetChoices ? <div className="tool-approval" role="group" aria-label="选择本次操作的对象">
         <ApprovalHead icon={<List size={14} />} title="你指的是哪一个？" />
         <p className="tool-approval-notice">{approval?.notice ?? '选择只确定目标。若已有匹配授权，将沿用该授权。'}</p>
@@ -275,19 +281,19 @@ function approvalStatus(calls: ToolCallView[]) {
   return calls.length ? '正在下载图片' : null
 }
 
-export function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCallView[] }) {
-  const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
+export function ToolCallBatch({ calls, state, send, busy, direct = false }: Actions & { calls: ToolCallView[]; direct?: boolean }) {
   const id = useId()
   const approvals = calls.filter((call) => (call.approval || call.imageDownload) && state.active.some((run) => run.runId === call.runId))
   const issue = toolIssue(calls)
   const disclosureKey = JSON.stringify([approvals.map((call) => call.approval?.id ?? call.callId), issue])
-  const expanded = choice?.key === disclosureKey ? choice.expanded : approvals.length > 0 || calls.some((call) => call.status === 'unknown' || call.status === 'failed')
+  const defaultOpen = approvals.length > 0 || calls.some((call) => call.status === 'unknown' || call.status === 'failed')
+  const [expanded, setExpanded] = useActivityExpansion(direct, { key: disclosureKey, defaultOpen })
   const status = approvalStatus(approvals) ?? issue
   return <section className={`tool-batch ${issue ? 'has-issue' : approvals.length ? 'is-awaiting' : ''}`} data-testid="tool-batch" data-expanded={expanded}>
-    <button type="button" className="tool-batch-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setChoice({ key: disclosureKey, expanded: !expanded })}>
+    {!direct && <button type="button" className="tool-batch-toggle" aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
       <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" /><span className="tool-batch-label">{toolCallSummary(calls)}</span>{status && <span className="activity-status">{status}</span>}
-    </button>
-    <div id={id} hidden={!expanded} className="tool-batch-calls">{calls.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}</div>
+    </button>}
+    <div id={id} hidden={!expanded} className={direct ? 'activity-segment' : 'tool-batch-calls'}>{calls.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}</div>
   </section>
 }
 
@@ -313,11 +319,21 @@ function ExecutionStep({ step, calls, state, send, busy }: TraceView & { step: R
   </section>
 }
 
-export function CarrierRecord({ step }: { step: RunStep }) {
-  return <details className="tool-details inspector-disclosure">
-    <summary>步骤 {step.sequence} · 正文传输原始响应 · 只读</summary>
+export function carrierTitle(step: RunStep) {
+  return `步骤 ${step.sequence} · 正文传输原始响应 · 只读`
+}
+
+export function CarrierContent({ step }: { step: RunStep }) {
+  return <>
     <p className="hint">以下是正文载体的模型返回，不是工具执行结果。</p>
     <pre tabIndex={0}>{JSON.stringify(step.outputCarrier, null, 2)}</pre>
+  </>
+}
+
+function CarrierRecord({ step }: { step: RunStep }) {
+  return <details className="tool-details inspector-disclosure">
+    <summary>{carrierTitle(step)}</summary>
+    <CarrierContent step={step} />
   </details>
 }
 

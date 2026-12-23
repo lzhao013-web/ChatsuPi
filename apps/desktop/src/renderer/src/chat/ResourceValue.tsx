@@ -20,9 +20,9 @@ export function ResourceValue({ result, label, playback = false, compact = false
 }
 
 /** 默认展示位置只看资源类型。任务进度、授权和生成详情仍属于原操作。 */
-export function MessageResources({ items, nested = false }: { items: readonly DisplayResource[]; nested?: boolean }) {
+export function MessageResources({ items, nested = false, direct = false }: { items: readonly DisplayResource[]; nested?: boolean; direct?: boolean }) {
   return items.map(({ id, label, content }) => content.kind === 'text'
-    ? <ActivityFold key={id} variant={nested ? 'step' : 'activity'} summary={<span>查看{label}</span>}><MarkdownContent text={content.value} className="activity-markdown" /></ActivityFold>
+    ? <ActivityFold key={id} direct={direct} variant={nested ? 'step' : 'activity'} summary={<span>查看{label}</span>}><MarkdownContent text={content.value} className="activity-markdown" /></ActivityFold>
     : content.kind === 'image' || content.kind === 'audio'
       ? <figure className={`message-resource message-resource-${content.kind}`} key={id}><ResourceValue result={content} label={label} playback /></figure>
       : <figure className="message-resource message-resource-card" key={id}><figcaption>{label}</figcaption><ResourceValue result={content} label={label} playback /></figure>)

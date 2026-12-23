@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { drawingPhaseLabels as phases, type DrawingJob } from '@chatsupi/core/illustration'
 import { Button } from '../components/ui/button'
 import { tooltipProps } from '../components/ui/tooltip'
-import { ActivityToggle } from './ActivityToggle'
+import { ActivityToggle, useActivityExpansion } from './ActivityToggle'
 
 export function useDrawingJobs(sessionId: string, report: (message: string) => void) {
   const [state, setState] = useState<{ sessionId: string; byMessage: Map<string, DrawingJob[]> }>()
@@ -41,11 +41,11 @@ function Elapsed({ start }: { start: number }) {
   return <span className="activity-status tabular-nums">{Math.max(0, Math.floor((now - start) / 1000))} 秒</span>
 }
 
-export function DrawingStatus({ sessionId, job, otherVersion, report, compact = false }: {
-  sessionId: string; job: DrawingJob; otherVersion?: boolean; report: (message: string) => void; compact?: boolean
+export function DrawingStatus({ sessionId, job, otherVersion, report, compact = false, direct = false }: {
+  sessionId: string; job: DrawingJob; otherVersion?: boolean; report: (message: string) => void; compact?: boolean; direct?: boolean
 }) {
   const detailsId = useId()
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useActivityExpansion(direct)
   const [busy, setBusy] = useState(false)
   const queued = job.phase === 'queued'
   const drafting = job.phase === 'drafting'
@@ -67,11 +67,11 @@ export function DrawingStatus({ sessionId, job, otherVersion, report, compact = 
       {job.error}{job.recovery && ' 移除后无法取回。'}
     </p>}
     <div className="activity-header flex-wrap">
-      <ActivityToggle variant={compact ? 'step' : 'activity'} expanded={expanded} controls={detailsId} toggle={() => setExpanded(!expanded)}>
+      {direct ? <><span>手动绘图</span><Elapsed start={job.startedAt} /></> : <ActivityToggle variant={compact ? 'step' : 'activity'} expanded={expanded} controls={detailsId} toggle={() => setExpanded(!expanded)}>
         {compact ? <><span>手动绘图</span><span className="activity-status" aria-live="polite">{job.error ? '未完成' : phases[job.phase]}</span></>
           : <span aria-live="polite">{status}{otherVersion && ' · 其他回复版本'}</span>}
         {!job.error && <Elapsed start={job.startedAt} />}
-      </ActivityToggle>
+      </ActivityToggle>}
       {canStop && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act('stop')}
         aria-description={stopHint} {...tooltipProps(stopHint ? { label: stopLabel, detail: stopHint, side: 'top' } : null)}>
         {stopLabel}
@@ -83,7 +83,7 @@ export function DrawingStatus({ sessionId, job, otherVersion, report, compact = 
       {job.error && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act('dismiss')}>移除任务</Button>}
     </div>
     {compact && stopHint && <p className="picture-details-meta">{stopHint}</p>}
-    <div id={detailsId} className={compact ? 'step-content' : 'activity-content w-fit me-9'} hidden={!expanded}>
+    <div id={detailsId} className={direct ? undefined : compact ? 'step-content' : 'activity-content w-fit me-9'} hidden={!expanded}>
       <div className="picture-details">
         <p className="picture-details-meta">{drafting && '绘图：'}{job.service} · {job.model}</p>
         <p className="picture-details-text">{drafting && job.progress ? `拟写模型：${job.progress}`

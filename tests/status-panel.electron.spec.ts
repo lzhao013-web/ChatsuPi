@@ -574,6 +574,20 @@ test('面板更新方式同时切换状态、选项和投递，外部调用使�
   expect(requests).toHaveLength(3)
 })
 
+test('正文优先只有状态变化时直接展开明细，仍可切换当轮快照', async () => {
+  const { session } = await load()
+  await command({ type: 'session.settings', sessionId, version: session!.version, settings: { ...session!.settings, replyDisplayMode: 'body-first' } })
+  changes = [{ field: 'hp', delta: -4 }]
+  await command({ type: 'send', ...await target(), text: '到了港口，消耗 4 点体力。' })
+  await settle()
+  const row = page.locator(`[data-message-id="${(await load()).statusPanel!.current!.messageId}"]`)
+  await row.getByRole('button', { name: /状态变化/ }).press('Space')
+  await expect(row.getByRole('button', { name: /本轮详情/ })).toHaveCount(0)
+  await expect(row.locator('.status-change-list')).toContainText('68')
+  await row.getByRole('button', { name: '港口面板快照' }).press('Enter')
+  await expect(row.frameLocator('iframe.status-style-frame').getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '68')
+})
+
 test('正文优先在同一条回复播放语音、查看插画并集中展开本轮记录', async () => {
   const { currentEntity, global } = await load()
   const panel = currentEntity!.instances.find(item => item.moduleId === 'status-panel')!

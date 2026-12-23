@@ -17,7 +17,7 @@ export function ReadingLayoutField({ value, inherit, change }: {
 const hints: Record<ReplyDisplayMode, string> = {
   chronological: '直接显示每段正文，只折叠相邻的思考和工具调用。',
   compact: '将最终回答前的文字、思考和工具调用收进「生成过程」。',
-  'body-first': '连续显示正文，可直接听语音、看插画。点进度查看各项任务，完成后点「本轮详情」查看记录。',
+  'body-first': '连续显示正文，可直接听语音、看插画。单项点开就能看，多项共用一个进度入口，完成后收在「本轮详情」里。',
 }
 
 type Props =

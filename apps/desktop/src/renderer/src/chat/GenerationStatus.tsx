@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef } from 'react'
+import { useActivityExpansion } from './ActivityToggle'
 import { ChevronRight, CirclePause, Layers2, LoaderCircle, Settings } from 'lucide-react'
 import type { RunProgress } from '@chatsupi/core/chat-contracts'
 import { MarkdownContent } from './MarkdownContent'
@@ -24,8 +25,8 @@ export function GenerationStatus({ phase, label }: { phase: RunProgress['phase']
   </span>
 }
 
-export function ThinkingPanel({ thinking, active = false, showStatus = true }: { thinking: string; active?: boolean; showStatus?: boolean }) {
-  const [expanded, setExpanded] = useState(false)
+export function ThinkingPanel({ thinking, active = false, showStatus = true, direct = false }: { thinking: string; active?: boolean; showStatus?: boolean; direct?: boolean }) {
+  const [expanded, setExpanded] = useActivityExpansion(direct)
   const id = useId()
   const content = useRef<HTMLDivElement>(null)
   const following = useRef(true)
@@ -34,10 +35,10 @@ export function ThinkingPanel({ thinking, active = false, showStatus = true }: {
   }, [thinking, active, expanded])
   if (!thinking && !active) return null
   return <section className="thinking-panel reading-disclosure" data-testid="thinking-content">
-    <button type="button" className="thinking-toggle" aria-label={active ? '思考中' : '思考内容'} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
+    {!direct && <button type="button" className="thinking-toggle" aria-label={active ? '思考中' : '思考内容'} aria-expanded={expanded} aria-controls={id} onClick={() => setExpanded(!expanded)}>
       <ChevronRight size={12} className={expanded ? 'is-expanded' : ''} aria-hidden="true" />
       {active && showStatus ? <GenerationStatus phase="thinking" label="思考中" /> : <span>{active ? '思考中' : '思考内容'}</span>}
-    </button>
+    </button>}
     <div id={id} ref={content} hidden={!expanded} className="thinking-text" onScroll={() => { const el = content.current!; following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40 }}><MarkdownContent text={thinking || '等待思考内容…'} className="thinking-markdown" /></div>
   </section>
 }

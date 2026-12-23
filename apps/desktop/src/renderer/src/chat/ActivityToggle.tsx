@@ -12,17 +12,25 @@ export function ActivityToggle({ expanded, controls, toggle, children, variant =
   </button>
 }
 
-export function ActivityFold({ summary, expandedSummary, children, variant = 'activity', ...info }: ToggleOptions & {
-  summary: ReactNode; expandedSummary?: string; children: ReactNode
+// 单项由外层开关控制。变回多项时保留展开状态，授权等条件变化后按新状态决定是否展开。
+export function useActivityExpansion(direct: boolean, { key = '', defaultOpen = false }: { key?: string | boolean; defaultOpen?: boolean } = {}) {
+  const [choice, setChoice] = useState(direct ? { key, expanded: true } : null)
+  const expanded = choice?.key === key ? choice.expanded : defaultOpen
+  if (direct && !expanded) setChoice({ key, expanded: true })
+  return [expanded, (open: boolean) => setChoice({ key, expanded: open })] as const
+}
+
+export function ActivityFold({ summary, expandedSummary, children, variant = 'activity', direct = false, ...info }: ToggleOptions & {
+  summary: ReactNode; expandedSummary?: string; children: ReactNode; direct?: boolean
 }) {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded, setExpanded] = useActivityExpansion(direct)
   const id = useId()
-  return <section className={variant === 'step' ? 'execution-step' : 'reply-activity'} data-expanded={expanded}>
-    <div className="activity-header">
+  return <section className={direct ? undefined : variant === 'step' ? 'execution-step' : 'reply-activity'} data-expanded={expanded}>
+    {!direct && <div className="activity-header">
       <ActivityToggle expanded={expanded} controls={id} toggle={() => setExpanded(!expanded)} variant={variant} {...info}>
         {expanded && expandedSummary ? expandedSummary : summary}
       </ActivityToggle>
-    </div>
-    <div id={id} className={variant === 'step' ? 'step-content' : 'activity-content'} hidden={!expanded}>{expanded && children}</div>
+    </div>}
+    <div id={id} className={direct ? undefined : variant === 'step' ? 'step-content' : 'activity-content'} hidden={!expanded}>{expanded && children}</div>
   </section>
 }
