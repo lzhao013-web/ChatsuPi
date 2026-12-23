@@ -7,9 +7,9 @@ import { VoicePicker } from './VoicePicker'
 export function SpeechCastField({ label, presetId, speakers, change }: { label: string; presetId: unknown; speakers: SpeechSpeaker[]; change: (speakers: SpeechSpeaker[]) => void }) {
   const [added, setAdded] = useState<string>()
   const patch = (id: string, value: Partial<SpeechSpeaker>) => change(speakers.map((speaker) => speaker.id === id ? { ...speaker, ...value } : speaker))
-  return <fieldset className="mt-4 grid gap-2">
-    <legend>{label}</legend>
-    <p className="hint">主说话人的名称跟随实体，主角和配角可以各自选择音色库里的音色。添加其他说话人后，每行台词都要确认说话人。</p>
+  return <fieldset className="mt-2 grid gap-2 min-w-0">
+    <legend className="sr-only">{label}</legend>
+    <p className="hint">主说话人使用实体名称。添加其他说话人后，每行台词都要确认说话人。</p>
     {speakers.map((speaker, index) => <details key={speaker.id} className="speech-cast-entry" open={speaker.id === added || undefined}>
       <summary>{speaker.name || `说话人 ${index + 1}`}</summary>
       <div className="grid gap-2 mt-2">

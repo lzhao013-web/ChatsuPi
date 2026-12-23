@@ -19,7 +19,7 @@ import { WorldBookPicker } from './WorldBookPicker'
 import { TemplateExpansion, TemplateNotes } from './TemplatePreview'
 import { MessageListField } from './MessageListField'
 import { RegexRulesField } from './RegexRulesField'
-import { SpeechPresetPicker, VoicePicker } from './VoicePicker'
+import { speechCastSummary, SpeechPresetPicker, VoicePicker } from './VoicePicker'
 import { SpeechCastField } from './SpeechCastField'
 import { panelUpdateMode, statusPanelBindingSchema, statusStyle, statusStyleEntry, resourceKinds, statusContentSlots, statusValues, statusValueIssue } from '@chatsupi/core/status-panel'
 import { StatusValueControl, statusControlValue } from './StatusPanel'
@@ -36,14 +36,23 @@ function ModuleFieldGroup({ label, summary, needsAttention, children }: {
   useLayoutEffect(() => {
     if (needsAttention && group.current) group.current.open = true
   }, [needsAttention])
-  return <details ref={group} className="settings-disclosure settings-fold">
+  return <details ref={group} className="settings-disclosure settings-fold" onToggle={event => {
+    const target = event.target
+    if (target instanceof HTMLDetailsElement && !target.open) target.querySelectorAll('audio').forEach(audio => audio.pause())
+  }}>
     <summary><span>{label}</span><small>{summary}</small></summary>
     {children}
   </details>
 }
 
-function fieldSummary(field: ModuleField, value: unknown) {
+function speakersOf(value: unknown): SpeechSpeaker[] {
+  return Array.isArray(value) ? value : []
+}
+
+function fieldSummary(field: ModuleField, config: Record<string, unknown>, global: GlobalConfiguration) {
+  const value = config[field.key]
   switch (field.kind) {
+    case 'speech-cast': return speechCastSummary(speakersOf(value), config[field.presetField], global)
     case 'select': return field.options.find(option => option.value === value)?.label
     case 'number': return Number.isFinite(value) ? String(value) : '待填写'
     case 'boolean': return value ? field.label : field.offLabel
@@ -168,11 +177,9 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
 
     if (field.kind === 'speech-preset') return <SpeechPresetPicker key={field.key} label={field.label} value={value}
       change={presetId => change({ ...config, [field.key]: presetId })} />
-    if (field.kind === 'speech-voice') return <div key={field.key}>
-      <VoicePicker label={field.label} presetId={config[field.presetField]} value={typeof value === 'string' ? value : null} change={(voiceId) => change({ ...config, [field.key]: voiceId })} />
-      {manageVoices && <button type="button" className="text-button mt-2" onClick={manageVoices}>打开音色库</button>}
-    </div>
-    if (field.kind === 'speech-cast') return <SpeechCastField key={field.key} label={field.label} presetId={config[field.presetField]} speakers={Array.isArray(value) ? value as SpeechSpeaker[] : []}
+    if (field.kind === 'speech-voice') return <VoicePicker key={field.key} label={field.label} presetId={config[field.presetField]} value={typeof value === 'string' ? value : null}
+      manageVoices={manageVoices} change={voiceId => change({ ...config, [field.key]: voiceId })} />
+    if (field.kind === 'speech-cast') return <SpeechCastField key={field.key} label={field.label} presetId={config[field.presetField]} speakers={speakersOf(value)}
       change={(speakers) => change({ ...config, [field.key]: speakers })} />
     if (field.kind === 'world-book-picker') return <div key={field.key} className="mt-3">
       <WorldBookPicker label={field.label} books={books} ids={Array.isArray(value) ? value as string[] : []} change={(ids) => change({ ...config, [field.key]: ids })} />
@@ -261,7 +268,7 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
     {descriptor.groups.map(group => {
       const members = group.fields.flatMap(key => fields.filter(field => field.key === key))
       if (!members.length) return null
-      const summary = members.map(field => fieldSummary(field, config[field.key])).filter(Boolean).join(' · ')
+      const summary = members.map(field => fieldSummary(field, config, global)).filter(Boolean).join(' · ')
       const needsAttention = previews.some(({ name, preview }) => group.fields.includes(name) && (preview.kind !== 'ready' || preview.requirement !== null))
       return <ModuleFieldGroup key={group.label} label={group.label} summary={summary} needsAttention={needsAttention}>
         <div className={group.inline ? 'module-inline-fields' : undefined}>{members.map(field => renderField(field, group.label))}</div>

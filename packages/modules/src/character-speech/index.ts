@@ -84,11 +84,15 @@ export function characterSpeech(synthesize?: SynthesizeSpeech): ModuleDefinition
     ...(synthesize && { contributeTools: (config, scope) => [speechTool(config, scope, synthesize)] }),
     editor: {
       category: 'content', description: '用所选音色朗读角色台词，也可按工具授权让模型主动合成语音。', variables: [],
-      hints: ['云端音色按服务选用。本地克隆使用参考录音和逐字稿，请只导入有权克隆的声音。'],
+      hints: ['请只使用有权克隆的声音。'],
+      groups: [
+        { label: '主音色别名', fields: ['primaryAliases'], hint: '可选。帮助指导模型识别角色的其他称呼。' },
+        { label: '其他说话人', fields: ['speakers'] },
+      ],
       fields: [
         { key: 'presetId', kind: 'speech-preset', label: '语音预设' },
         { key: 'voiceId', kind: 'speech-voice', presetField: 'presetId', label: '主音色' },
-        { key: 'primaryAliases', kind: 'text', label: '主音色别名（可选）', maxLength: 240, template: false },
+        { key: 'primaryAliases', kind: 'text', label: '主音色别名', maxLength: 240, template: false },
         { key: 'speakers', kind: 'speech-cast', presetField: 'presetId', label: '其他说话人' },
       ],
     },

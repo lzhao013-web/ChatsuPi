@@ -12,7 +12,8 @@ export function VoiceLibrarySettings({ state, config, change, preset, pendingKey
   const voices = config.voiceLibrary ?? []
   const [cloning, setCloning] = useState(false), [created, setCreated] = useState('')
   const [selectedId, select] = useState(''), [filter, setFilter] = useState('')
-  const service = speechPresetSchema.safeParse(preset ?? config.speechPresets?.find(p => p.id === filter)).data
+  const parsed = speechPresetSchema.safeParse(preset ?? config.speechPresets?.find(p => p.id === filter))
+  const service = parsed.data
   const connection = speechConnection(service)
   const visible = !preset && !filter ? voices : voices.filter(v => connection && (voiceMatches(v.remote, connection) || v.id === selectedId && voiceInScope(v.remote, connection)))
   const voice = visible.find(({ id }) => id === selectedId)
@@ -37,11 +38,12 @@ export function VoiceLibrarySettings({ state, config, change, preset, pendingKey
     change({ ...config, voiceLibrary: remaining })
     select('')
   }
-  return <SettingsSection title="音色库" aria-label="音色库">
+  return <SettingsSection title={preset ? undefined : '音色库'} aria-label="音色库">
     {!preset && <label className="setting-row">按语音预设筛选<select className="settings-choice" value={filter} onChange={e => { setFilter(e.target.value); select('') }}>
       <option value="">全部音色</option>{config.speechPresets?.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select></label>}
-    <p className="hint wrap-anywhere">{connection ? `显示「${service?.name}」可用的音色，其他兼容的预设也可以使用。` : preset || filter ? '请先补齐预设名称、地址和模型。' : '选择预设后可以添加或试听对应服务的音色。'}</p>
+    {preset && !parsed.success ? <p className="warning-box wrap-anywhere" role="alert">请检查「预设设置」：{parsed.error.issues[0].message}</p>
+      : !voice && <p className="hint wrap-anywhere">{connection ? `「${service?.name}」可用的音色也能用于其他兼容预设。` : preset || filter ? '请先补齐预设名称、地址和模型。' : '选择预设后可以添加或试听对应服务的音色。'}</p>}
     <ResourceBrowser label="音色列表" library="音色列表" back={voice && (() => select(''))} actions={<div className="settings-inline-actions">
       {voice && visible.length > 1 && <ResourceSwitcher label="切换音色" value={voice.id} select={select}>
         {visible.map((item) => <option key={item.id} value={item.id}>{item.name || '未命名音色'}</option>)}
@@ -57,7 +59,7 @@ export function VoiceLibrarySettings({ state, config, change, preset, pendingKey
           <label>音色名称<input maxLength={120} value={voice.name} onChange={(event) => update({ ...voice, name: event.target.value })} /></label>
           <label>音色备注（可选）<input maxLength={500} value={voice.note} onChange={(event) => update({ ...voice, note: event.target.value })} /></label>
           {voice.remote ? <>
-            <p className="hint wrap-anywhere">{speechProviders[voice.remote.provider]}{'model' in voice.remote && ` · ${voice.remote.model}`}{'baseUrl' in voice.remote && ` · ${voice.remote.baseUrl}`}</p>
+            {(!preset || 'model' in voice.remote || 'baseUrl' in voice.remote) && <p className="hint wrap-anywhere">{speechProviders[voice.remote.provider]}{'model' in voice.remote && ` · ${voice.remote.model}`}{'baseUrl' in voice.remote && ` · ${voice.remote.baseUrl}`}</p>}
             {created === voice.id && <p className="hint" role="status">已在 MiniMax 创建音色，保存全局设置后可在角色中使用。7 天内未正式合成，平台会删除该音色。</p>}
             {voice.remote.provider === 'sovits' ? <>
               <label>服务端参考录音路径<input maxLength={1024} spellCheck={false} value={voice.remote.voiceId} onChange={e => update({ ...voice, remote: { ...voice.remote!, voiceId: e.target.value } })} /></label>

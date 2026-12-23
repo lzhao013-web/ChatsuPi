@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import { configureModel } from './fixtures/global-config'
+import { captureWindow } from './fixtures/capture-window'
 import { openEntityModules } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
 
@@ -303,6 +304,7 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     await page.getByRole('button', { name: 'audio.cpp / llama-swap' }).click()
     await page.getByLabel('语音服务地址').fill(baseUrl)
     await page.getByLabel('语音模型 ID').fill('drama3-test')
+    await page.getByRole('tab', { name: '音色库' }).click()
     const library = () => page.getByRole('region', { name: '音色库', exact: true })
     async function addVoice(name: string, file: string, transcript: string, bytes: Buffer) {
       await library().getByRole('button', { name: '添加音色', exact: true }).click()
@@ -322,7 +324,18 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
     await openEntityModules(page, '配音角色')
     await page.getByRole('button', { name: '配置角色语音', exact: true }).click()
     await page.getByRole('combobox', { name: '主音色', exact: true }).selectOption(mainVoice.id)
-    await expect(page.getByLabel('试听主音色')).toBeVisible()
+    const tryVoice = page.getByRole('button', { name: '试听主音色' })
+    const recording = page.getByLabel('主音色参考录音')
+    await expect(recording).toBeHidden(); await expect(page.getByText(baseUrl, { exact: true })).toBeHidden()
+    await expect(page.getByRole('button', { name: '添加说话人' })).toBeHidden()
+    await captureWindow(app, test.info().outputPath('role-voice.png'))
+    const details = page.getByRole('button', { name: '服务详情' })
+    await details.press('Enter'); await expect(page.getByText(baseUrl, { exact: true })).toBeVisible()
+    await expect(page.getByText('drama3-test', { exact: true })).toBeVisible(); await details.press('Enter')
+    await tryVoice.press('Enter'); await expect(recording).toBeVisible()
+    await captureWindow(app, test.info().outputPath('role-voice-preview.png'))
+    await page.getByRole('button', { name: '收起主音色试听' }).press('Enter')
+    await expect(recording).toBeHidden(); expect(spoken).toHaveLength(0)
     await page.getByRole('button', { name: '保存实体', exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
 
@@ -533,11 +546,17 @@ test('角色语音导入参考音频，手动检查台词，自动生成和播�
 
     await openEntityModules(page, '配音角色')
     await page.getByRole('button', { name: '配置角色语音', exact: true }).click()
+    const cast = page.locator('summary').filter({ hasText: '其他说话人' })
+    await expect(cast).toContainText('0 人'); await cast.press('Enter')
     await page.getByRole('button', { name: '添加说话人', exact: true }).click()
+    await expect(cast).toContainText('1 人待配置')
     await page.getByLabel('说话人名称').fill('路人')
     await page.getByLabel('说话人别名（可选）').fill('乘客')
     await page.getByRole('combobox', { name: '说话人音色', exact: true }).selectOption(guestVoice.id)
-    await expect(page.getByLabel('试听说话人音色')).toBeVisible()
+    await page.getByRole('button', { name: '试听说话人音色' }).press('Enter')
+    await expect(page.getByLabel('说话人音色参考录音')).toBeVisible()
+    await captureWindow(app, test.info().outputPath('role-voice-cast.png'))
+    await cast.press('Enter'); await expect(cast).toContainText('1 人'); await expect(cast).not.toContainText('待配置')
     await page.getByRole('button', { name: '保存实体', exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     const entityWithCast = (await load()).entities.find((item) => item.id === entity.id)!
