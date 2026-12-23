@@ -77,7 +77,7 @@
 
 ### 回复展示
 
-实体的 `replyDisplayMode` 决定默认读法：`chronological` 按顺序显示，`compact` 集中收起生成过程。旧实体缺少该字段时按顺序显示。会话的 `SessionSettings.replyDisplayMode` 只保存显式覆盖，即使覆盖值与当前实体相同也保留。选择「跟随实体」会清除覆盖，此后实体的修改对该会话生效。两种读法共用同一份消息和执行记录，见[聊天展示说明](guides/chat-display.md#查看思考与工具时间线)。
+实体的 `replyDisplayMode` 决定默认读法：`chronological` 按顺序显示，`compact` 集中收起生成过程，`body-first` 连续显示正文，把过程记录放在正文下方。旧实体缺少该字段时按顺序显示。会话的 `SessionSettings.replyDisplayMode` 只保存显式覆盖，即使覆盖值与当前实体相同也保留。选择「跟随实体」会清除覆盖，此后实体的修改对该会话生效。三种读法共用同一份消息和执行记录，见[聊天展示说明](guides/chat-display.md#查看思考与工具时间线)。
 
 ### 界面与图片外观
 

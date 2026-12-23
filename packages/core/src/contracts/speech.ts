@@ -98,7 +98,7 @@ export interface SpeechClip {
   owner?: NonNullable<ReplyResource['owner']>
   id: string; messageId: string; versionKey: string; sourceText: string; spokenText: string; directionFallback?: boolean; directionFailure?: SpeechDirectionDiagnostic
 }
-export type SpeechJob = Pick<SpeechClip, 'id' | 'messageId' | 'versionKey'> &
+export type SpeechJob = Pick<SpeechClip, 'id' | 'messageId' | 'versionKey'> & { source: 'manual' | 'automatic' } &
   ({ phase: 'queued' | 'directing' | 'generating' } | { phase: 'failed'; error: string; uncertain?: true; directionFailure?: SpeechDirectionDiagnostic })
 export interface SpeechState { clips: SpeechClip[]; jobs: SpeechJob[] }
 export interface SpeechEvent { sessionId: string; resultsChanged?: true; playId?: string; pendingPlayId?: string }

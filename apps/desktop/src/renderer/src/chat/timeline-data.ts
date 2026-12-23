@@ -42,6 +42,10 @@ export function timelineRows(state: SessionChatState, clips: SpeechClip[], jobs:
     const clip = speech.get(id)?.find(c => c.versionKey === versionKey)
     const speechJobs = tasks.get(id) ?? []
     const inline = resources.get(id) ?? []
+    // 工具可能先于正文发布媒体。保存后只认正式分配，不能再补回已被面板接收的资源。
+    const pendingMedia = (focus.kind === 'attempt' || focus.kind === 'extension')
+      ? state.replyResources?.filter(r => r.messageId === id && r.versionKey === focus.runId && !ids.has(r.id)
+        && (r.content.kind === 'image' || r.content.kind === 'audio')) ?? [] : []
     const audio = clip && inline.find(r => r.content.kind === 'audio' && r.content.value === clip.id)
     const illustrations = pictures.get(id) ?? []
     return { id, message, attempts, shownAttempts, source, sourceKey, detached, focus, activeRunId, versionKey, versionRunIds,
@@ -49,7 +53,7 @@ export function timelineRows(state: SessionChatState, clips: SpeechClip[], jobs:
       output: message && source && focus.kind === 'saved' ? replyOutput(message, activity.steps.get(source.id) ?? []) : null,
       copyText: message && focus.kind === 'saved' ? message.text : '',
       clip, audio, speechJob: speechJobs.find(j => j.versionKey === versionKey), otherJobs: speechJobs.filter(j => j.versionKey !== versionKey),
-      inline: audio ? inline.filter(item => item !== audio) : inline,
+      inline: audio ? inline.filter(item => item !== audio) : inline, pendingMedia,
       hasIllustrations: illustrations.length > 0,
       pictures: illustrations.filter(p => focus.kind === 'saved' && message ? currentIllustration(p, message)
         : focus.kind === 'execution' && p.runId && focus.runIds.includes(p.runId)),

@@ -66,8 +66,10 @@ export function StatusDock({ panels, session, send, locked }: {
   const toggle = expanded ? '收起状态面板' : '展开状态面板'
   const single = owners.length === 1 && instances.length === 1
   const title = [selected.owner, panel.label].filter(Boolean).join(' · ')
-  const disclosure = <ActivityToggle title={toggle} aria-label={toggle} expanded={expanded} controls={body} toggle={() => show(!expanded)}>
+  const skipped = turn?.state === 'skipped' ? '已跳过本轮结算' : undefined
+  const disclosure = <ActivityToggle title={toggle} aria-label={toggle} aria-description={single ? skipped : undefined} expanded={expanded} controls={body} toggle={() => show(!expanded)}>
     {single && <span>{title}</span>}
+    {single && skipped && <span className="activity-status">{skipped}</span>}
   </ActivityToggle>
   const problems = all.filter(item => failed(item) && item !== selected)
   const first = !all.some(item => item.panel.current || item.panel.previousTurn)
@@ -83,6 +85,7 @@ export function StatusDock({ panels, session, send, locked }: {
         return { id, label: choices[0].panel.label, warning: choices.some(failed) }
       })} select={id => choose(owned.filter(item => item.panel.instanceId === id))} />
         : owners.length > 1 && <span className="status-dock-name" title={panel.label}>{panel.label}</span>}
+      {!single && skipped && <span className="activity-status">{skipped}</span>}
       {showPerspective && <div className="status-perspectives">
         <span>成员视角</span>
         <StatusChoices label="场景面板的成员视角" selected={panel.memberId!} items={perspectives.map(item => ({ id: item.panel.memberId!, label: item.member, warning: failed(item) }))}
@@ -104,7 +107,6 @@ export function StatusDock({ panels, session, send, locked }: {
       </div>
     </>}
     {turn?.optionsIssue && <p className="hint status-current-notice" role="status">{turn.optionsIssue}</p>}
-    {turn?.state === 'skipped' && <p className="hint status-current-notice">已跳过本轮结算</p>}
     <div id={body} hidden={!expanded} className="status-reply-body">
       <CurrentStatusContent key={`${panelKey(panel)}:${panel.groupId}`} panel={panel} locked={locked || !!pending} operations={statusOperations} />
     </div>

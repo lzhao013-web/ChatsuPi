@@ -37,16 +37,16 @@ function changes({ panel, turn }: PanelSnapshot) {
   })
 }
 
-export function StatusReply({ snapshots }: { snapshots: PanelSnapshot[] }) {
+export function StatusReply({ snapshots, nested = false }: { snapshots: PanelSnapshot[]; nested?: boolean }) {
   const id = useId()
   const [expanded, expand] = useState(false)
   const [selection, select] = useState('changes')
   const selected = snapshots.find(item => item.panel.instanceId === selection)
   const items = snapshots.map(item => ({ ...item, diff: changes(item) }))
   const count = items.reduce((n, item) => n + item.diff.length, 0)
-  return <div className="status-reply-panel reading-disclosure">
+  return <div className={nested ? 'execution-step' : 'status-reply-panel reading-disclosure'}>
     <div className="status-dock-nav">
-      <ActivityToggle expanded={expanded} controls={id} toggle={() => expand(!expanded)}>
+      <ActivityToggle variant={nested ? 'step' : 'activity'} expanded={expanded} controls={id} toggle={() => expand(!expanded)}>
         <span>状态变化</span>{count > 0 && <span className="activity-status">{count} 项</span>}
       </ActivityToggle>
       {expanded && <StatusChoices label="查看本轮记录" selected={selected?.panel.instanceId ?? 'changes'} select={select}

@@ -15,12 +15,13 @@ import { SceneDraftContext } from './SceneDraftContext'
 export function activeDrawing(entity: Entity, session: Session) {
   return entity.instances.find(i => i.moduleId === 'illustration' && session.context.includedInstances.includes(i.instanceId) && (session.context.instanceStates[i.instanceId] ?? i.enabled))
 }
-export function PictureDetails({ picture, onAttach }: { picture: Illustration; onAttach: () => void }) {
-  const title = `${picture.source === 'user' ? '手动绘图' : '角色绘图'} · ${picture.model}`
+export function PictureDetails({ picture, onAttach, nested = false }: { picture: Illustration; onAttach: () => void; nested?: boolean }) {
+  const source = picture.source === 'user' ? '手动绘图' : '角色绘图'
+  const title = nested ? `${source}参数` : `${source} · ${picture.model}`
   const params = Object.entries(picture.params ?? {}).map(([k, v]) => `${k}：${v}`).join(' · ')
-  return <ActivityFold summary={<span>{title}</span>}>
+  return <ActivityFold variant={nested ? 'step' : 'activity'} summary={<span>{title}</span>}>
     <div className="picture-details">
-      <p className="picture-details-meta">{picture.service}{picture.ratio && ` · ${picture.ratio}`}{picture.tier && ` · 请求 ${picture.tier}`}{picture.size && ` · 请求 ${picture.size.width} × ${picture.size.height}`}
+      <p className="picture-details-meta">{nested && `${picture.model} · `}{picture.service}{picture.ratio && ` · ${picture.ratio}`}{picture.tier && ` · 请求 ${picture.tier}`}{picture.size && ` · 请求 ${picture.size.width} × ${picture.size.height}`}
         {picture.originalSize && ` · 原图 ${picture.originalSize.width} × ${picture.originalSize.height}`}
         {params && <span className="block break-all">{params}</span>}
       </p>

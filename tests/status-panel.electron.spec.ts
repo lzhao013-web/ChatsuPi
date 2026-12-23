@@ -12,6 +12,7 @@ import { configureModel } from './fixtures/global-config'
 import { openEntityModules } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
 import { captureWindow } from './fixtures/capture-window'
+import { audio } from './fixtures/speech-audio'
 
 interface ModelRequest { model: string; messages: { role: string; content: string }[]; tools?: { function: { name: string; parameters: { properties: Record<string, unknown> } } }[]; response_format?: { type: string } }
 let app: ElectronApplication, page: Page, profile: string, sessionId: string, entityId: string
@@ -100,7 +101,7 @@ test.beforeEach(async () => {
       const actions = declaredActions
       declaredActions = undefined
       const fields = !!body.tools?.find(tool => tool.function.name === 'update_panel')?.function.parameters.properties.changes
-      response.end(packet({ ...(mainUpdate && { content: reply }), tool_calls: [{ index: 0, id: 'panel-result', type: 'function', function: {
+      response.end(packet({ ...(mainUpdate && { content: reply, reasoning_content: thinking || undefined }), tool_calls: [{ index: 0, id: 'panel-result', type: 'function', function: {
         name: 'update_panel', arguments: JSON.stringify({ ...(fields && { changes }), actions, placements, updates, ...(mainUpdate && { end_turn: !holdAfterUpdate }) }),
       } }] }, 'tool_calls'))
     } else if (designing) {
@@ -574,6 +575,79 @@ test('面板更新方式同时切换状态、选项和投递，外部调用使�
   await command({ type: 'global.save', config: { ...saved, models: saved.models.filter(model => model.id !== profile.id) } })
   await expect(command({ type: 'generate', ...await target() })).rejects.toThrow('结算模型已不存在')
   expect(requests).toHaveLength(3)
+})
+
+test('正文优先在同一条回复播放语音、查看插画并集中展开本轮记录', async () => {
+  const { currentEntity, global } = await load()
+  const panel = currentEntity!.instances.find(item => item.moduleId === 'status-panel')!
+  panel.config.update = { mode: 'tool' }
+  await command({ type: 'entity.save', ...currentEntity!, replyDisplayMode: 'body-first', confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await command({ type: 'global.save', config: { ...global, appearance: { ...global.appearance, theme: 'light', background: null } } })
+  mainUpdate = true; thinking = '核对灯塔的位置。'
+  reply = '她站在栈桥尽头，朝岸边挥了挥手。\n\n“听见了吗？我录下了潮水的声音。”'
+  changes = [{ field: 'hp', delta: -4 }, { field: 'objective', value: '核对潮位和灯塔的记录。\n'.repeat(24).trimEnd() }]
+  await command({ type: 'send', ...await target(), text: '到港口了吗？' })
+  await settle()
+  const { messageId, runId } = (await load()).statusPanel!.current!
+  const asset = await page.evaluate(data => window.chatsupiImages.importImage(Uint8Array.from(data)), [...await readFile('apps/desktop/src/renderer/public/app-icon.png')])
+  await app.close()
+  const db = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
+  try {
+    const image = { id: randomUUID(), label: '灯塔插画', messageId, versionKey: runId, owner: { entityId, instanceId: panel.instanceId }, content: { kind: 'image', value: asset } }
+    db.prepare('INSERT INTO reply_resources VALUES(?,?,?,?,?)').run(sessionId, image.id, JSON.stringify(image), 'illustration',
+      JSON.stringify({ model: '灯塔画室', service: '画室', source: 'tool', prompt: '港口雨景', references: [] }))
+    db.prepare('INSERT INTO speech_clips(id,session_id,message_id,version_key,source_text,spoken_text,wav) VALUES(?,?,?,?,?,?,?)')
+      .run(randomUUID(), sessionId, messageId, runId, reply, '听见了吗？', audio(50, 44_100 * 12))
+  } finally { db.close() }
+  await launch(); await openSession(page, '面板会话')
+  const row = page.locator(`[data-message-id="${messageId}"]`)
+  const details = row.getByRole('button', { name: '本轮详情' }), play = row.getByRole('button', { name: '播放语音' })
+  const image = row.getByRole('button', { name: '查看大图：灯塔插画' })
+  const status = row.getByRole('button', { name: /状态变化/ })
+  await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await expect(status).toBeHidden()
+  await expect(row.getByText('灯塔画室', { exact: false })).toBeHidden()
+  await play.scrollIntoViewIfNeeded()
+  await expect(play).toHaveText('0:12')
+  await captureWindow(app, test.info().outputPath('body-first-light.png'))
+  await play.press('Enter')
+  await row.getByRole('button', { name: '暂停语音' }).press('Space')
+  await row.getByRole('button', { name: '更多播放控件' }).click()
+  await expect(row.locator('audio')).toBeVisible()
+  await row.getByRole('button', { name: '收起播放控件' }).click()
+  await image.press('Enter'); await expect(page.getByRole('dialog', { name: '灯塔插画' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  const background = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#192537'; ctx.fillRect(0, 0, 300, 150)
+    ctx.fillStyle = '#566581'; ctx.fillRect(0, 0, 80, 150)
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  const config = (await load()).global
+  await command({ type: 'global.save', config: { ...config, appearance: { ...config.appearance, theme: 'dark', background } } })
+  await page.reload(); await openSession(page, '面板会话')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(500, 720))
+  await expect(page.locator('.workspace-body')).toHaveAttribute('data-theme', 'dark')
+  await page.locator('#session-status').getByRole('button', { name: '收起状态面板' }).click()
+  await details.press('Enter')
+  await expect(row.getByTestId('tool-call')).toBeVisible()
+  await expect(row.getByRole('button', { name: '思考内容' })).toBeVisible()
+  await row.scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('body-first-dark-details.png'))
+  await row.getByRole('button', { name: '角色绘图参数' }).press('Enter')
+  await expect(row.getByText('港口雨景')).toBeVisible()
+  await row.getByRole('button', { name: '本次朗读的台词' }).press('Space')
+  await expect(row.getByRole('button', { name: '下载语音' })).toBeVisible()
+  await status.press('Space')
+  const diff = row.locator('.thinking-text:visible')
+  await expect(diff).toContainText('68')
+  await diff.press('End')
+  await expect.poll(() => diff.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await captureWindow(app, test.info().outputPath('body-first-dark-expanded.png'))
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  expect(await page.locator('.message-list').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await details.press('Enter'); await row.scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('body-first-dark.png'))
 })
 
 test('替换中的消息和当前面板只显示本次尝试，失败恢复旧版，重试提交后显示本版结算', async () => {

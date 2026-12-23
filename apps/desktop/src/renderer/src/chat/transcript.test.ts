@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { conversationRows } from '@chatsupi/core/chat-contracts'
 import type { ChatMessage, RunStep, RunSummary, ToolCallRecord, ToolInfo } from '@chatsupi/core/chat-contracts'
-import { activitySummary, callSummary, replyOutput, replyThoughts, replyTimeline, toolCallSummary, toolResultText, type ReplyBlock } from './transcript'
+import { activitySummary, bodyFirstActivity, callSummary, replyOutput, replyThoughts, replyTimeline, toolCallSummary, toolResultText, type ReplyBlock } from './transcript'
 
 const message = (id: string, author: 'user' | 'model' = 'model', runId = 'run'): ChatMessage & { author: 'user' | 'model' } => ({ id, author, runId, text: id, edited: false, status: 'complete', createdAt: '2026-11-15' })
 const run = (changes: Partial<RunSummary> = {}): RunSummary => ({ id: 'run', sessionId: 'session', trigger: 'send', result: { kind: 'append' }, retriedRunId: null,
@@ -155,6 +155,42 @@ describe('工具活动时间线', () => {
     ]
     expect(activity(replyTimeline(run(), steps, [call('done', 1)])).map((segment) => [segment.thinking, segment.calls.length])).toEqual([['读取资料', 1], ['再核对来源', 0]])
   })
+  it('正文优先仅折叠普通进度和成功调用，异常、审批与下载不混入工具摘要', () => {
+    const live = { sequence: 1, phase: 'tools' as const, thinking: '', text: '' }
+    const direct: ToolCallRecord[] = [
+      ...(['failed', 'cancelled', 'denied', 'unknown', 'awaiting'] as const).map(status => ({ ...call(status, 1), status })),
+      { ...call('local', 1), localError: '本地保存失败' },
+      { ...call('download', 1), status: 'executing', imageDownload: { loaded: 4, total: null } },
+    ]
+    const ordinary: ToolCallRecord[] = [call('done', 1), { ...call('active', 1), status: 'executing' }]
+    const summarize = (calls: ToolCallRecord[]) => bodyFirstActivity([{ key: 'a', thinking: '', sequence: 1, calls }], live)
+    const result = summarize([...direct, ...ordinary])
+    expect(result.attention).toEqual(direct)
+    expect(result.history[0].calls).toEqual(ordinary)
+    expect(result.toolProgress).toBe('正在读取文本文件')
+    expect(result.waitingAfterTools).toBe(false)
+    expect(summarize([call('done', 1), ...direct.slice(0, 3)]).waitingAfterTools).toBe(true)
+    expect(summarize([call('older', 0)]).waitingAfterTools).toBe(false)
+  })
+  it('正文优先把活动放在连续正文之后，保存或编辑后不重放工具前的文字', () => {
+    const steps: RunStep[] = [
+      { runId: 'run', sequence: 1, thinking: '开始', text: '第一段', toolCallIds: ['a'], textInReply: true },
+      { runId: 'run', sequence: 2, text: '第二段', toolCallIds: ['b'], textInReply: true },
+    ]
+    const calls = [call('a', 1), call('b', 2)]
+    const active = run({ status: 'running', outputMessageId: null })
+    const live = { sequence: 3, text: '', thinking: '整理', phase: 'thinking' as const }
+    const blocks = replyTimeline(active, steps, calls, { displayMode: 'body-first', live })
+    expect(blocks.map(b => b.kind === 'text' ? b.text : b.kind)).toEqual(['第一段', '第二段', 'answer', 'activity'])
+    expect(activity(blocks).flatMap(s => s.calls)).toEqual(calls)
+    expect(activity(blocks).map(s => s.thinking).filter(Boolean)).toEqual(['开始', '整理'])
+    const saved = run({ text: '第一段\n\n第二段\n\n结尾' })
+    for (const edited of [false, true]) {
+      const stored = replyTimeline(saved, steps, calls, { displayMode: 'body-first', edited })
+      expect(stored.map(b => b.kind)).toEqual(['answer', 'activity'])
+      expect(activity(stored).flatMap(s => s.text ?? [])).toEqual([])
+    }
+  })
   it('集中收起保留步骤内顺序，有最终回答时连最后一条工具说明也收进同一项', () => {
     const steps: RunStep[] = [
       { runId: 'run', sequence: 1, thinking: '先读', text: '开始核对', toolCallIds: ['a'] },
@@ -210,6 +246,8 @@ describe('工具摘要与结果', () => {
     ]
     expect(activitySummary([{ thinking: '', calls }], modules)).toBe('文件工具 ×3 · Web 工具 ×1 · removed-module ×1 · 旧调用 ×1')
     expect(toolCallSummary(calls)).toBe('读取文本文件 ×2 · 搜索目录内文本 ×1 · 读取文本文件 ×1 · 读取文本文件 ×1 · legacy_tool ×1')
+    expect(toolCallSummary(calls.slice(0, 3), 'progress')).toBe('读取文本文件 ×2、搜索目录内文本')
+    expect(toolCallSummary(calls, 'progress')).toBe('读取文本文件 ×2、搜索目录内文本等 6 项')
     const workload = ([[44, 'list', '列出目录'], [111, 'read', '读取文本文件'], [33, 'search', '搜索目录内文本']] as const).flatMap(([count, toolId, label]) =>
       Array.from({ length: count }, (_, index): ToolCallRecord => ({ ...call, callId: `${toolId}-${index}`, tool: { ...tool, toolId, label } })))
     expect(activitySummary([{ thinking: '', calls: workload }], modules)).toBe('文件工具 ×188')

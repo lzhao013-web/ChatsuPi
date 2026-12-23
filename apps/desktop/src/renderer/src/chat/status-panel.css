@@ -48,6 +48,8 @@
 .status-dock-nav, .status-perspectives { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; }
 .status-dock-nav > h3 { display: flex; min-width: 0; font-weight: inherit; }
 .status-dock-nav .activity-toggle { flex-wrap: nowrap; }
+.status-dock .activity-status { flex: none; font-size: var(--ui-meta); color: var(--muted-foreground); }
+.status-dock-nav > .activity-status { padding: 3px 8px; border-radius: 999px; background: var(--pill-bg); backdrop-filter: var(--material-thin); }
 .status-dock-nav > .activity-toggle:has(> svg:only-child) { width: 26px; justify-content: center; padding: 0; }
 .status-dock-name, .status-perspectives { color: var(--muted-foreground); font-size: 12px; }
 .status-dock-name, .status-dock-nav button > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

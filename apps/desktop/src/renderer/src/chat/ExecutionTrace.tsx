@@ -275,7 +275,7 @@ function approvalStatus(calls: ToolCallView[]) {
   return calls.length ? '正在下载图片' : null
 }
 
-function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCallView[] }) {
+export function ToolCallBatch({ calls, state, send, busy }: Actions & { calls: ToolCallView[] }) {
   const [choice, setChoice] = useState<{ key: string; expanded: boolean } | null>(null)
   const id = useId()
   const approvals = calls.filter((call) => (call.approval || call.imageDownload) && state.active.some((run) => run.runId === call.runId))
@@ -313,6 +313,14 @@ function ExecutionStep({ step, calls, state, send, busy }: TraceView & { step: R
   </section>
 }
 
+export function CarrierRecord({ step }: { step: RunStep }) {
+  return <details className="tool-details inspector-disclosure">
+    <summary>步骤 {step.sequence} · 正文传输原始响应 · 只读</summary>
+    <p className="hint">以下是正文载体的模型返回，不是工具执行结果。</p>
+    <pre tabIndex={0}>{JSON.stringify(step.outputCarrier, null, 2)}</pre>
+  </details>
+}
+
 export function AttemptTrace({ run, adopted, state, send, busy, live, showProcessing = false }: TraceView & { showProcessing?: boolean; run: RunSummary; adopted?: boolean; live?: RunProgress }) {
   const calls = state.toolCalls.filter((call) => call.runId === run.id)
   const allSteps = state.runSteps.filter((step) => step.runId === run.id)
@@ -339,11 +347,7 @@ export function AttemptTrace({ run, adopted, state, send, busy, live, showProces
       ? live && <ThinkingPanel thinking={live.thinking} active={live.phase === 'thinking'} showStatus={false} />
       : <ThinkingPanel thinking={allSteps.findLast((step) => !step.toolCallIds.length)?.thinking ?? ''} />}
     {!!unlinked.length && <section className="execution-step"><p className="step-heading">旧调用 · 生成步骤未记录</p>{unlinked.map((call) => <ToolCard key={call.callId} {...{ call, state, send, busy }} />)}</section>}
-    {allSteps.filter((step) => step.outputCarrier).map((step) => <details className="tool-details inspector-disclosure" key={step.sequence}>
-      <summary>步骤 {step.sequence} · 正文传输原始响应 · 只读</summary>
-      <p className="hint">以下是正文载体的模型返回，不是工具执行结果。</p>
-      <pre tabIndex={0}>{JSON.stringify(step.outputCarrier, null, 2)}</pre>
-    </details>)}
+    {allSteps.filter(step => step.outputCarrier).map(step => <CarrierRecord key={step.sequence} step={step} />)}
     {!calls.length && <p className="hint my-2">本次没有工具执行记录。</p>}
     {run.status !== 'running' && run.text && !(showProcessing && run.processing && run.status === 'succeeded' && run.result.kind !== 'extend') && !steps.some((step) => step.text === run.text) && <details className="tool-details inspector-disclosure"><summary>这次尝试的输出 · 只读</summary><MarkdownContent text={run.text} className="activity-markdown" /></details>}
   </div>

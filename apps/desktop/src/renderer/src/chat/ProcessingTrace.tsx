@@ -93,10 +93,18 @@ export function ProcessingTrace({ run, phase }: { run: RunSummary; phase?: Phase
     {record.final !== undefined && <ActivityFold variant="step" summary={adopted + (record.raw !== record.final ? ' · 已修订' : '')}><pre>{record.final}</pre></ActivityFold>}
   </section>
 }
+export function processingStage(phase: Phase) {
+  return phase === 'preparing' ? '发送前处理' : phase === 'finalizing' ? '应答后处理' : phase === 'attaching' ? '附加处理' : undefined
+}
+export function ProcessingDraft({ draft, nested = false }: { draft: string; nested?: boolean }) {
+  return <ActivityFold variant={nested ? 'step' : 'activity'} summary="查看未定稿" expandedSummary="收起未定稿">
+    <MarkdownContent className="message-text chat-prose processor-draft" text={draft} />
+  </ActivityFold>
+}
 export function ProcessingLive({ run, phase, step, label, draft, showStatus = true }: {
   run: RunSummary; phase: Phase; step?: string; label?: string; draft?: string; showStatus?: boolean
 }) {
-  const stage = phase === 'preparing' ? '发送前处理' : phase === 'finalizing' ? '应答后处理' : phase === 'attaching' ? '附加处理' : undefined
+  const stage = processingStage(phase)
   const name = stage && step
   const text = name || label || phaseLabels[phase]
   const statusLabel = name ? `${text}，${stage}` : text
@@ -105,9 +113,7 @@ export function ProcessingLive({ run, phase, step, label, draft, showStatus = tr
     <ActivityFold key={run.id} summary={summary} aria-label={showStatus ? statusLabel : undefined} title="本轮处理记录">
       <ProcessingTrace run={run} phase={phase} />
     </ActivityFold>
-    {draft && <ActivityFold key={`${run.id}:draft`} summary="查看未定稿" expandedSummary="收起未定稿">
-      <MarkdownContent className="message-text chat-prose processor-draft" text={draft} />
-    </ActivityFold>}
+    {draft && <ProcessingDraft key={`${run.id}:draft`} draft={draft} />}
   </>
 }
 export function Recovery({ run, state, send, openCompression }: { run: RunSummary; state: SessionChatState; send: (cmd: ChatCommand) => void; openCompression?: () => void }) {

@@ -193,6 +193,17 @@ test('预览与实际请求都将上下文放入工具说明，输出解包后�
   expect(next.description).toContain('第二次输入')
 })
 
+test('正文优先的正文载体只在详情显示原始响应，不生成工具卡片', async () => {
+  const session = (await load()).session!
+  await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, replyDisplayMode: 'body-first' } })
+  await send(); await idle()
+  const row = page.getByTestId('chat-message').filter({ hasText: '第二段🙂' })
+  await expect(row.getByTestId('tool-call')).toHaveCount(0)
+  await row.getByRole('button', { name: '本轮详情' }).press('Enter')
+  await row.getByText(/正文传输原始响应/).press('Enter')
+  await expect(row.locator('pre')).toContainText('display_stream')
+})
+
 test('本次关闭工具时，预览和实际请求都跳过正文载体且保留模块设置', async () => {
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await expect(page.getByRole('button', { name: '工具与授权', exact: true })).toHaveCount(0)

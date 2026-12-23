@@ -162,6 +162,56 @@ test('导入成品，候选稿按需查看，定稿、字段与记录跟随版�
   expect(requests[8].body).toContain(final); expect(requests[8].body).not.toContain('留存值3')
 })
 
+test('正文优先把处理记录、附文和正则原文收在同一处，切换版本不沿用展开状态', async () => {
+  const entity = (await state()).currentEntity!, instanceId = randomUUID()
+  entity.replyDisplayMode = 'body-first'
+  entity.instances.push({ instanceId, moduleId: 'regex-processing', configVersion: 1, enabled: true, name: '显示替换', config: { rules: [
+    { id: randomUUID(), name: '显示星期', pattern: '周六', replacement: '星期六', flags: 'g', enabled: true, target: 'display', minDepth: null, maxDepth: null },
+  ] } })
+  await saveEntity(entity)
+  await command({ type: 'module.include', sessionId, version: (await state()).session!.version, instanceId })
+  pause = '前'; await send('写报名通知。')
+  const live = page.getByTestId('streaming-message'), progress = live.getByRole('button', { name: /本轮详情/ })
+  await expect(progress).toContainText('编前提要')
+  await expect(live.locator('.activity-toggle')).toHaveCount(1)
+  await progress.press('Enter')
+  await live.getByRole('button', { name: '处理记录', exact: true }).press('Space')
+  await expect(live.getByText('待开始', { exact: true })).toBeVisible()
+  pause = '主'; release?.()
+  await expect(progress).toContainText('正在生成回复')
+  await expect(live.getByText(raw, { exact: true })).toBeHidden()
+  pause = '核'; release?.()
+  await expect(progress).toContainText('校对台')
+  await expect(progress).toHaveAttribute('aria-expanded', 'true')
+  await expect(live.locator('.activity-toggle')).toHaveCount(1)
+  await live.getByRole('button', { name: '查看未定稿' }).press('Enter')
+  await expect(live.getByText(raw, { exact: true })).toBeVisible()
+  await captureWindow(app, test.info().outputPath('body-first-draft.png'))
+  await progress.press('Space'); await expect(live.getByText(raw, { exact: true })).toBeHidden()
+  pause = null; release?.(); await idle()
+  const messageId = (await state()).session!.messages.at(-1)!.id
+  const card = page.locator(`[data-message-id="${messageId}"]`)
+  const details = card.getByRole('button', { name: /本轮详情/ })
+  await expect(card.getByText('报名星期六截止。', { exact: true })).toBeVisible()
+  await expect(details).toContainText('正文已修订')
+  await expect(card.getByRole('button', { name: /查看原文|查看校对札记|处理记录/ })).toHaveCount(0)
+  await details.press('Enter')
+  await card.getByRole('button', { name: '正则处理 · 查看原文' }).click()
+  await expect(card.getByText(final, { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: '查看校对札记' }).click()
+  await expect(card.getByText('日期已核对', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: '处理记录', exact: true }).click()
+  await expect(card.getByRole('region', { name: '本轮处理记录' })).toBeVisible()
+  revise = false
+  await command({ type: 'regenerate', sessionId, version: (await state()).session!.version, messageId }); await idle()
+  await expect(card.getByText(raw, { exact: true })).toBeVisible()
+  await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await card.getByRole('button', { name: '上一个回复版本' }).click()
+  await expect(details).toContainText('正文已修订')
+  await expect(details).toHaveAttribute('aria-expanded', 'false')
+  expect(requests).toHaveLength(7)
+})
+
 test('有定稿步骤时，重新生成和重试隐藏旧正文，取消或失败后恢复，续写保留原文', async () => {
   await send('请写一句报名通知。'); await idle()
   const reply = page.getByRole('article', { name: '纸上编辑室的回复' })
@@ -300,6 +350,28 @@ test('前处理失败不发主请求，定稿失败可重启后只重试或采�
   await command({ type: 'processing.recover', action: 'adopt', sessionId, version: s.session!.version, runId: s.executions.at(-1)!.id }); await idle()
   const adopted = await state(); expect(adopted.session!.messages.at(-1)!.text).toBe(raw)
   expect(adopted.executions.at(-1)!.processing?.attachments).toEqual([]); expect(requests).toHaveLength(count)
+})
+
+test('正文优先在定稿后继续显示附加处理，失败时可直接补跑', async () => {
+  const entity = (await state()).currentEntity!
+  entity.replyDisplayMode = 'body-first'; entity.instances.at(-1)!.enabled = false
+  await saveEntity(entity)
+  pause = '核'; broken = '核'; await send('整理校对札记')
+  const row = page.getByRole('article', { name: '纸上编辑室的回复' })
+  const details = row.getByRole('button', { name: /本轮详情/ })
+  await expect(row.getByText(raw, { exact: true })).toBeVisible()
+  await expect(details).toContainText('校对台')
+  await expect(row.locator('.activity-toggle')).toHaveCount(1)
+  pause = null; release?.(); await idle()
+  const retry = row.getByRole('button', { name: '重试附加处理' })
+  await expect(retry).toBeVisible(); await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await captureWindow(app, test.info().outputPath('body-first-recovery.png'))
+  broken = null; pause = '核'; await retry.press('Enter')
+  await expect(details).toContainText('附加处理')
+  await expect(row.getByText(raw, { exact: true })).toBeVisible()
+  pause = null; release?.(); await idle()
+  await expect(details).toContainText('附文 1 项'); await expect(retry).toBeHidden()
+  expect(kinds()).toEqual(['前', '主', '核', '核'])
 })
 
 test('临时替换只对本轮生效，附文失败不挡正文，设置可单独试跑', async () => {

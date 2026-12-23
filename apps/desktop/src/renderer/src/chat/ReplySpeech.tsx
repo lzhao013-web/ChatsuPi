@@ -4,7 +4,7 @@ import { isDrama3Model, speechConnection, speechProviders, speechCapabilities, s
 import { SettingSelect } from '../components/ui/settings'
 import { keepSpeakers } from './speech-lines'
 import type { GlobalConfiguration, SessionSettings } from '@chatsupi/core/configuration'
-import { Button } from '../components/ui/button'
+import { Button, IconButton } from '../components/ui/button'
 import { ModelOptions } from './ModelOptions'
 import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
@@ -60,11 +60,17 @@ function DirectionDetails({ diagnostic }: { diagnostic: SpeechDirectionDiagnosti
   </div>
 }
 
-export function SpeechAttachment({ clip, job, stale, sessionId, audio, remove, report, otherVersion, openSpeech }: {
-  openSpeech?: () => void; otherVersion?: boolean
-  clip?: SpeechClip; job?: SpeechJob; stale: boolean; sessionId: string; audio?: ReactNode
-  remove: (clipId: string) => void; report: (error: string) => void
-}) {
+type SpeechActions = { sessionId: string; remove: (clipId: string) => void; report: (error: string) => void }
+
+export function SpeechClipNotices({ clip, stale }: { clip: SpeechClip; stale: boolean }) {
+  return <>
+    {clip.directionFallback && <p className="hint">未能拟写表演指导，已用原台词合成。</p>}
+    {clip.directionFailure && <DirectionDetails diagnostic={clip.directionFailure} />}
+    {stale && <p className="hint">此音频与当前正文不一致，可以重新生成。</p>}
+  </>
+}
+
+export function SpeechClipActions({ clip, sessionId, remove, report }: SpeechActions & { clip: SpeechClip }) {
   const [downloading, setDownloading] = useState(false)
   async function download(id: string) {
     setDownloading(true)
@@ -72,27 +78,37 @@ export function SpeechAttachment({ clip, job, stale, sessionId, audio, remove, r
     catch (error) { report(`无法下载语音：${error instanceof Error ? error.message : String(error)}`) }
     finally { setDownloading(false) }
   }
+  return <div className="flex items-center gap-1">
+    <IconButton aria-label="下载语音" title="下载语音" disabled={downloading} onClick={() => void download(clip.id)}><Download size={14} aria-hidden="true" /></IconButton>
+    <IconButton tone="danger" aria-label="删除语音" title="删除语音" onClick={() => remove(clip.id)}><Trash2 size={14} aria-hidden="true" /></IconButton>
+  </div>
+}
+
+export function SpeechTask({ job, sessionId, report, showSource = false, openSpeech }: Pick<SpeechActions, 'sessionId' | 'report'> & { job: SpeechJob; showSource?: boolean; openSpeech?: () => void }) {
+  const source = job.source === 'automatic' ? '自动配音' : '手动配音'
+  if (job.phase === 'failed') return <>
+    <p className={job.uncertain ? 'warning-box' : 'error-box'} role="alert">{showSource && `${source}${job.uncertain ? '' : '失败'}：`}{job.error}</p>
+    {job.directionFailure && <DirectionDetails diagnostic={job.directionFailure} />}
+    {openSpeech && <div><Button size="sm" variant="secondary" onClick={openSpeech}>修改后重试</Button></div>}
+  </>
+  return <div className="speech-job">
+    <span className="hint" role="status">{showSource && `${source} · `}{job.phase === 'queued' ? '语音已排队…' : job.phase === 'directing' ? '正在拟写表演指导…' : '正在合成语音…'}</span>
+    <Button type="button" variant="secondary" size="sm" onClick={() => void window.chatsupiSpeech.cancel(sessionId, job.id).catch((error: Error) => report(error.message))}>取消生成语音</Button>
+    {job.phase !== 'queued' && <p className="hint">取消不会撤回已提交的请求，仍可能计费。</p>}
+  </div>
+}
+
+export function SpeechAttachment({ clip, job, stale, sessionId, audio, remove, report, otherVersion, openSpeech }: SpeechActions & {
+  openSpeech?: () => void; otherVersion?: boolean; clip?: SpeechClip; job?: SpeechJob; stale: boolean; audio?: ReactNode
+}) {
   return <div className="speech-attachment" data-testid="speech-attachment">
     <div className="speech-attachment-heading"><strong><AudioLines size={14} aria-hidden="true" />角色语音{otherVersion && ' · 其他回复版本'}</strong>
-      {clip && <div className="flex items-center gap-1">
-        <button type="button" className="icon-button" aria-label="下载语音" title="下载语音" disabled={downloading} onClick={() => void download(clip.id)}><Download size={14} aria-hidden="true" /></button>
-        <button type="button" className="icon-button" aria-label="删除语音" title="删除语音" onClick={() => remove(clip.id)}><Trash2 size={14} aria-hidden="true" /></button>
-      </div>}
+      {clip && <SpeechClipActions {...{ clip, sessionId, remove, report }} />}
     </div>
-    {job?.phase === 'failed' ? <>
-      <p className={job.uncertain ? 'warning-box' : 'error-box'} role="alert">{job.error}</p>
-      {job.directionFailure && <DirectionDetails diagnostic={job.directionFailure} />}
-      {openSpeech && <div><Button size="sm" variant="secondary" onClick={openSpeech}>修改后重试</Button></div>}
-    </> : job && <div className="speech-job">
-      <span className="hint" role="status">{job.phase === 'queued' ? '语音已排队…' : job.phase === 'directing' ? '正在拟写表演指导…' : '正在合成语音…'}</span>
-      <Button type="button" variant="secondary" size="sm" onClick={() => void window.chatsupiSpeech.cancel(sessionId, job.id).catch((error: Error) => report(error.message))}>取消生成语音</Button>
-    </div>}
+    {job && <SpeechTask {...{ job, sessionId, report, openSpeech }} />}
     {audio}
     {clip && <>
-      {clip.directionFallback && <p className="hint">未能拟写表演指导，已用原台词合成。</p>}
-      {clip.directionFailure && <DirectionDetails diagnostic={clip.directionFailure} />}
-      {stale && <p className="hint">此音频与当前正文不一致，可以重新生成。</p>}
-
+      <SpeechClipNotices {...{ clip, stale }} />
       <details className="chat-sub-disclosure speech-spoken"><summary>本次朗读的台词</summary><p>{clip.spokenText}</p></details>
     </>}
   </div>

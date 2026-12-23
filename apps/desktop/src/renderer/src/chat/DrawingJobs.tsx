@@ -41,8 +41,8 @@ function Elapsed({ start }: { start: number }) {
   return <span className="activity-status tabular-nums">{Math.max(0, Math.floor((now - start) / 1000))} 秒</span>
 }
 
-export function DrawingStatus({ sessionId, job, otherVersion, report }: {
-  sessionId: string; job: DrawingJob; otherVersion: boolean; report: (message: string) => void
+export function DrawingStatus({ sessionId, job, otherVersion, report, compact = false }: {
+  sessionId: string; job: DrawingJob; otherVersion?: boolean; report: (message: string) => void; compact?: boolean
 }) {
   const detailsId = useId()
   const [expanded, setExpanded] = useState(false)
@@ -62,13 +62,14 @@ export function DrawingStatus({ sessionId, job, otherVersion, report }: {
     catch (error) { report(error instanceof Error ? error.message : '绘图任务操作失败。') }
     finally { setBusy(false) }
   }
-  return <section className="reply-activity max-w-full" aria-label="绘图任务" data-expanded={expanded}>
+  return <section className={compact ? 'reply-job' : 'reply-activity max-w-full'} aria-label="绘图任务" data-expanded={expanded}>
     {job.error && <p role="alert" className="warning-box mb-1 w-fit">
       {job.error}{job.recovery && ' 移除后无法取回。'}
     </p>}
     <div className="activity-header flex-wrap">
-      <ActivityToggle expanded={expanded} controls={detailsId} toggle={() => setExpanded(!expanded)}>
-        <span aria-live="polite">{status}{otherVersion && ' · 其他回复版本'}</span>
+      <ActivityToggle variant={compact ? 'step' : 'activity'} expanded={expanded} controls={detailsId} toggle={() => setExpanded(!expanded)}>
+        {compact ? <><span>手动绘图</span><span className="activity-status" aria-live="polite">{job.error ? '未完成' : phases[job.phase]}</span></>
+          : <span aria-live="polite">{status}{otherVersion && ' · 其他回复版本'}</span>}
         {!job.error && <Elapsed start={job.startedAt} />}
       </ActivityToggle>
       {canStop && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act('stop')}
@@ -81,12 +82,13 @@ export function DrawingStatus({ sessionId, job, otherVersion, report }: {
       </Button>}
       {job.error && <Button size="sm" variant="secondary" disabled={busy} onClick={() => void act('dismiss')}>移除任务</Button>}
     </div>
-    <div id={detailsId} className="activity-content w-fit me-9" hidden={!expanded}>
+    {compact && stopHint && <p className="picture-details-meta">{stopHint}</p>}
+    <div id={detailsId} className={compact ? 'step-content' : 'activity-content w-fit me-9'} hidden={!expanded}>
       <div className="picture-details">
         <p className="picture-details-meta">{drafting && '绘图：'}{job.service} · {job.model}</p>
         <p className="picture-details-text">{drafting && job.progress ? `拟写模型：${job.progress}`
           : `${phases[job.phase]}${job.progress ? ` · ${job.progress}` : ''}`}</p>
-        {stopHint && <p className="picture-details-meta">{stopHint}</p>}
+        {!compact && stopHint && <p className="picture-details-meta">{stopHint}</p>}
         {job.recovery && <p className="picture-details-meta">{resumeHint}</p>}
       </div>
     </div>

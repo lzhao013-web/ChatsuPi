@@ -14,10 +14,12 @@ import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
 import { openEntityModules } from './fixtures/entity-actions'
+import { audio } from './fixtures/speech-audio'
 
 let profile: string, directory: string, app: ElectronApplication, page: Page, endpoint: string
 let server: ReturnType<typeof createServer>, failure = false, generatedPng: Buffer | undefined
 let imageEdits: Buffer[]
+let mediaGate: ((kind: 'image' | 'speech') => Promise<'fail' | void>) | undefined
 let responsePlan: ('tool' | 'answer' | 'failure')[], batchSize: number, toolText: string, toolNames: string[], answerText: string
 let requests: { tools?: { function: { name: string; description?: string; parameters?: unknown } }[]; messages: { role: string; content: unknown }[] }[]
 const fileArgs = (name: string): object => name === 'search_files' ? { path: '.', query: 'TOKEN_E2E_42' } : { path: name === 'list_directory' ? '.' : 'note.txt' }
@@ -74,14 +76,21 @@ async function runWithApproval(id: string, remember = false) {
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-tool-e2e-')); directory = join(profile, 'authorized'); await mkdir(directory)
   await writeFile(join(directory, 'note.txt'), '合成工具资料 TOKEN_E2E_42')
-  holdAfterTool = false; releaseModelResponse = undefined
+  holdAfterTool = false; releaseModelResponse = undefined; mediaGate = undefined
   requests = []; failure = false; generatedPng = undefined; imageEdits = []; responsePlan = []; batchSize = 1; toolText = ''; toolThinking = ''; toolNames = ['read_file']; toolArgs = fileArgs; answerText = '已根据工具结果回答 TOKEN_E2E_42'
   server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    if (request.url === '/v1/audio/speech' && mediaGate) {
+      if (await mediaGate('speech') === 'fail') {
+        response.writeHead(422, { 'content-type': 'application/json' }).end(JSON.stringify({ error: { message: '音色不可用' } }))
+      } else response.writeHead(200, { 'content-type': 'audio/wav' }).end(audio())
+      return
+    }
     if (request.url === '/v1/images/generations' || request.url === '/v1/images/edits') {
+      await mediaGate?.('image')
       if (!generatedPng) {
         response.writeHead(429, { 'content-type': 'application/json' })
-        response.end(JSON.stringify({ error: { message: `今日绘图额度已耗尽 ${request.headers.authorization?.slice(7)}` }, debug: 'private-debug-data' }))
+        response.end(JSON.stringify({ error: { message: `今日绘图额度已耗尽 ${request.headers.authorization?.slice(7) ?? ''}` }, debug: 'private-debug-data' }))
         return
       }
       if (request.url === '/v1/images/edits') imageEdits.push(Buffer.concat(chunks))
@@ -869,14 +878,191 @@ function drawingApproval() {
   }
 }
 
-test('同批角色绘图逐张显示场景和顺序，拒绝第二张不掩盖第一张成功', async () => {
-  const { id } = await setup(null)
-  await setupDrawing(id, true)
-  const background = await page.evaluate(async () => {
+function darkBackground() {
+  return page.evaluate(async () => {
     const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
     ctx.fillStyle = '#1f2e40'; ctx.fillRect(0, 0, canvas.width, canvas.height)
     return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
   })
+}
+
+async function setupReplyMedia(automatic = false) {
+  const { id } = await setup(null)
+  await setupDrawing(id, false)
+  const { currentEntity, global, modules } = await load(id)
+  const presetId = randomUUID(), voiceId = randomUUID(), instanceId = randomUUID()
+  const speech = modules.find(m => m.moduleId === 'character-speech')!
+  const background = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#f4ddcf'; ctx.fillRect(0, 0, 300, 150)
+    ctx.fillStyle = '#a47073'; ctx.fillRect(100, 0, 35, 150)
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  await command({ type: 'global.save', config: { ...global, appearance: { theme: 'light', background },
+    speechPresets: [{ id: presetId, name: '配音', provider: 'compatible', baseUrl: endpoint, model: 'tts' }],
+    voiceLibrary: [{ id: voiceId, name: '旁白', note: '', transcript: '', reference: null, remote: { provider: 'compatible', baseUrl: endpoint, voiceId: 'voice' } }],
+  } })
+  await command({ type: 'entity.save', ...currentEntity!, confirmedRemovedIds: [], confirmedSessionIds: [], replyDisplayMode: 'body-first',
+    instances: [...currentEntity!.instances, { instanceId, name: speech.name, moduleId: speech.moduleId, configVersion: speech.configVersion,
+      enabled: true, config: { ...speech.defaultConfig, presetId, voiceId } }] })
+  await edit(id, { type: 'module.include', instanceId })
+  if (automatic) {
+    const session = (await load(id)).session!
+    await edit(id, { type: 'session.settings', settings: { ...session.settings, speech: { instanceId, presetId, baseUrl: endpoint, provider: 'compatible', mode: 'generate' } } })
+  }
+  await page.reload(); await openSession(page, '工具验收会话')
+  const complete = new Map<string, (result?: 'fail') => void>()
+  mediaGate = kind => new Promise(resolve => complete.set(kind, resolve))
+  return { id, complete }
+}
+
+test('正文优先把手动绘图和配音放在一起，取消配音不停止绘图，绘图失败留在外面', async () => {
+  const { complete } = await setupReplyMedia()
+  answerText = '她把录音机放在木栏上，等到水面的回声慢慢散去。\n\n「你听，刚才那声是船靠岸了。」'
+  responsePlan = ['answer']; await sendInChat('在码头遇到了什么？')
+  const row = page.getByTestId('chat-message').filter({ hasText: '她把录音机' })
+  const menu = row.getByRole('button', { name: '消息操作', exact: true })
+  await expect(menu).toBeEnabled()
+  await expect(row.locator('.activity-toggle')).toHaveCount(0)
+  await menu.press('Enter'); await page.getByRole('button', { name: '画一张', exact: true }).click()
+  const draw = page.getByRole('dialog', { name: '画一张' })
+  await draw.getByRole('textbox', { name: '画面描述', exact: true }).fill('雾中的码头')
+  await draw.getByRole('button', { name: '生成插画' }).click()
+  await expect.poll(() => complete.has('image')).toBe(true)
+  const speech = page.getByRole('dialog', { name: '生成语音', exact: true })
+  async function speak() {
+    complete.delete('speech')
+    await menu.press('Enter'); await page.getByRole('button', { name: '生成语音', exact: true }).click()
+    await speech.getByLabel('待朗读的台词').fill('你听，刚才那声是船靠岸了。')
+    await speech.getByRole('button', { name: '生成语音', exact: true }).click()
+    await expect.poll(() => complete.has('speech')).toBe(true)
+  }
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(480, 720))
+  await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(480)
+  await speak()
+  const progress = row.getByRole('button', { name: /正在生成插画/ })
+  await expect(progress).toContainText('合成角色语音')
+  await expect(row.locator('.activity-toggle')).toHaveCount(1)
+  await progress.press('Enter')
+  await expect(row.getByText(/手动配音/)).toBeVisible()
+  await expect(row.getByRole('button', { name: '停止等待' })).toBeEnabled()
+  await expect(row.getByText(/只停止本机等待/).filter({ visible: true })).toBeVisible()
+  await captureWindow(app, test.info().outputPath('manual-jobs.png'))
+  expect(await page.locator('.message-list').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await row.getByRole('button', { name: '取消生成语音' }).press('Space')
+  await expect(progress).toHaveAttribute('aria-expanded', 'true')
+  await expect(progress).not.toContainText('合成角色语音')
+  await progress.press('Enter'); complete.get('speech')!()
+  generatedPng = undefined; complete.get('image')!()
+  await expect(row.getByRole('alert')).toContainText('今日绘图额度已耗尽')
+  await expect(row.getByTestId('generation-status')).toHaveCount(0)
+  await captureWindow(app, test.info().outputPath('manual-failure.png'))
+  await row.getByRole('button', { name: '移除任务' }).click()
+  await expect(row.getByRole('alert')).toHaveCount(0)
+  await expect(row.locator('audio')).toHaveCount(0)
+  await speak(); complete.get('speech')!('fail')
+  await expect(row.getByRole('alert')).toContainText(/手动配音失败.*音色不可用/)
+  await row.getByRole('button', { name: '修改后重试' }).press('Enter')
+  await expect(speech.getByLabel('待朗读的台词')).toBeEditable()
+  await expect(speech.getByText(/重复计费/)).toHaveCount(0)
+  await expect(speech.getByRole('button', { name: '生成语音', exact: true })).toBeInViewport()
+  expect(requests).toHaveLength(1)
+})
+
+test('正文优先将自动配音和手动绘图标到原版，可切回原版控制任务', async () => {
+  const { complete } = await setupReplyMedia(true)
+  responsePlan = ['answer', 'answer']; answerText = '她说：「看那盏灯。」'
+  await sendInChat('到了吗？'); await expect.poll(() => complete.has('speech')).toBe(true)
+  const row = page.getByTestId('chat-message').and(page.locator('.from-assistant')).last()
+  const progress = row.getByRole('button', { name: /合成角色语音/ })
+  await progress.press('Enter'); await expect(row.getByText(/自动配音/)).toBeVisible()
+  await row.getByRole('button', { name: '消息操作', exact: true }).press('Enter')
+  await page.getByRole('button', { name: '画一张', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '画一张' })
+  await dialog.getByRole('textbox', { name: '画面描述', exact: true }).fill('远处的灯塔')
+  await dialog.getByRole('button', { name: '生成插画' }).click()
+  await expect.poll(() => complete.has('image')).toBe(true)
+  await expect(progress).toContainText('正在生成插画')
+  answerText = '岸上已经熄灯了。'
+  await row.getByRole('button', { name: '重新生成', exact: true }).press('Enter')
+  await expect(row.getByText(answerText)).toBeVisible()
+  const old = row.getByRole('region', { name: '其他回复版本的任务' })
+  await expect(old).toContainText('其他回复版本 · 第 1 版')
+  await expect(old.getByRole('button', { name: '取消生成语音' })).toBeEnabled()
+  await expect(old.getByRole('button', { name: '停止等待' })).toBeEnabled()
+  await expect(row.locator('.activity-toggle')).toHaveCount(0)
+  await captureWindow(app, test.info().outputPath('other-jobs.png'))
+  await old.getByRole('button', { name: '查看第 1 版' }).press('Enter')
+  await expect(progress).toHaveAttribute('aria-expanded', 'false')
+  await progress.press('Enter'); await row.getByRole('button', { name: '停止等待' }).press('Space')
+  await expect(progress).not.toContainText('生成插画')
+  complete.get('image')!(); complete.get('speech')!()
+  await expect(row.getByRole('button', { name: '播放语音' })).toBeVisible()
+  await expect(row.getByRole('button', { name: /查看大图/ })).toHaveCount(0)
+  await row.getByRole('button', { name: '下一个回复版本' }).press('Enter')
+  await expect(row.getByText(answerText)).toBeVisible()
+  await expect(row.locator('audio')).toHaveCount(0)
+})
+
+test('正文优先把并行绘图和语音合成放在一个进度入口，按完成顺序更新', async () => {
+  const { id, complete } = await setupReplyMedia()
+  toolNames = ['generate_image', 'generate_speech']; batchSize = 2; holdAfterTool = true
+  toolThinking = '一起准备图片和语音。\n\n'.repeat(20); toolText = '窗外的光落在画纸上，画桌旁放着一台小小的录音机。'
+  toolArgs = name => name === 'generate_image' ? { scene: '窗边的画桌' } : { text: '听听这段录音。' }
+  answerText = '图和录音都在这儿。'
+  await sendInChat('画一张窗边的画桌，再发段语音。')
+  await drawingApproval().allow.click()
+  await expect(page.getByText(/已批准，等待同批请求/)).toBeVisible()
+  await page.getByRole('group', { name: /需要你授权执行：合成角色语音/ }).getByRole('button', { name: '允许这次调用' }).click()
+  await expect.poll(() => complete.size).toBe(2)
+  const row = page.locator('.message-card.from-assistant').last()
+  const progress = row.getByRole('button', { name: /正在生成插画/ })
+  await expect(progress).toContainText('合成角色语音')
+  await expect(row.getByText(toolText)).toBeVisible()
+  await expect(row.locator('.activity-toggle:visible')).toHaveCount(1)
+  await captureWindow(app, test.info().outputPath('parallel-media.png'))
+  const config = (await load(id)).global
+  await command({ type: 'global.save', config: { ...config, appearance: { theme: 'dark', background: null } } })
+  await page.reload(); await openSession(page, '工具验收会话')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 680))
+  await expect(page.locator('.workspace-body')).toHaveAttribute('data-theme', 'dark')
+  await progress.press('Enter')
+  await expect(row.getByTestId('tool-call').filter({ visible: true })).toHaveCount(2)
+  await expect(row.getByText('请求绘图服务')).toBeVisible()
+  await expect(row.getByText('执行中', { exact: true })).toBeVisible()
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await captureWindow(app, test.info().outputPath('parallel-media-expanded.png'))
+  const thinking = row.getByRole('button', { name: '思考内容' }), text = row.locator('.thinking-text')
+  await thinking.press('Enter'); await text.press('End')
+  await expect.poll(() => text.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  await thinking.press('Space')
+  complete.get('speech')!()
+  await expect(row.getByRole('button', { name: '播放语音' })).toBeVisible()
+  await expect(progress).not.toContainText('合成角色语音')
+  await expect(progress).toHaveAttribute('aria-expanded', 'true')
+  await progress.press('Space')
+  await expect(row.getByTestId('tool-call')).toHaveCount(0)
+  complete.get('image')!()
+  await expect.poll(() => !!releaseModelResponse).toBe(true)
+  await expect(row.getByRole('button', { name: /等待模型继续回答/ })).toBeVisible()
+  await expect(row.getByRole('button', { name: /查看大图/ })).toBeVisible()
+  await expect(row.getByTestId('generation-status')).toHaveCount(1)
+  await row.getByRole('button', { name: '更多播放控件' }).press('Enter')
+  await expect(row.locator('audio')).toBeVisible()
+  releaseModelResponse!()
+  await expect(row).toHaveAttribute('data-testid', 'chat-message')
+  await expect(row.getByText(answerText)).toBeVisible()
+  await expect(row.locator('audio')).toBeVisible()
+  await row.getByRole('button', { name: '收起播放控件' }).press('Enter')
+  await expect(row.getByRole('button', { name: '本轮详情' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(row.getByRole('button', { name: '播放语音' })).toBeVisible()
+  await expect(row.getByRole('button', { name: /查看大图/ })).toBeVisible()
+})
+
+test('同批角色绘图逐张显示场景和顺序，拒绝第二张不掩盖第一张成功', async () => {
+  const { id } = await setup(null)
+  await setupDrawing(id, true)
+  const background = await darkBackground()
   const { global } = await load(id)
   await command({ type: 'global.save', config: { ...global, appearance: { theme: 'dark', background, palette: { base: '#252328' } } } })
   await page.reload(); await openSession(page, '工具验收会话')
@@ -3427,8 +3613,7 @@ test('非流式工具结果回填后立即显示等待模型响应，直到完�
   const { id } = await setup('assistant', 'non-streaming')
   responsePlan = ['tool', 'answer']; holdAfterTool = true; toolText = '我先检查。'
   await page.reload(); await openSession(page, '工具验收会话')
-  const result = await edit(id, { type: 'send', text: '读取 note.txt' })
-  if (result.kind !== 'run') throw new Error('运行创建失败')
+  await sendInChat('读取 note.txt')
   const call = await waiting(id)
   await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: 'once' })
   await expect.poll(() => releaseModelResponse !== undefined).toBe(true)
@@ -3439,7 +3624,7 @@ test('非流式工具结果回填后立即显示等待模型响应，直到完�
   await expect(page.getByTestId('streaming-message').getByText('等待模型响应', { exact: true })).toBeVisible()
   await expect(page.getByText(answerText, { exact: true })).toHaveCount(0)
   releaseModelResponse?.()
-  const finished = await finish(id, result.id)
+  const finished = await finish(id, call.runId)
   expect(finished.runs[0]).toMatchObject({ status: 'succeeded', text: `${toolText}\n\n${answerText}` })
   expect(finished.runSteps.map((step) => step.sequence)).toEqual([1, 2])
 })
@@ -4512,9 +4697,39 @@ test('执行中断记录标为未知且不自动重放', async () => {
   const done = await finish(id, replacement.id)
   expect(done.session!.messages.at(-1)?.runId).toBe(replacement.id)
   const row = page.locator(`[data-message-id="${messageId}"]`)
-  await expect(row.getByRole('alert').filter({ hasText: '此前尝试 #1：有工具结果未知' })).toBeVisible()
+  const warning = row.getByRole('alert').filter({ hasText: '此前尝试 #1：有工具结果未知' })
+  await expect(warning).toBeVisible()
   await expect(row.getByTestId('tool-call')).toHaveCount(0)
   expect(done.toolCalls).toEqual(interrupted.toolCalls)
+  await captureWindow(app, test.info().outputPath('previous-unknown-warning.png'))
+
+  const background = await darkBackground()
+  await command({ type: 'global.save', config: { ...done.global, appearance: { theme: 'dark', background } } })
+  await edit(id, { type: 'session.settings', settings: { ...done.session!.settings, replyDisplayMode: 'body-first' } })
+  await page.reload(); await openSession(page, '工具验收会话')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(480, 680))
+  const close = warning.getByRole('button', { name: '关闭尝试 #1 的工具结果未知提醒' })
+  await close.scrollIntoViewIfNeeded(); await expect(close).toBeInViewport()
+  expect(await page.locator('.message-list').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await captureWindow(app, test.info().outputPath('previous-unknown-narrow.png'))
+  await close.press('Enter'); await expect(warning).toHaveCount(0)
+  await expect(row.getByText(answerText, { exact: true })).toBeVisible()
+  expect((await load(id)).toolCalls).toEqual(interrupted.toolCalls)
+  expect(requests).toHaveLength(3)
+
+  responsePlan = ['tool', 'answer']
+  const next = await runWithApproval(id)
+  await app.close(); mutate('unknown', next.session!.messages.at(-1)!.runId!); await launch()
+  await openSession(page, '工具验收会话')
+  const restored = page.locator(`[data-message-id="${messageId}"]`)
+  await expect(restored.getByText(answerText, { exact: true })).toBeVisible()
+  await expect(restored.getByRole('alert')).toHaveCount(0)
+  const fresh = page.getByRole('alert').filter({ hasText: '本次尝试 #1：有工具结果未知' })
+  await expect(fresh).toBeVisible()
+  await fresh.getByRole('button', { name: /关闭尝试/ }).click()
+  await expect(fresh).toHaveCount(0)
+  await expect(page.getByTestId('tool-call').locator('.tool-status')).toHaveText('结果未知，需核实')
+  expect((await load(id)).generation.resume?.issue).toContain('有工具结果未知')
 })
 
 test('运行中撤销本轮规则后，同批后续调用重新询问，已执行的记录不变', async () => {

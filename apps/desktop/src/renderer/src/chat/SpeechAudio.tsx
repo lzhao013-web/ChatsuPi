@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { Pause, Play, SlidersHorizontal } from 'lucide-react'
+import { IconButton } from '../components/ui/button'
 import { speechAudioLimit, speechRate, speechReferenceSeconds } from '@chatsupi/core/speech'
 
 export async function decodeSpeechReference(file: File): Promise<ArrayBuffer> {
@@ -29,11 +31,30 @@ export async function decodeSpeechReference(file: File): Promise<ArrayBuffer> {
 
 let playing: HTMLAudioElement | null = null
 
-export function SpeechAudio({ kind, id, label, autoPlay = false, consumed }: {
-  kind: 'reference' | 'clip' | 'asset'; id: string; label: string; autoPlay?: boolean; consumed?: (id?: string) => void
+function playbackTime(seconds: number) {
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+
+export function SpeechAudio({ kind, id, label, autoPlay = false, consumed, compact = false }: {
+  kind: 'reference' | 'clip' | 'asset'; id: string; label: string; autoPlay?: boolean; consumed?: (id?: string) => void; compact?: boolean
 }) {
   const player = useRef<HTMLAudioElement>(null)
   const [error, setError] = useState('')
+  const [full, setFull] = useState(false)
+  const [active, setActive] = useState(false)
+  const [duration, setDuration] = useState(0)
+  const [elapsed, setElapsed] = useState(0)
+  useEffect(() => {
+    if (!compact) return
+    const audio = player.current!
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      audio.preload = 'metadata'
+      observer.disconnect()
+    })
+    observer.observe(audio.parentElement!)
+    return () => observer.disconnect()
+  }, [compact, id])
   useEffect(() => {
     const audio = player.current!
     return () => {
@@ -56,11 +77,20 @@ export function SpeechAudio({ kind, id, label, autoPlay = false, consumed }: {
       if (consumed) { audio.pause(); consumed(id) }
     }
   }, [autoPlay, consumed, id])
-  return <>
-    <audio ref={player} controls preload="none" controlsList="nodownload" aria-label={label}
+  function toggle() {
+    const audio = player.current!
+    if (!audio.paused) audio.pause()
+    else void audio.play().catch((error: DOMException) => {
+      if (audio.isConnected && error.name !== 'AbortError') setError('无法读取或播放本地音频。')
+    })
+  }
+  const audio = <audio ref={player} controls={!compact || full} preload="none" controlsList="nodownload" aria-label={label}
       src={`chatsupi-audio://local/${kind}/${id}.wav`} className="speech-player"
+      onDurationChange={compact ? e => setDuration(Math.ceil(e.currentTarget.duration)) : undefined}
+      onTimeUpdate={compact ? e => setElapsed(Math.floor(e.currentTarget.currentTime)) : undefined}
       onEnded={() => { if (autoPlay) consumed?.(id) }}
       onPause={event => {
+        if (compact) setActive(false)
         if (autoPlay && !event.currentTarget.ended) consumed?.()
       }}
       onPlay={(event) => {
@@ -68,8 +98,20 @@ export function SpeechAudio({ kind, id, label, autoPlay = false, consumed }: {
         if (!autoPlay) consumed?.()
         if (playing !== audio) playing?.pause()
         playing = audio
+        if (compact) setActive(true)
         setError('')
-      }} onError={() => { if (autoPlay) consumed?.(id); setError('无法读取或播放本地音频。') }} />
+      }} onError={() => { if (autoPlay) consumed?.(id); setActive(false); setError('无法读取或播放本地音频。') }} />
+  const action = active ? '暂停语音' : '播放语音'
+  const controls = full ? '收起播放控件' : '更多播放控件'
+  return <>
+    {compact ? <div className="compact-audio" role="group" aria-label={label}>
+      {!full && <button type="button" className="compact-audio-play" aria-label={action} title={label} onClick={toggle}>
+        {active ? <Pause size={13} aria-hidden="true" /> : <Play size={13} aria-hidden="true" />}
+        {duration > 0 && Number.isFinite(duration) ? playbackTime(active ? elapsed : duration) : '语音'}
+      </button>}
+      {audio}
+      <IconButton aria-label={controls} title={controls} aria-expanded={full} onClick={() => setFull(!full)}><SlidersHorizontal size={13} aria-hidden="true" /></IconButton>
+    </div> : audio}
     {error && <p className="hint" role="status">{error}</p>}
   </>
 }

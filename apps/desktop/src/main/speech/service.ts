@@ -202,7 +202,7 @@ export class SpeechService {
         direction: mode.direct && (preset.provider === 'local' || this.cast(owner).length > 1) ? this.directionInput(owner, global, displayed) : undefined }, global)
     } catch (error) {
       if (this.jobFor(owner)) return
-      const job = this.newJob(owner)
+      const job = this.newJob(owner, 'automatic')
       this.fail(job, error)
     }
   }
@@ -287,10 +287,10 @@ export class SpeechService {
     return [...this.jobs.values()].find(({ sessionId, job }) => sessionId === session.id && job.messageId === message.id && job.versionKey === speechVersion(message))
   }
 
-  private newJob({ session, message, entity }: Target): JobOwner {
+  private newJob({ session, message, entity }: Target, source: SpeechJob['source']): JobOwner {
     return { sessionId: session.id, owner: { entityId: entity.id, instanceId: activeSpeech(entity, session)!.instanceId }, sourceText: message.text,
       controller: new AbortController(),
-      job: { id: randomUUID(), messageId: message.id, versionKey: speechVersion(message), phase: 'queued' } }
+      job: { id: randomUUID(), messageId: message.id, versionKey: speechVersion(message), source, phase: 'queued' } }
   }
 
   private module(owner: Pick<Target, 'entity' | 'session'>) {
@@ -362,7 +362,7 @@ export class SpeechService {
     if (automatic && !direction && cast.length > 1) throw new Error('多人语音需要开启自动匹配说话人或自动拟写表演指导，也可以手动分配。')
     const turns = direction ? undefined : this.turns(config, cast, voices, text, speakerIds)
     const key = this.key(config)
-    const item = this.newJob(owner)
+    const item = this.newJob(owner, automatic ? 'automatic' : 'manual')
     item.retry = { draft, presetId: preset.id, provider: config.provider, baseUrl: config.baseUrl }
     const previous = this.jobFor(owner)
     if (previous?.job.phase === 'failed') this.jobs.delete(previous.job.id)

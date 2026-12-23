@@ -22,6 +22,25 @@
 .speech-attachment-heading, .speech-job { justify-content: space-between; }
 .speech-job { flex-wrap: wrap; }
 .speech-player { display: block; inline-size: 100%; block-size: 2.5rem; max-inline-size: 100%; }
+.compact-audio {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid var(--pill-border);
+  border-radius: 999px;
+  background: var(--pill-bg);
+  color: var(--primary);
+  font-size: var(--ui-meta);
+  text-shadow: none;
+}
+.workspace.has-background .compact-audio { backdrop-filter: var(--material-thin); }
+.compact-audio .speech-player:not([controls]) { display: none; }
+.compact-audio .speech-player[controls] { inline-size: 19rem; min-inline-size: 0; block-size: 2rem; }
+.compact-audio-play { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 64px; min-height: var(--control-compact); padding: 2px 8px; font-variant-numeric: tabular-nums; border-radius: 999px; }
+.compact-audio-play:hover { color: var(--foreground); background: var(--primary-soft); }
+.compact-audio-play:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.compact-audio .icon-button { border-radius: 999px; }
 .speech-spoken p { margin: 6px 0 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-muted); color: var(--foreground); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
 .speech-turn-text { font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; }
 .speech-raw-reply { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--code-background); color: var(--foreground); font-family: var(--font-mono); font-size: 12px; line-height: 1.65; }

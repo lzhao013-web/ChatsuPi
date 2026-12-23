@@ -13,13 +13,13 @@ import './inspector-dialogs.css'
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 const rateFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
-export function MessageFooter({ message, row, state, send, busy, primary, menu, links }: {
-  message: ChatMessage; row: TimelineItem; state: SessionChatState; send: (command: ChatCommand) => void; busy: boolean
+export function MessageFooter({ message, row, state, send, busy, primary, menu, links, bodyFirst }: {
+  message: ChatMessage; row: TimelineItem; state: SessionChatState; send: (command: ChatCommand) => void; busy: boolean; bodyFirst: boolean
   links?: ReactNode; primary: ReactNode; menu: (activate: (action: () => void) => void, records: ReactNode) => ReactNode
 }) {
   const [onlyAdopted, setOnlyAdopted] = useState(false)
   const { attempts, source, focus, output, versionRunIds: variants } = row
-  const processed = focus.kind === 'saved' && source?.processing
+  const processed = focus.kind === 'saved' && (!bodyFirst || source?.status !== 'succeeded') && source?.processing
   const [recordsOpen, setRecordsOpen] = useState(false)
   const timestamp = source?.createdAt ?? message.createdAt
   const fullTime = dateTimeFormat.format(new Date(timestamp))

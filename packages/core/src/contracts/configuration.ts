@@ -108,8 +108,9 @@ export const globalConfigurationSchema = z.object({
   for (const model of value.models) if (!value.connections.some((connection) => connection.id === model.connectionId)) ctx.addIssue({ code: 'custom', message: `模型 ${model.name} 引用的连接不存在` })
 })
 export type GlobalConfiguration = z.infer<typeof globalConfigurationSchema>
-export const replyDisplayModeSchema = z.enum(['chronological', 'compact'])
+export const replyDisplayModeSchema = z.enum(['chronological', 'compact', 'body-first'])
 export type ReplyDisplayMode = z.infer<typeof replyDisplayModeSchema>
+export const replyDisplayLabels: Record<ReplyDisplayMode, string> = { chronological: '按顺序显示', compact: '集中收起', 'body-first': '正文优先' }
 export function resolveReplyDisplayMode(entityDefault?: ReplyDisplayMode, sessionOverride?: ReplyDisplayMode): ReplyDisplayMode {
   return sessionOverride ?? entityDefault ?? 'chronological'
 }

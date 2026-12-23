@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { ToolError, type ModuleDefinition, type PreparedToolChange, type ToolContribution } from '@chatsupi/core/modules'
-import { replyDisplayModeSchema } from '@chatsupi/core/configuration'
+import { replyDisplayLabels, replyDisplayModeSchema } from '@chatsupi/core/configuration'
 import type { Entity } from '@chatsupi/core/chat-contracts'
 import { instantiatePreset } from '@chatsupi/core/presets'
 import type { ModuleTemplate } from '@chatsupi/core/preset-contracts'
@@ -58,8 +58,7 @@ const attachArgs = z.strictObject({ kind: z.enum(['entity', 'session']).describe
 const saveArgs = z.strictObject({ target, name })
 type EntityPatch = Partial<Pick<Entity, 'name' | 'appearance' | 'instances' | 'replyDisplayMode'>>
 const imageLabels = { avatar: '头像', portrait: '立绘', background: '氛围背景' }
-const displayLabels = { chronological: '按顺序显示', compact: '集中收起' }
-const profileArgs = z.strictObject({ target, resourceId: z.uuid().optional().describe('消息附图标注的 resourceId 或本会话工具结果中的图片资源 ID，不填本机素材 ID。必须同时指定 imageField，且不传 imageUrl。'), imageUrl: z.string().max(8192).optional().describe('图片的公开 HTTP(S) 地址。没有适用的图片资源或本轮附图时才提供。经确认后由应用下载。'), name: name.optional().describe('仅在用户要求改名时提供新名称'), replyDisplayMode: replyDisplayModeSchema.optional().describe('默认回复展示：chronological 按顺序显示生成过程，compact 集中收起生成过程。已有会话覆盖不变。'),
+const profileArgs = z.strictObject({ target, resourceId: z.uuid().optional().describe('消息附图标注的 resourceId 或本会话工具结果中的图片资源 ID，不填本机素材 ID。必须同时指定 imageField，且不传 imageUrl。'), imageUrl: z.string().max(8192).optional().describe('图片的公开 HTTP(S) 地址。没有适用的图片资源或本轮附图时才提供。经确认后由应用下载。'), name: name.optional().describe('仅在用户要求改名时提供新名称'), replyDisplayMode: replyDisplayModeSchema.optional().describe('默认回复展示：chronological 按顺序显示，compact 集中收起最终回答前的文字和生成过程，body-first 连续显示全部正文，把过程记录收在正文下方。已有会话覆盖不变。'),
   imageField: z.enum(['avatar', 'portrait', 'background']).optional().describe('要更换的图片位置：avatar 头像，portrait 立绘，background 氛围背景。不换图时省略。') })
 function parameters(schema: z.ZodObject) { return z.toJSONSchema(schema, { io: 'input' }) }
 export const configurationToolDescriptor = { moduleId: 'configuration-tools', configVersion: 1, name: 'ChatsuPi 配置工具', defaultConfig: {} }
@@ -146,7 +145,7 @@ export function configurationTools(actions: ConfigurationActions): ModuleDefinit
             if (name) { patch.name = name; summary.push(`名称：${entity.name} → ${name}`) }
             if (replyDisplayMode) {
               patch.replyDisplayMode = replyDisplayMode
-              summary.push(`默认回复展示：${displayLabels[replyDisplayMode]}。已有会话覆盖保持不变。`)
+              summary.push(`默认回复展示：${replyDisplayLabels[replyDisplayMode]}。已有会话覆盖保持不变。`)
             }
             if (imageField) {
               if (!imageId) throw new ToolError('请先选择或下载图片。')

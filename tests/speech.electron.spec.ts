@@ -9,15 +9,7 @@ import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openEntityModules } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
-
-function audio(period = 50) {
-  const samples = 22_050, wav = Buffer.alloc(44 + samples * 2)
-  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16)
-  wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(44_100, 24); wav.writeUInt32LE(88_200, 28)
-  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(samples * 2, 40)
-  for (let i = 0; i < samples; i++) wav.writeInt16LE(Math.round(Math.sin(i * Math.PI / period) * 1000), 44 + i * 2)
-  return wav
-}
+import { audio } from './fixtures/speech-audio'
 
 test('模型获授权后合成语音，本轮与后续回复均可投递同一音频', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-speech-tool-'))
@@ -143,8 +135,12 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
     await expect.poll(() => player.evaluate((element: HTMLAudioElement) => element.duration)).toBe(0.5)
     await expect(page.locator(`[data-message-id="${reply.id}"] audio`)).toHaveCount(0)
 
+    await command({ type: 'session.settings', sessionId, version: after.session!.version, settings: { ...after.session!.settings, replyDisplayMode: 'body-first' } })
     await page.reload(); await openSession(page, '车站广播')
     await expect(player).toHaveCount(1)
+    const savedRow = page.locator(`[data-message-id="${reply.id}"]`)
+    await expect(savedRow.getByRole('button', { name: '本轮详情' })).toBeVisible()
+    await expect(savedRow.locator('audio')).toHaveCount(0)
     answer = '广播流程结束。'
     phase = 'reuse'
     await command({ type: 'send', sessionId, version: await version(), text: '再次投递上次的广播。' })
@@ -173,7 +169,7 @@ test('模型获授权后合成语音，本轮与后续回复均可投递同一�
 
     await test.step('自动配音迟到时保留原版结果，不在替换中播放，切回也不补播', async () => {
       const session = (await state()).session!
-      await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings,
+      await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, replyDisplayMode: after.session!.settings.replyDisplayMode,
         speech: { instanceId: instances[0].instanceId, baseUrl: serviceUrl, provider: 'compatible', mode: 'play' } } })
       failSpeech = false
       answer = '站务员说：「末班车即将发车。」'
