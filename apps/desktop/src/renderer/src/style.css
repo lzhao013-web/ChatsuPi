@@ -586,6 +586,10 @@ button.settings-nav-summary:hover { background: var(--control-wash); }
     :is(.thinking-text, .tool-details, .picture-details, .activity-markdown) { color: var(--foreground); }
   }
   .workspace.has-background .chat-panel {
+    .message-card .reply-activity[data-expanded='true'] {
+      isolation: isolate;
+      > .activity-header { position: relative; z-index: 1; }
+    }
     .reply-details > .activity-content { margin-inline-end: 36px; }
     .reply-job-notice { padding: 8px 12px; border-radius: var(--radius-item); background: var(--pill-bg-on-image); backdrop-filter: var(--material-thin); text-shadow: none; }
     .from-assistant:not(.is-inline-editing) .message-text:not(.activity-content *),
