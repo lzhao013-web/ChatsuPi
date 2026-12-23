@@ -5,11 +5,13 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, Entity } from '@chatsupi/core/chat-contracts'
-import type { ProcessingStep } from '@chatsupi/core/processing'
+import type { ProcessingFlow } from '@chatsupi/core/processing'
 import { configureModel } from './fixtures/global-config'
 import { openEntitySettings } from './fixtures/entity-actions'
+import { openSession } from './fixtures/session-navigation'
 import { captureWindow } from './fixtures/capture-window'
 
+const flow = (entity: Entity) => entity.instances.find(i => i.moduleId === 'processing-flow')!.config.flow as ProcessingFlow
 const file = resolve('examples/entities/纸上编辑室.chatsupi.entity.json')
 type Kind = '前' | '主' | '核' | '改'
 let app: ElectronApplication, page: Page, profile: string, sessionId: string, server: ReturnType<typeof createServer>
@@ -94,11 +96,11 @@ test('视觉联动：独立选取处理模型，已公开字段随采用版本�
   const { currentEntity, global } = await state(), entity = currentEntity!
   const extract = { ...global.models.find(m => m.modelId === 'test-model')!, id: randomUUID(), name: '校对专用', modelId: 'visual-extractor' }
   await command({ type: 'global.save', config: { ...global, models: [...global.models, extract] } })
-  const producer = entity.instances.find(i => i.moduleId === 'after-response')!, step = producer.config.step as ProcessingStep
+  const producer = entity.instances.find(i => i.moduleId === 'processing-flow')!, { step, id: stepId } = flow(entity).after[0]
   step.model = extract.id
   const field = step.outputs.find(f => f.key === '需修订')!
   field.publish = true; field.retain = false
-  const instanceId = randomUUID(), ref = { source: { $instance: producer.instanceId }, key: field.key }
+  const instanceId = randomUUID(), ref = { source: { $instance: stepId }, key: field.key }
   entity.instances.push({ instanceId, name: '校对气氛', moduleId: 'visual-link', enabled: true, configVersion: 1, config: { design: { scenes: [], rules: [
     { name: '有误', when: [{ ref, op: 'eq', value: true }], set: { effect: 'rain' } },
     { name: '确认', when: [{ ref, op: 'eq', value: false }], set: { effect: 'lights' } },
@@ -121,6 +123,80 @@ test('视觉联动：独立选取处理模型，已公开字段随采用版本�
   expect((await state()).visuals?.look).toEqual({ effect: 'rain' }); expect(requests).toHaveLength(7)
   await command({ type: 'module.state', sessionId, version: (await state()).session!.version, instanceId: producer.instanceId, state: 'disabled' })
   expect((await state()).visuals?.look).toEqual({})
+})
+
+test('处理流程：预览与试运行隔离，调序提示失效引用，模板创建独立步骤', async () => {
+  await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
+  await page.getByRole('button', { name: '配置处理流程' }).press('Enter')
+  const editor = page.locator('.processing-flow')
+  await expect(editor.getByRole('list')).toContainText('仅当「校对台 / 需修订」为是')
+  await page.getByLabel('预览操作').selectOption('continue')
+  await editor.getByRole('button', { name: '上移定稿' }).press('Enter')
+  await expect(editor.getByRole('alert')).toContainText('移到这一步前面')
+  await editor.getByRole('button', { name: '下移定稿' }).press('Enter')
+  await page.getByLabel('预览操作').selectOption('send')
+  await expect(editor.getByRole('alert')).toHaveCount(0)
+  await captureWindow(app, test.info().outputPath('flow-wide.png'))
+  expect(requests).toHaveLength(0)
+  await editor.getByText('试运行整个流程').press('Enter')
+  await editor.getByLabel('模拟用户消息').fill('检查公告')
+  await editor.getByRole('button', { name: '开始试运行' }).click()
+  await expect(editor.locator('.flow-trial')).toContainText(final)
+  expect(kinds()).toEqual(['前', '主', '核', '改'])
+  expect(requests[1].body).toContain('保留报名日期'); expect(requests[2].body).toContain('幕后样本：限额待定')
+  expect(requests[3].body).toContain('日期不对'); expect((await state()).executions).toHaveLength(0)
+  revise = false; requests = []
+  await editor.getByRole('button', { name: '开始试运行' }).click()
+  await expect(editor.locator('.flow-trial')).toContainText('定稿 · 已跳过')
+  expect(kinds()).toEqual(['前', '主', '核']); expect((await state()).session!.messages).toHaveLength(0)
+  requests = []; pause = '前'
+  await editor.getByRole('button', { name: '开始试运行' }).click()
+  await expect.poll(kinds).toEqual(['前'])
+  await editor.getByRole('button', { name: '停止试运行' }).click()
+  await expect(editor.locator('.flow-trial')).toContainText('处理已停止')
+  expect(kinds()).toEqual(['前']); expect((await state()).executions).toHaveLength(0)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(500, 780))
+  await editor.getByText('试运行整个流程').press('Enter')
+  await editor.getByRole('button', { name: '在应答后添加步骤' }).press('Enter')
+  await editor.getByRole('button', { name: '翻译回复' }).press('Enter')
+  await editor.getByLabel('步骤名称').fill('译本')
+  await editor.getByRole('button', { name: '收起步骤' }).click()
+  await editor.getByRole('switch', { name: '启用步骤：译本' }).press('Space')
+  await expect(editor.getByRole('switch', { name: '启用步骤：译本' })).not.toBeChecked()
+  expect(await editor.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+  await captureWindow(app, test.info().outputPath('flow-narrow.png'))
+  await page.keyboard.press('Control+s')
+  await expect.poll(async () => flow((await state()).currentEntity!).after.at(-1)?.enabled).toBe(false)
+})
+
+test('空白流程选用精细创作，保留条件和步骤开关，兼容深色背景', async () => {
+  const { currentEntity, global } = await state(), entity = currentEntity!
+  const owner = entity.instances.find(i => i.moduleId === 'processing-flow')!
+  owner.config.flow = { before: [], after: [] }
+  await saveEntity(entity)
+  const bytes = await app.evaluate(({ nativeImage }) => Array.from(nativeImage.createFromBitmap(Buffer.alloc(200 * 200 * 4, Buffer.from([110,70,40,255])), { width: 200, height: 200 }).toPNG()))
+  const background = await page.evaluate(data => window.chatsupiImages.importImage(new Uint8Array(data)), bytes)
+  await command({ type: 'global.save', config: { ...global, appearance: { theme: 'dark', background } } })
+  await page.reload(); await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
+  await page.getByRole('button', { name: '配置处理流程' }).click()
+  await page.getByRole('button', { name: '精细创作' }).press('Enter')
+  await expect(page.locator('.processing-flow')).toContainText('仅当「检查回复 / 需修订」为是')
+  await captureWindow(app, test.info().outputPath('flow-template-dark.png'))
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect.poll(async () => flow((await state()).currentEntity!).after.length).toBe(2)
+  const { after } = flow((await state()).currentEntity!)
+  expect(after[1].step.condition?.source.$instance).toEqual(after[0].id)
+  await openSession(page, (await state()).session!.title)
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await page.getByText('模块参与', { exact: true }).click()
+  await page.getByText(/流程步骤 ·/).press('Enter')
+  await page.getByLabel('定稿的步骤状态').selectOption('disabled')
+  await expect(page.getByLabel('定稿的步骤状态')).toHaveValue('disabled')
+  await captureWindow(app, test.info().outputPath('flow-session.png'))
+  const s = await state()
+  const preview = await page.evaluate(q => window.chatsupiChat.previewInput(q), { type: 'send' as const, sessionId, version: s.session!.version, text: '不发送' })
+  expect(preview.ok && preview.processing).toHaveLength(2)
+  expect(requests).toHaveLength(0)
 })
 
 test('导入成品，候选稿按需查看，定稿、字段与记录跟随版本', async () => {
@@ -255,7 +331,7 @@ test('有定稿步骤时，重新生成和重试隐藏旧正文，取消或失�
 test('处理步骤只把显式选择的公开内容交给本步模型，来源停用时不发送', async () => {
   const initial = await state(), entity = initial.currentEntity!
   const character = initial.modules.find(m => m.moduleId === 'character')!, id = randomUUID()
-  const pre = entity.instances[1].config.step as ProcessingStep
+  const pre = flow(entity).before[0].step
   pre.contentInputs = [{ source: { $instance: id }, key: 'alternate_openings' }]
   entity.instances.push({ name: '手册', moduleId: character.moduleId, configVersion: character.configVersion, instanceId: id, enabled: true,
     config: { ...character.defaultConfig, alternateOpenings: ['只给编前看的备选文本'] } })
@@ -355,7 +431,7 @@ test('前处理失败不发主请求，定稿失败可重启后只重试或采�
 
 test('正文优先在定稿后继续显示附加处理，失败时可直接补跑', async () => {
   const entity = (await state()).currentEntity!
-  entity.replyDisplayMode = 'body-first'; entity.instances.at(-1)!.enabled = false
+  entity.replyDisplayMode = 'body-first'; flow(entity).after.at(-1)!.enabled = false
   await saveEntity(entity)
   pause = '核'; broken = '核'; await send('整理校对札记')
   const row = page.getByRole('article', { name: '纸上编辑室的回复' })
@@ -376,12 +452,12 @@ test('正文优先在定稿后继续显示附加处理，失败时可直接补�
 })
 
 test('临时替换只对本轮生效，附文失败不挡正文，设置可单独试跑', async () => {
-  const s = await state(), entity = s.currentEntity!, pre = entity.instances[1].config.step as ProcessingStep
+  const s = await state(), entity = s.currentEntity!, pre = flow(entity).before[0].step
   const base = s.global.models.find(m => m.id === s.session!.settings.modelProfileId)!
   const reviewModel = { ...base, id: randomUUID(), name: '单独的校对模型', modelId: 'proofreader' }
   s.global.models.push(reviewModel); await command({ type: 'global.save', config: s.global })
-  const proof = entity.instances[2].config.step as ProcessingStep
-  proof.model = reviewModel.id; pre.outputs[0].to = 'user'; entity.instances.at(-1)!.enabled = false; await saveEntity(entity)
+  const proof = flow(entity).after[0].step
+  proof.model = reviewModel.id; pre.outputs[0].to = 'user'; flow(entity).after.at(-1)!.enabled = false; await saveEntity(entity)
   pause = '核'; broken = '核'; const id = await send('请保留我的原话')
   await expectAnimatedPhase('attaching')
   const reply = page.getByRole('article', { name: '纸上编辑室的回复' })
@@ -395,19 +471,22 @@ test('临时替换只对本轮生效，附文失败不挡正文，设置可单�
   expect(current.executions.at(-1)?.processing?.attachments).toEqual([{ instanceId: expect.any(String), label: '校对札记', text: '日期已核对' }]); expect(kinds()).toEqual(['前', '主', '核', '核'])
   expect(current.session!.messages.at(-1)!.runId).toBe(id)
   await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
-  await page.getByRole('button', { name: '配置编前提要' }).click(); await page.getByText('试跑此步', { exact: true }).first().click()
+  await page.getByRole('button', { name: '配置处理流程' }).click()
+  await page.getByRole('button', { name: '编辑步骤：编前提要' }).press('Enter')
+  await page.getByText('试跑此步', { exact: true }).first().click()
   await page.getByLabel('测试素材').fill('试跑不改会话'); await page.getByRole('button', { name: '试跑此步' }).click()
   await expect(page.locator('.processor-editor pre').first()).toContainText('保留报名日期'); expect((await state()).executions).toHaveLength(1)
   expect(requests.at(-1)!.body).toContain('试跑不改会话'); expect(requests.at(-1)!.body).not.toContain('请保留我的原话')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(500, 780))
+  await page.locator('.processor-editor summary').filter({ hasText: '高级输出' }).press('Enter')
   const legend = page.getByText('输出与去向', { exact: true }); await legend.scrollIntoViewIfNeeded()
-  const editor = page.locator('.processor-editor'); expect(await editor.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
+  const editor = page.locator('.flow-step .processor-editor'); expect(await editor.evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
   await captureWindow(app, test.info().outputPath('editor-narrow.png'))
 })
 
 test('重试附加处理只针对已采用的版本，切回旧版仍能补跑，不重发主请求', async () => {
   const entity = (await state()).currentEntity!
-  entity.instances.at(-1)!.enabled = false
+  flow(entity).after.at(-1)!.enabled = false
   await saveEntity(entity)
   broken = '核'
   const first = await send('生成两版公告。'); await idle()
@@ -489,7 +568,7 @@ test('从主模型的工具断点继续时复用发送前结果，仍按原触�
 
 test('历史替换保留聊天原文，续写只定稿新增部分', async () => {
   await send('最初的用户原文'); await idle()
-  const s = await state(), entity = s.currentEntity!, pre = entity.instances[1].config.step as ProcessingStep
+  const s = await state(), entity = s.currentEntity!, pre = flow(entity).before[0].step
   pre.outputs[0].to = 'history'; pre.history = 2; await saveEntity(entity)
   const id = await send('写第二段'); await idle(); let current = await state()
   expect(current.session!.messages.map(m => m.text)).toEqual(['最初的用户原文', final, '写第二段', final])

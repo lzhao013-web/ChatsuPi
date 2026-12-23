@@ -22,7 +22,7 @@ function snapshot(store: ChatStore, session: Session, title: string): InitialSes
       const tuple: unknown = JSON.parse(key)
       return Array.isArray(tuple) && tuple.length === 3 && included.has(tuple[1]) ? [tuple] : []
     })
-    return { memberId: scene && id, entries, includedInstances, instanceStates, readOnlyMemory, variableOverrides, resourceSelections, customMacros, hiddenMessages, disabledTools }
+    return { memberId: scene && id, processingStates: context.processingStates, entries, includedInstances, instanceStates, readOnlyMemory, variableOverrides, resourceSelections, customMacros, hiddenMessages, disabledTools }
   })
   const messages = session.messages.map(m => ({ id: m.id, text: m.text, author: m.author === 'initial' ? 'model' : m.author,
     speakerId: scene && m.speaker?.id, images: m.images?.map(image => image.assetId) }))

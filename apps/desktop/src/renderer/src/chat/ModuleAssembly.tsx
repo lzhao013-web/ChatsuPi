@@ -1,5 +1,5 @@
 import type { ContentDraft } from '@chatsupi/core/entity-content'
-import { processingStepSchema } from '@chatsupi/core/processing'
+import { flowNodes, processingFlowSchema } from '@chatsupi/core/processing'
 import { moduleFieldValues } from '@chatsupi/core/character'
 import { CharacterSource, type StoreCharacter } from './CharacterSource'
 import { DragHandle, OrderActions, ResourceBrowser, ResourceLink, ResourceSwitcher } from '../components/ui/settings'
@@ -203,11 +203,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     ? '可添加指令、资料或工具，空白实体仍可以直接聊天。'
     : '可添加指令、资料或工具，也可以保存空白预设。'
 
-  const peers = rows.map(({ id, item, compatible }) => {
-    const field = compatible?.fields.find(f => f.kind === 'processor')
-    const step = field && processingStepSchema.safeParse(item.config[field.key])
-    return { id, name: item.name, material: !!(compatible?.hasContextEntries || compatible?.resourceBinding), stage: field?.stage, outputs: step?.success ? step.data.outputs : undefined }
-  })
+  const peers = indexedRows.map(({ id, label, compatible, item }) => ({ id, name: label, enabled: item.enabled, material: !!(compatible?.hasContextEntries || compatible?.resourceBinding) }))
   const fields = selected?.compatible && selected.values && <ModuleForm sceneMemberFields={sceneMemberFields} contentDraft={{ name: '', ...contentOwner, instances: rows.map(({ item, id }) => ({ moduleId: item.moduleId, name: item.name, enabled: item.enabled, configVersion: item.configVersion, config: item.config, instanceId: id })) }} global={global} currentId={selected.id} peers={peers} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
     config={selected.values} change={(config) => update(selected.id, { config })} bindings={bindings} readOnly={selected.values !== selected.item.config}
     fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} />
@@ -231,7 +227,9 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
       </label>}
       items={<ul className="settings-rows">{visibleRows.map(({ id, item, descriptor, compatible, values, hasError, needsPersonaAtCreation, index, label }) => {
         const statusId = `${headingId}-${id}`
-        const status = [!item.enabled && '已停用', !compatible && (descriptor ? '配置版本不兼容' : '模块不可用'),
+        const field = compatible?.fields.find(f => f.kind === 'processor')
+        const flow = field && processingFlowSchema.safeParse(item.config[field.key]).data
+        const status = [!item.enabled && '已停用', flow && `${flowNodes(flow).length} 个步骤`, !compatible && (descriptor ? '配置版本不兼容' : '模块不可用'),
           !values && '引用的角色设定不存在', hasError && '模板有问题', needsPersonaAtCreation && personaConditionLabel].filter(Boolean).join(' · ')
         return <li key={id} data-testid="module-instance" className="module-workbench-row" {...reorder.rowProps(index)}>
           {canDragReorder && <DragHandle label={`按住拖动调整「${label}」的顺序`} />}

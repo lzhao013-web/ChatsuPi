@@ -8,7 +8,7 @@ import type { ModuleTemplate } from '../contracts/presets'
 import { remapInitialSessions, unpackEntityImages } from '../contracts/exchange'
 import type { InitialSessions } from './initial-sessions'
 import { restoreResources } from './resource-import'
-import { instantiatePreset, templatesFromInstances } from '../modules/presets'
+import { assemblyIds, instantiatePreset, templatesFromInstances } from '../modules/presets'
 import { PresetStore } from '../storage/preset-store'
 import type { ChatStore } from '../storage/chat-store'
 import { initializeMessages } from './initialize'
@@ -48,11 +48,11 @@ export class EntityManagement {
         const source = 'preset' in input ? input.preset && this.presets.get(input.preset.id, input.preset.revision) : file
         const assets = file && unpackEntityImages(file)
         const next = file ? restoreResources(file, this.dependencies.registry.list(), global, this.store) : global
-        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: source ? instantiatePreset(source, assets?.ids) : [], ...assets?.settings,
+        const ids = assemblyIds(source?.modules ?? [])
+        const entity: Entity = { id: randomUUID(), name: command.name, revision: 1, instances: source ? instantiatePreset(source, assets?.ids, ids) : [], ...assets?.settings,
           ...(file?.replyDisplayMode && { replyDisplayMode: file.replyDisplayMode }),
         }
-        const items = file?.initialSessions?.length ? remapInitialSessions(file.initialSessions,
-          new Map(file.modules.map((m, i) => [m.templateId, entity.instances[i].instanceId])), assets!.ids) : []
+        const items = file?.initialSessions?.length ? remapInitialSessions(file.initialSessions, ids, assets!.ids) : []
         if (command.type === 'entity.scene') {
           this.createSceneEntity(entity, command, next, assets?.images)
           if (items.length) {
@@ -170,6 +170,7 @@ export class EntityManagement {
         for (const id of removed) {
           this.tools.revoke(session.id, id)
           delete session.context.instanceStates[id]
+          if (session.context.processingStates) delete session.context.processingStates[id]
           delete session.context.variableOverrides[id]
           for (const records of [session.context.statusEdits, session.context.statusActions, session.context.statusActionJournal]) {
             for (const key of Object.keys(records ?? {})) if (key.startsWith(`${id}:`)) delete records![key]

@@ -52,7 +52,7 @@ import { assistantPreset } from '../presets/assistant'
 import { rpPreset } from '../presets/rp'
 import { externalHttpUrl } from '../shared/external-url'
 import { processRegex, stopRegexProcessing } from '@chatsupi/core/regex'
-import { processingTrialSchema } from '@chatsupi/core/processing'
+import { flowTrialSchema, processingTrialSchema } from '@chatsupi/core/processing'
 import { statusDesignRequestSchema, type RenderStatusPreview } from '@chatsupi/core/status-panel'
 import { renderStatusPreview } from './status-preview'
 
@@ -664,6 +664,7 @@ async function bootstrap(): Promise<void> {
     return chat.query.history(query.sessionId, query.before)
   })
   ipcMain.handle(chatChannels.processingDetail, (event, sessionId, runId) => { assertSender(event); return chat.processingDetail(z.uuid().parse(sessionId), z.uuid().parse(runId)) })
+  ipcMain.handle(chatChannels.trialFlow, (event, id, request) => { assertSender(event); return chat.trialFlow(z.uuid().parse(id), flowTrialSchema.parse(request)) })
   ipcMain.handle(chatChannels.trialProcessor, (event, id, request) => { assertSender(event); return chat.trialProcessor(z.uuid().parse(id), processingTrialSchema.parse(request)) })
   ipcMain.handle(chatChannels.cancelProcessorTrial, (event, id) => { assertSender(event); chat.cancelProcessorTrial(z.uuid().parse(id)) })
   ipcMain.handle(chatChannels.previewEntityContent, (event, raw: unknown, refs: unknown, selections: unknown) => {

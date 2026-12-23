@@ -98,7 +98,7 @@ bun run package         # 打包当前平台桌面应用
 - [聊天中的 Markdown](doc/guides/markdown.md)：消息排版、原文编辑、链接与图片处理规则。
 - [模板宏](doc/guides/macros.md)：在会话右上角调整 `{{正文字数}}` 等自定义宏，以及名称、注释、骰子、随机选择、会话变量和嵌套参数。
 - [随机源库](doc/guides/macros.md#从随机源抽取联想词或带权选项)：用 `{{random.from::通用词库::5}}` 抽取联想词，也可导入自己的选项，设置权重并试抽。
-- [发送前处理与应答后处理](doc/guides/processing.md)：选择模型和输入，临时替换本轮材料，按条件核对、定稿并查看实际改动。可直接导入[纸上编辑室实体](examples/entities/纸上编辑室.chatsupi.entity.json)。
+- [处理流程](doc/guides/processing.md)：在主模型应答前整理输入，应答后按条件核对、定稿或添加附文。可以从模板开始，单步试跑或试运行整个流程。可直接导入[纸上编辑室实体](examples/entities/纸上编辑室.chatsupi.entity.json)。
 - [正则处理](doc/guides/regex.md)：分别转换模型回复的显示和下次输入，支持捕获组、深度限制及酒馆规则导入。
 - [工具正文传输（实验）](doc/guides/output-carrier.md)：通过临时函数参数交付正文、检查实际请求与还原记录。
 - [批准和撤销工具调用](doc/guides/limits.md#批准和撤销工具调用)：选择允许访问的资源和有效期，查看实际放行原因，管理已保存的授权和本轮拒绝规则。另见[自动通过所有工具授权（实验性）](doc/guides/limits.md#自动通过所有工具授权实验性)的风险与适用范围。

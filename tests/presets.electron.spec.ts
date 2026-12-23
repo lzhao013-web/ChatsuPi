@@ -250,13 +250,13 @@ test('配套资源随实体和场景跨库导入，参考录音需选择，冲�
     speechPresets: [speech, { ...speech, id: randomUUID(), name: '未选语音' }],
     imagePresets: [{ ...preset, draftModelProfileId: sender.global.defaultModelProfileId }, { ...preset, id: randomUUID(), name: '未选预设' }] } })
   const panel = { moduleId: 'status-panel', configVersion: 2, name: '日志', enabled: true, instanceId: randomUUID(), config: { styleId: style.id, initialValues: { day: 7 } } }
-  const processor = sender.modules.find(m => m.moduleId === 'before-generation')!
-  const step = { ...processor.defaultConfig.step as object, model: processingModel.id, contentInputs: [{ source: { $instance: panel.instanceId }, key: `${group.id}:day` }] }
+  const processor = sender.modules.find(m => m.moduleId === 'processing-flow')!
+  const step = { ...processor.fields.find(f => f.kind === 'processor')!.templates.before[0].step, model: processingModel.id, contentInputs: [{ source: { $instance: panel.instanceId }, key: `${group.id}:day` }] }
   const instances = [bookModule(book.id), panel,
     { moduleId: 'illustration', configVersion: 1, name: '插画', enabled: false, instanceId: randomUUID(), config: { presetId: preset.id, model: '', ratio: '', permanent: '', extras: [] } },
     { moduleId: 'character-speech', configVersion: 2, name: '语音', enabled: true, instanceId: randomUUID(), config: { presetId: speech.id, voiceId: voice.id, primaryAliases: '', speakers: [{ id: randomUUID(), name: '船员', aliases: '', voiceId: cloud.id }] } },
     { moduleId: 'visual-link', configVersion: 1, name: '画面', enabled: true, instanceId: randomUUID(), config: { design: { scenes: [], rules: [{ name: '启航', when: [{ ref: { source: { $instance: panel.instanceId }, key: `${group.id}:day` }, op: 'eq', value: 7 }], set: { effect: 'rain' } }] } } },
-    { moduleId: processor.moduleId, configVersion: processor.configVersion, name: '摘要', enabled: true, instanceId: randomUUID(), config: { step } },
+    { moduleId: processor.moduleId, configVersion: processor.configVersion, name: '摘要', enabled: true, instanceId: randomUUID(), config: { flow: { before: [{ id: randomUUID(), name: '摘要', enabled: true, step }], after: [] } } },
   ]
   await command({ type: 'entity.save', ...entity, instances, confirmedRemovedIds: [], confirmedSessionIds: [] })
   const scene = await command({ type: 'scene.create', name: '出航', background: '', memberIds: [entity.id], options: {
@@ -314,7 +314,7 @@ test('配套资源随实体和场景跨库导入，参考录音需选择，冲�
   expect(global.speechPresets![1].id).not.toBe(speech.id)
   expect(global.defaultSpeechPresetId).toBeUndefined()
   expect(copy.instances[3].config).toMatchObject({ presetId: global.speechPresets![1].id, voiceId: voice.id, speakers: [{ voiceId: global.voiceLibrary!.find(v => v.name === cloud.name)!.id }] })
-  expect(copy.instances[5].config.step).toMatchObject({ model: null, contentInputs: [{ source: { $instance: copy.instances[1].instanceId }, key: `${global.statusPanels![1].id}:day` }] })
+  expect(copy.instances[5].config.flow).toMatchObject({ before: [{ step: { model: null, contentInputs: [{ source: { $instance: copy.instances[1].instanceId }, key: `${global.statusPanels![1].id}:day` }] } }] })
   expect((await load(state.sessions.find(s => s.entityId === copy.id)!.id)).visuals?.look.effect).toBe('rain')
   const imported = await command({ type: 'scene.import', file: sceneFile })
   if (imported.kind !== 'session') throw new Error('场景导入失败')
@@ -339,9 +339,9 @@ test('旧文件缺资源只提示并跳过，保留可用选书、说话人和�
     return { moduleId, name: mod.name, configVersion: mod.configVersion, enabled: true, templateId: randomUUID(), config: { ...mod.defaultConfig, ...config } }
   }
   const panel = template('status-panel', { styleId: randomUUID() })
-  const process = template('before-generation', {})
+  const process = { ...template('processing-flow', {}), moduleId: 'before-generation' }
   const remaining = { source: 'entity', key: 'name' }
-  process.config.step = { ...process.config.step as object, contentInputs: [remaining, { source: { $instance: panel.templateId }, key: `${randomUUID()}:day` }] }
+  process.config = { step: { ...state.modules.find(m => m.moduleId === 'processing-flow')!.fields.find(f => f.kind === 'processor')!.templates.before[0].step, contentInputs: [remaining, { source: { $instance: panel.templateId }, key: `${randomUUID()}:day` }] } }
   const file: EntityFile = { format: 'chatsupi.entity', version: 1, content: { name: '旧实体', images: {}, modules: [
     template('world-books', { bookIds: [book.id, randomUUID()] }), panel, template('illustration', { presetId: randomUUID(), permanent: '油画' }),
     template('character-speech', { presetId: randomUUID(), voiceId: randomUUID(), speakers: [{ id: randomUUID(), name: '店长', aliases: '', voiceId: randomUUID() }] }), process,
@@ -356,7 +356,7 @@ test('旧文件缺资源只提示并跳过，保留可用选书、说话人和�
   await dialog.getByRole('button', { name: '创建实体与会话' }).click(); await expect(dialog).toHaveCount(0)
   const items = (await load()).entities.find(item => item.name === '旧实体')!.instances
   expect(items.map(i => i.config)).toMatchObject([{ bookIds: [book.id] }, { styleId: null }, { presetId: '', permanent: '油画' },
-    { presetId: null, voiceId: null, speakers: [{ name: '店长', voiceId: null }] }, { step: { contentInputs: [remaining] } }])
+    { presetId: null, voiceId: null, speakers: [{ name: '店长', voiceId: null }] }, { flow: { before: [{ step: { contentInputs: [remaining] } }] } }])
   const { templateId: instanceId, ...panelModule } = panel
   const oldScene: SceneFile = { format: 'chatsupi.scene', version: 1, content: { name: '旧场景', images: {}, background: '',
     members: [{ id: randomUUID(), name: '甲', instances: [] }], options: { memberFields: ['day'], instances: [{ ...panelModule, instanceId }] },

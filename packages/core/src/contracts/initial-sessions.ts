@@ -33,6 +33,7 @@ const entry = z.union([
 ])
 const uniqueIds = z.array(id).refine(items => new Set(items).size === items.length, '不能有重复 ID')
 const member = z.strictObject({
+  processingStates: z.record(id, z.record(id, z.boolean().nullable())).optional(),
   memberId: id.optional(), entries: z.array(entry), includedInstances: uniqueIds, instanceStates: z.record(id, z.boolean()),
   disabledTools: z.array(z.tuple([z.string(), id, z.string()])), readOnlyMemory: uniqueIds.optional(), hiddenMessages: uniqueIds.optional(),
   variableOverrides: z.record(id, z.strictObject({ user: z.string().optional(), char: z.string().optional() })),
@@ -52,7 +53,7 @@ export function initialImageIds({ initialSessions }: InitialContent) {
 }
 
 export function initialModuleIds(m: InitialSession['members'][number]) {
-  return [...m.includedInstances, ...Object.keys(m.instanceStates), ...Object.keys(m.variableOverrides), ...Object.keys(m.resourceSelections ?? {}),
+  return [...m.includedInstances, ...Object.keys(m.processingStates ?? {}), ...Object.keys(m.instanceStates), ...Object.keys(m.variableOverrides), ...Object.keys(m.resourceSelections ?? {}),
     ...m.readOnlyMemory ?? [], ...m.disabledTools.map(t => t[1]), ...m.entries.flatMap(e => e.source.kind === 'module' ? [e.source.instanceId] : [])]
 }
 
@@ -105,6 +106,8 @@ export function remapInitialSessions(items: InitialSession[], instances: Readonl
       if (m.memberId && members) m.memberId = members.get(m.memberId)!
       m.includedInstances = m.includedInstances.map(remap)
       m.instanceStates = keys(m.instanceStates)
+      if (m.processingStates) m.processingStates = Object.fromEntries(Object.entries(m.processingStates).map(([owner, overrides]) => [remap(owner),
+        Object.fromEntries(Object.entries(overrides).flatMap(([id, state]) => instances.has(id) ? [[remap(id), state]] : []))]))
       m.variableOverrides = keys(m.variableOverrides)
       if (m.resourceSelections) m.resourceSelections = keys(m.resourceSelections)
       if (m.readOnlyMemory) m.readOnlyMemory = m.readOnlyMemory.map(remap)

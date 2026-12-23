@@ -45,6 +45,5 @@ export function registerBuiltinModules(registry: ModuleRegistry, search: { readK
   if (draw) registry.register(illustration(draw))
   registry.register(outputCarrier)
   registry.register(regexProcessing)
-  registry.register(processingModule('before'))
-  registry.register(processingModule('after'))
+  registry.register(processingModule)
 }

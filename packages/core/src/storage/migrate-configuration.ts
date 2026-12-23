@@ -6,6 +6,7 @@ import { chatPreferencesSchema, connectionProvider, globalConfigurationSchema, t
 import { toolPreferenceKey } from '../contracts/tools'
 import type { ConfigFiles } from './config-files'
 import { migrateToolPreferences } from './migrate-tool-preferences'
+import { migrateProcessing } from './migrate-processing'
 import { migrateVoiceLibrary } from './migrate-voice-library'
 
 export function migrateConfiguration(db: Database.Database, files: ConfigFiles, initial: ModelSettings) {
@@ -14,6 +15,7 @@ export function migrateConfiguration(db: Database.Database, files: ConfigFiles, 
   if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings'").get()) migrateLayeredConfiguration(db, files, initial)
   migrateToolPreferences(db, files)
   const voiceLibraryComplete = migrateVoiceLibrary(db, files)
+  migrateProcessing(db, files)
   return { voiceLibraryComplete }
 }
 

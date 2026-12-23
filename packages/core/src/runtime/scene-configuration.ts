@@ -80,6 +80,7 @@ export function configureScene(store: ChatStore, base: ModuleRegistry, global: G
       context.includedInstances = context.includedInstances.filter(i => !removed.has(i))
       for (const key of removed) {
         delete context.instanceStates[key]
+        if (context.processingStates) delete context.processingStates[key]
         delete context.variableOverrides[key]
         if (context.resourceSelections) delete context.resourceSelections[key]
         if (context.readOnlyMemory) context.readOnlyMemory = context.readOnlyMemory.filter(id => id !== key)

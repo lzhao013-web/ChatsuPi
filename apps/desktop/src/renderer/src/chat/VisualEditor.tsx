@@ -41,7 +41,7 @@ export function VisualEditor({ sceneMemberFields, draft, value, change, reset }:
   return <div className="visual-editor">
     {sceneMemberFields ? <p className="hint">公共画面使用场景默认配置和公共状态，不随点名切换。立绘和动作由成员的视觉联动控制。</p> : <>
       <p className="hint">单聊中按从上到下的顺序，立绘、背景等各取首个命中值。可直接设规则，也可先做可复用的方案。图片来自「外观 → 图片素材」。</p>
-      <p className="hint">需要从回复判断表情？添加「应答后处理」，选择模型，将输出字段公开。也可让向导按一句描述配置。</p>
+      <p className="hint">需要从回复判断表情？在「处理流程」的主模型应答后添加「提取表情」，选择模型并公开表情。也可让向导按一句描述配置。</p>
     </>}
     {error && <p className="error-box">{error}</p>}
     <div className="flex justify-between"><strong>视觉方案 · {scenes.length}</strong><button type="button" className="text-button" onClick={() => {

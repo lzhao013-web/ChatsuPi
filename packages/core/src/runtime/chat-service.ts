@@ -1,8 +1,9 @@
 import { speakerSettings } from './scene-profile'
 import { visualAssets } from '../contracts/visuals'
 import { ProcessingStore } from '../storage/processing-store'
-import { configSchemaFor, type ProcessingAttempt, type ProcessingTrial } from '../contracts/processing'
-import { trialStep } from './processing'
+import { configSchemaFor, type FlowTrial, type ProcessingAttempt, type ProcessingDetail, type ProcessingTrial } from '../contracts/processing'
+import { trialStep, type ProcessingIO } from './processing'
+import { trialFlow } from './processing-trial'
 import { Scenes } from './scenes'
 import { InitialSessions } from './initial-sessions'
 import { SceneMemberActions } from './scene-member-actions'
@@ -65,7 +66,7 @@ export class ChatService {
   private readonly titles: SessionTitles
   private readonly tools: ToolStore
   private readonly status: StatusStore
-  private readonly trials = new Map<string, { controller: AbortController; done: Promise<ProcessingAttempt> }>()
+  private readonly trials = new Map<string, { controller: AbortController; done: Promise<ProcessingAttempt | ProcessingDetail> }>()
   private readonly statusDesigns = new Map<string, { controller: AbortController; done: Promise<import('../contracts/status-panel').StatusPanel> }>()
   readonly query: SessionQuery
   readonly entities: EntityManagement
@@ -153,16 +154,23 @@ export class ChatService {
     const detail = new ProcessingStore(this.store.db).detail(sessionId, runId)
     return { ...detail, requests: this.store.requests(runId) }
   }
-  trialProcessor(jobId: string, request: ProcessingTrial) {
+  private trial<T extends ProcessingAttempt | ProcessingDetail>(jobId: string, budget: ProcessingIO['budget'], run: (io: ProcessingIO) => Promise<T>) {
     if (this.trials.has(jobId)) throw new Error('试跑已开始')
+    const controller = new AbortController()
+    const done = run({ sessionId: jobId, prepare: this.dependencies.prepare, signal: controller.signal, budget,
+      startedAt: performance.now(), usage: { requests: 0, calls: 0, milliseconds: 0 }, changed: () => {} }).finally(() => this.trials.delete(jobId))
+    this.trials.set(jobId, { controller, done })
+    return done
+  }
+  trialFlow(jobId: string, request: FlowTrial) {
+    const global = this.store.configs.global()
+    return this.trial(jobId, global.runBudget, io => trialFlow(request, global, io))
+  }
+  trialProcessor(jobId: string, request: ProcessingTrial) {
     const { step } = configSchemaFor(request.stage).parse({ step: request.step }), global = this.store.configs.global()
     const { model, profile, connection } = resolveSessionSettings(global, { modelProfileId: step.model ?? request.modelId, userPersonaId: null, workspaceDirectory: null })
-    const controller = new AbortController()
     const p = { step, id: jobId, name: '试跑此步', stage: request.stage, profileId: profile.id, modelName: `${profile.name} · ${profile.modelId}`, connectionName: connection.name, model, connection }
-    const done = trialStep(p, request.sample, {
-      sessionId: jobId, prepare: this.dependencies.prepare, signal: controller.signal, budget: global.runBudget, startedAt: performance.now(), usage: { requests: 0, calls: 0, milliseconds: 0 }, changed: () => {},
-    }).finally(() => this.trials.delete(jobId))
-    this.trials.set(jobId, { controller, done }); return done
+    return this.trial(jobId, global.runBudget, io => trialStep(p, request.sample, io))
   }
   cancelProcessorTrial(id: string) { this.trials.get(id)?.controller.abort() }
   panelDraftOwner(sessionId: string): string {
@@ -461,7 +469,13 @@ export class ChatService {
         if (!session.context.includedInstances.includes(command.instanceId)) throw new Error('请先纳入该实例')
         const shared = session.scene?.options?.instances?.find(i => i.instanceId === command.instanceId)
         if (shared && this.dependencies.registry.scenePolicy(shared) === 'separate') throw new Error('公共画面请在场景设置中调整')
-        if (command.state === 'default') delete session.context.instanceStates[command.instanceId]
+        if (command.stepId) {
+          const instance = this.scenes.speaker(session).instances.find(i => i.instanceId === command.instanceId)
+          if (!instance || !forSession(session).processors(instance).some(n => n.id === command.stepId)) throw new Error('处理步骤不存在，请重新加载')
+          const overrides = (session.context.processingStates ??= {})[command.instanceId] ??= {}
+          if (command.state === 'default') delete overrides[command.stepId]
+          else overrides[command.stepId] = command.state === 'enabled'
+        } else if (command.state === 'default') delete session.context.instanceStates[command.instanceId]
         else session.context.instanceStates[command.instanceId] = command.state === 'enabled'
         this.store.saveSession(session); break
       }

@@ -1,7 +1,7 @@
 import { savedModelReply, type CompiledContext, type Entity, type Session } from '../contracts/chat'
 import type { RunBudget } from '../contracts/configuration'
 import type { FrozenStep, ProcessingResume } from '../contracts/processing-resume'
-import type { FieldValue, ProcessingDetail, ProcessingSummary } from '../contracts/processing'
+import { configuredSteps, type FieldValue, type ProcessingDetail, type ProcessingSummary } from '../contracts/processing'
 import type { ChatStore } from '../storage/chat-store'
 import { ProcessingStore } from '../storage/processing-store'
 import { requestFields } from '../pi/messages'
@@ -10,7 +10,10 @@ import type { PrepareModel } from './chat-dependencies'
 
 export function previousFields(store: ProcessingStore, plan: FrozenStep[], compiled: CompiledContext, session: Session, entity: Entity) {
   const previous: Record<string, FieldValue> = {}
-  const requested = plan.flatMap(p => [...p.step.fields, ...(p.step.condition ? [p.step.condition] : [])]).filter(f => f.previous && entity.instances.some(i => i.instanceId === f.source.$instance))
+  const refs = plan.flatMap(p => [...p.step.fields, ...(p.step.condition ? [p.step.condition] : [])]).filter(f => f.previous)
+  if (!refs.length) return previous
+  const sources = new Set(entity.instances.flatMap(i => configuredSteps(i.config).map(n => n.id)))
+  const requested = refs.filter(f => sources.has(f.source.$instance))
   if (!requested.length) return previous
   const effective = new Set(compiled.items.flatMap(i => i.source.kind === 'message' && !i.excluded ? [i.source.messageId] : []))
   for (const m of session.messages.toReversed()) {
@@ -21,6 +24,29 @@ export function previousFields(store: ProcessingStore, plan: FrozenStep[], compi
   }
   return previous
 }
+export async function processBefore(plan: FrozenStep[], compiled: CompiledContext, session: Session, userId: string | null, work: Work, io: ProcessingIO) {
+  for (const p of plan.filter(p => p.stage === 'before')) {
+    const material = selectMaterial(p.step, compiled, session, userId)
+    const attempt = await runStep(p, work, material, '', io, (a, fields) => projectFields(compiled, p, material, a, fields))
+    if (attempt.state === 'failed') return attempt
+  }
+}
+
+export async function processAfter(steps: ProcessingResume['steps'], work: Work, io: ProcessingIO) {
+  for (const { p, material } of steps) {
+    const old = work.detail.attempts.findLast(a => a.instanceId === p.id)
+    if (old?.state === 'done' || old?.state === 'skipped') continue
+    const draft = draftText(work.detail, p.id)
+    const attempt = await runStep(p, work, material, draft, io, (a, fields) => {
+      const f = p.step.outputs.find(f => f.to === 'draft')
+      if (f) a.changes.push({ label: '定稿正文', before: draft, after: String(fields[f.key]) })
+    })
+    // 下游当前稿必须来自成功的定稿步骤。补跑时从失败处继续，而不是采用基于旧稿的结果。
+    if (attempt.state === 'failed' && hasDraft(p)) break
+  }
+  return adoptedSteps(work.detail).filter(a => a.stage === 'after' && a.state === 'failed')
+}
+
 export class ProcessingTurn {
   readonly io: ProcessingIO
   readonly data: ProcessingStore
@@ -51,24 +77,11 @@ export class ProcessingTurn {
     this.data.save(this.runId, summary, this.detail)
   }
   async before(plan: FrozenStep[], compiled: CompiledContext, session: Session, userId: string | null) {
-    for (const p of plan.filter(p => p.stage === 'before')) {
-      const material = selectMaterial(p.step, compiled, session, userId)
-      const a = await runStep(p, this.work, material, '', this.io, (a, fields) => projectFields(compiled, p, material, a, fields))
-      if (a.state === 'failed') throw new Error(`输入准备失败，主模型尚未收到请求。「${p.name}」：${a.note}`)
-    }
+    const failure = await processBefore(plan, compiled, session, userId, this.work, this.io)
+    if (failure) throw new Error(`输入准备失败，主模型尚未收到请求。「${failure.name}」：${failure.note}`)
   }
-  async after(steps: ProcessingResume['steps']) {
-    for (const { p, material } of steps) {
-      const old = this.detail.attempts.findLast(a => a.instanceId === p.id)
-      if (old?.state === 'done' || old?.state === 'skipped') continue
-      const draft = draftText(this.detail, p.id)
-      const attempt = await runStep(p, this.work, material, draft, this.io, (a, fields) => {
-        const f = p.step.outputs.find(f => f.to === 'draft'); if (f) a.changes.push({ label: '定稿正文', before: draft, after: String(fields[f.key]) })
-      })
-      // 下游当前稿必须来自成功的定稿步骤。补跑时从失败处继续，而不是采用基于旧稿的结果。
-      if (attempt.state === 'failed' && hasDraft(p)) break
-    }
-    return adoptedSteps(this.detail).filter(a => a.stage === 'after' && a.state === 'failed')
+  after(steps: ProcessingResume['steps']) {
+    return processAfter(steps, this.work, this.io)
   }
   finalize(raw = false) {
     if (raw) this.detail.adoptedRaw = true

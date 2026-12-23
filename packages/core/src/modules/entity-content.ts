@@ -1,9 +1,10 @@
+import { stepEnabled } from '../contracts/processing'
 import { allowsImage } from '../contracts/illustration'
 import type { ModuleEntry, ModuleInstance, SessionContext, VariableName } from '../contracts/chat'
 import { contentRefKey, type ContentDraft, type ContentItem, type ContentKind, type ContentRef, type ContentResult, type ContentValue, type EntityContentReader, type ReplyResource } from '../contracts/entity-content'
 
 /** 贡献正文与名称引用由宿主应用会话覆盖。普通值来自模块显式声明的只读输出。 */
-export type PublishedContent = { key: string; label: string } & (ContentValue | { kind: ContentKind; issue: string } | { kind: 'text'; contribution: string } | { kind: 'text'; variable: VariableName })
+export type PublishedContent = { key: string; label: string; step?: { id: string; enabled: boolean } } & (ContentValue | { kind: ContentKind; issue: string } | { kind: 'text'; contribution: string } | { kind: 'text'; variable: VariableName })
 export interface ContentProvider {
   items: PublishedContent[]
   context: (key: string) => { text: string; sourceDisabled?: true } | undefined
@@ -32,9 +33,10 @@ export function entityContentReader(entity: ContentDraft, context: SessionContex
       const source = provider(instance)
       if (!source) continue
       const { instanceId } = instance
-      for (const item of source.items) add({ source: { $instance: instanceId }, key: item.key }, item.kind, `${instance.name} · ${item.label}`, () => {
+      for (const item of source.items) add({ source: { $instance: item.step?.id ?? instanceId }, key: item.key }, item.kind, `${instance.name} · ${item.label}`, () => {
         if (context && !context.includedInstances.includes(instanceId)) return { issue: '来源模块未纳入此会话' }
         if (!(context?.instanceStates[instanceId] ?? instance.enabled)) return { issue: '来源模块已停用' }
+        if (item.step && !stepEnabled(context?.processingStates, instanceId, item.step)) return { issue: '来源步骤未启用' }
         if ('issue' in item) return { issue: item.issue }
         if ('contribution' in item) {
           const entry = context?.entries.find((e): e is ModuleEntry => e.source.kind === 'module' && e.source.instanceId === instanceId && e.source.contributionId === item.contribution)

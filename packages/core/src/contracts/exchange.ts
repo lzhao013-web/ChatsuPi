@@ -1,5 +1,6 @@
 import { instanceSchema, memberProfileSchema, sceneOptionsSchema } from './conversation'
 import { z } from 'zod'
+import { mergeProcessing, migrateParticipation, type FlowMigration } from './processing-migration'
 import { appearanceImageIds, entityAppearanceSchema } from './appearance'
 import { characterConfigSchema, moduleFieldValues, type CharacterProfile } from './character'
 import { replyDisplayModeSchema } from './configuration'
@@ -17,7 +18,7 @@ export { portableImagePreset, sceneFileInstances, shareImport, shareReferences, 
 const version = z.literal(1)
 export const nativeFileSchema = z.discriminatedUnion('format', [
   z.strictObject({ format: z.literal('chatsupi.character'), version, content: characterConfigSchema }),
-  z.strictObject({ format: z.literal('chatsupi.preset'), version, content: presetContentSchema }),
+  z.strictObject({ format: z.literal('chatsupi.preset'), version, content: presetContentSchema.overwrite(content => ({ ...content, modules: mergeProcessing(content.modules) })) }),
 ])
 export type NativeFile = z.infer<typeof nativeFileSchema>
 
@@ -57,6 +58,11 @@ export const entityFileSchema = z.strictObject({
   try { checkInitialSessions(content.initialSessions ?? [], new Map([[undefined, new Set(content.modules.map(m => m.templateId))]]), false) }
   catch (error) { ctx.addIssue({ code: 'custom', message: String(error) }) }
   if (new Set(content.modules.map(item => item.templateId)).size !== content.modules.length) ctx.addIssue({ code: 'custom', message: '文件中的模块条目 ID 重复。' })
+}).overwrite(file => {
+  const migrations: FlowMigration[] = []
+  file.content.modules = mergeProcessing(file.content.modules, migrations)
+  for (const session of file.content.initialSessions ?? []) for (const member of session.members) migrateParticipation(member, migrations)
+  return file
 })
 export type EntityFile = z.infer<typeof entityFileSchema>
 export function unpackEntityImages({ appearance, imageLibrary, images }: EntityFile['content']) {
@@ -105,6 +111,14 @@ export const sceneFileSchema = z.strictObject({ format: z.literal('chatsupi.scen
   const instances = sceneFileInstances(content)
   if (new Set(instances.map(i => i.instanceId)).size !== instances.length) ctx.addIssue({ code: 'custom', message: '场景文件中的模块实例 ID 重复。' })
   if (new Set(content.members.map(m => m.id)).size !== content.members.length) ctx.addIssue({ code: 'custom', message: '场景成员不能重复。' })
+}).overwrite(file => {
+  const migrations: FlowMigration[] = []
+  for (const member of file.content.members) {
+    member.instances = mergeProcessing(member.instances, migrations)
+    if (member.profile?.instances) member.profile.instances = mergeProcessing(member.profile.instances, migrations)
+  }
+  for (const session of file.content.initialSessions ?? []) for (const member of session.members) migrateParticipation(member, migrations)
+  return file
 })
 export type SceneFile = z.infer<typeof sceneFileSchema>
 export const sceneExportRequestSchema = z.strictObject({ format: z.literal('chatsupi.scene'), sceneId: z.uuid() })

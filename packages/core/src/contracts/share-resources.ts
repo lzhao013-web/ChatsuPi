@@ -7,7 +7,7 @@ import type { ModuleDescriptor } from './presets'
 import { worldBookIds } from './world-books'
 import { panelUpdateModeSchema } from './status-panel'
 import { speechSpeakerSchema } from './speech'
-import { processingStepSchema, type ProcessingStep } from './processing'
+import { flowNodes, processingFlowSchema, type ProcessingStep } from './processing'
 import type { ImagePreset } from './illustration'
 
 type SceneSource = Pick<SceneFile['content'], 'members' | 'options'>
@@ -137,10 +137,12 @@ export function shareReferences(content: Source, catalog: ModuleDescriptor[], di
           break
         }
         case 'processor': {
-          const step = processingStepSchema.parse(value)
-          const save = () => { config[field] = step }
-          processors.push({ step, name: item.name, save })
-          single('models', step.model, id => { step.model = id; save() })
+          const flow = processingFlowSchema.parse(value)
+          const save = () => { config[field] = flow }
+          for (const { step, name } of flowNodes(flow)) {
+            processors.push({ step, name, save })
+            single('models', step.model, id => { step.model = id; save() })
+          }
           break
         }
       }

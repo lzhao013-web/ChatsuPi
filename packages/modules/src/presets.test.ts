@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { entityFileSchema } from '@chatsupi/core/exchange'
-import { processingStepSchema } from '@chatsupi/core/processing'
+import { processingFlowSchema } from '@chatsupi/core/processing'
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { ModuleRegistry } from '@chatsupi/core/modules'
@@ -35,10 +35,13 @@ describe('全局预设模板', () => {
     const preset = { id: randomUUID(), revision: 1, name: '编辑室导出', description: '', modules: templatesFromInstances(original) }
     const copy = instantiatePreset(clonePreset(preset, '副本'))
     expect(original.map(i => i.instanceId)).not.toEqual(copy.map(i => i.instanceId))
-    const [, brief, proof, final] = copy
-    expect(processingStepSchema.parse(brief.config.step).fields[0].source.$instance).toBe(proof.instanceId)
-    expect(processingStepSchema.parse(proof.config.step).fields[0].source.$instance).toBe(brief.instanceId)
-    expect(processingStepSchema.parse(final.config.step).condition?.source.$instance).toBe(proof.instanceId)
+    expect(copy.map(i => i.moduleId)).toEqual(['context-text', 'processing-flow'])
+    const { before: [brief], after: [proof, final] } = processingFlowSchema.parse(copy[1].config.flow)
+    expect(brief.id).not.toBe(processingFlowSchema.parse(original[1].config.flow).before[0].id)
+    expect(brief.step.fields[0].source.$instance).toBe(proof.id)
+    expect(proof.step.fields[0].source.$instance).toBe(brief.id)
+    expect(final.step.condition?.source.$instance).toBe(proof.id)
+    registry().validate(copy)
   })
   it('模板顶层不接受会话数据、人设正文、目录或凭据', () => {
     for (const key of ['messages', 'settings', 'workspaceDirectory', 'userPersonaId', 'apiKey', 'grants']) {
@@ -72,10 +75,13 @@ describe('全局预设模板', () => {
 describe('模块目录契约', () => {
   it('模块拥有唯一默认配置和可序列化表单描述，列表改动不改变注册内容', () => {
     const modules = registry(), first = modules.list()
-    expect(first.map(item => item.moduleId)).toEqual(expect.arrayContaining(['before-generation', 'after-response', 'visual-link']))
-    expect(first).toHaveLength(15)
+    expect(first.map(item => item.moduleId)).toEqual(expect.arrayContaining(['processing-flow', 'visual-link']))
+    expect(first.find(m => m.moduleId === 'processing-flow')?.repeatable).toBe(false)
+    expect(first).toHaveLength(14)
     for (const item of first) {
-      expect(Object.keys(item.defaultConfig).sort()).toEqual(item.fields.map((field) => field.key).sort())
+      // 语音预设缺省时跟随全局默认，显式 null 表示不选用预设。
+      const fields = item.fields.filter(field => field.kind !== 'speech-preset')
+      expect(Object.keys(item.defaultConfig).sort()).toEqual(fields.map(field => field.key).sort())
       expect(JSON.parse(JSON.stringify(item))).toEqual(item)
       modules.validate([{ instanceId: randomUUID(), moduleId: item.moduleId, name: item.name, enabled: true, configVersion: item.configVersion, config: item.defaultConfig }])
     }

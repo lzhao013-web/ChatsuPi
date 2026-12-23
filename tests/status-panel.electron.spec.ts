@@ -1516,10 +1516,10 @@ test('选项读取定稿而非候选稿，已发生的动作只结算一次，�
   const { global, currentEntity: entity, modules } = await load()
   global.statusPanels![0].modelActions = ['chat.send']
   await command({ type: 'global.save', config: global })
-  const after = modules.find(({ moduleId }) => moduleId === 'after-response')!
+  const after = modules.find(({ moduleId }) => moduleId === 'processing-flow')!
   entity!.instances.push({ instanceId: randomUUID(), moduleId: after.moduleId, name: '改写候选稿', enabled: true, configVersion: after.configVersion,
-    config: { step: { instruction: '按既定结果完成定稿', privateText: '', model: null, triggers: ['send'], condition: null, user: true,
-      history: 0, modules: [], raw: true, draft: false, fields: [], outputs: [{ key: '定稿', type: 'text', to: 'draft', retain: false }] } } })
+    config: { flow: { before: [], after: [{ id: randomUUID(), name: '定稿', enabled: true, step: { instruction: '按既定结果完成定稿', privateText: '', model: null, triggers: ['send'], condition: null, user: true,
+      history: 0, modules: [], raw: true, draft: false, fields: [], outputs: [{ key: '定稿', type: 'text', to: 'draft', retain: false }] } }] } } })
   await command({ type: 'entity.save', ...entity!, confirmedRemovedIds: [], confirmedSessionIds: [] })
   const instanceId = entity!.instances.at(-1)!.instanceId
   if (!(await load()).session!.context.includedInstances.includes(instanceId)) await command({ type: 'module.include', ...await target(), instanceId })

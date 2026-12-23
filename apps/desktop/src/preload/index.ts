@@ -40,6 +40,7 @@ const chat: ChatApi = {
   stopRegexProcessing: () => invoke(chatChannels.stopRegexProcessing),
   processingDetail: (sessionId, runId) => invoke(chatChannels.processingDetail, sessionId, runId),
   trialProcessor: (id, request) => invoke(chatChannels.trialProcessor, id, request),
+  trialFlow: (id, request) => invoke(chatChannels.trialFlow, id, request),
   cancelProcessorTrial: id => invoke(chatChannels.cancelProcessorTrial, id),
   previewEntityContent: (draft, refs, selections) => invoke(chatChannels.previewEntityContent, draft, refs, selections),
   statusDesignCharacters: () => invoke(chatChannels.statusDesignCharacters),

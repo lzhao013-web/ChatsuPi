@@ -54,6 +54,7 @@ export interface CustomEntry {
 export type ContextEntry = ModuleEntry | MessageEntry | CustomEntry
 export interface SessionContext {
   compression?: import('./compression').CompressionState
+  processingStates?: import('./processing').ProcessingStates
   hiddenMessages?: string[]
   knownAtDeparture?: string[]
   entries: ContextEntry[]; instanceStates: Record<string, boolean>

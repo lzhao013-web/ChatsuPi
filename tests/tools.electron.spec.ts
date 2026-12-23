@@ -2119,7 +2119,7 @@ test('视觉联动：向导查询、处理模型与设计合并试演，批准�
   const result = await decideSetting(guide.id, true)
   const data = JSON.parse(JSON.parse(result.toolCalls.at(-1)!.result).content[0].text)
   expect(data.existing).toBeNull(); expect(data.fields[0].label).toBe('实体名称')
-  data.optionalExtractor.config.step.model = result.global.defaultModelProfileId
+  data.optionalExtractor.config.flow.after[0].step.model = result.global.defaultModelProfileId
   data.append.config.design = data.example
   const append = (value: unknown) => ({ op: 'append', path: data.path, value })
   const invalid = await proposeSetting(guide.id, { scope: 'entity', target: entity.id, edits: [append(data.append)] })
@@ -2141,8 +2141,9 @@ test('视觉联动：向导查询、处理模型与设计合并试演，批准�
   await captureWindow(app, test.info().outputPath('guide-visual-trial.png'))
   await decideSetting(guide.id, true)
   const saved = (await load(id)).currentEntity!, link = saved.instances.find(i => i.moduleId === 'visual-link')!
-  const source = saved.instances.find(i => i.moduleId === 'after-response')!
-  expect(link.config.design).toMatchObject({ rules: [{ when: [{ ref: { source: { $instance: source.instanceId } } }] }] })
+  const source = saved.instances.find(i => i.moduleId === 'processing-flow')!
+  const extractor = (source.config.flow as import('@chatsupi/core/processing').ProcessingFlow).after[0]
+  expect(link.config.design).toMatchObject({ rules: [{ when: [{ ref: { source: { $instance: extractor.id } } }] }] })
   const path = ['instances', link.instanceId, 'config', 'design', 'rules', '0', 'set', 'motion']
   await proposeSetting(guide.id, { scope: 'entity', target: entity.id, edits: [setField(path, 'float')] })
   expect((await waiting(guide.id)).changePreview).toMatchObject({ visualTrial: { design: { rules: [{ set: { motion: 'float' } }] } } })

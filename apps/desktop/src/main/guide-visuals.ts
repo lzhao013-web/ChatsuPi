@@ -3,7 +3,7 @@ import { isMemberStatusField } from '@chatsupi/core/status-panel'
 import { contentRefKey, type ContentDraft } from '@chatsupi/core/entity-content'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { ToolError, type ModuleRegistry } from '@chatsupi/core/modules'
-import { configSchemaFor } from '@chatsupi/core/processing'
+import { processingFlowId, processingFlowSchema } from '@chatsupi/core/processing'
 import { acceptsCondition, operatorLabels, visualAssets, visualDesignSchema, visualOptions, visualReferences, type VisualTrialData } from '@chatsupi/core/visuals'
 
 function conditions(registry: ModuleRegistry, draft: ContentDraft, personal?: string[]) {
@@ -26,16 +26,19 @@ export function inspectVisualLink(registry: ModuleRegistry, draft: ContentDraft,
     example: { scenes: [], rules: [{ name: '环境', when: [], set: { effect: 'lights' } }] },
     usage: '只调整公共背景、配色、特效和过渡。复制 fields 的 ref，已有实例只 set 指定 path 的设计，否则补齐 append.config.design 后追加到 path。',
   }
-  const extractor = newInstance('after-response', '$new:表情')
-  const { step } = configSchemaFor('after').parse(extractor.config)
-  extractor.config = { step: { ...step, history: 0, user: false, instruction: '仅根据原答判断表情，输出微笑、平静或惊讶。', outputs: [{ key: '表情', type: 'text', to: 'field', retain: false, publish: true }] } }
+  const flow = draft.instances.find(i => i.moduleId === processingFlowId)
+  const field = registry.list().find(m => m.moduleId === processingFlowId)?.fields.find(f => f.kind === 'processor')
+  const template = field?.templates.after.find(t => t.name === '提取表情')
+  if (!template) throw new ToolError('缺少表情提取步骤模板')
+  const extractor = { ...template, id: '$new:表情', enabled: true }
   return {
     fields, library, operators: operatorLabels, options: visualOptions, portraitMode: draft.appearance?.portraitLayout?.mode ?? 'sidecard',
     existing: link ?? null, path: link ? ['instances', link.instanceId, 'config', 'design'] : ['instances'],
     ...(!link && { append: newInstance('visual-link', '$new:联动') }),
-    optionalExtractor: extractor,
-    example: { scenes: [{ name: '晴天', set: { effect: 'lights' } }], rules: [{ name: '微笑时靠近', scene: '晴天', when: [{ ref: { source: { $instance: extractor.instanceId }, key: '表情' }, op: 'eq', value: '微笑' }], set: { motion: 'close', ...(library[0] && { portrait: { $image: library[0].id } }) } }] },
-    usage: '已有实例仅 set 指定 path 的设计，保留其余规则。否则复制 append 对象，填 config.design 后追加到 instances。优先复制 fields 的 ref。仅在需要新增模型请求且用户同意时才一并追加 optionalExtractor，按需改指令和输出，step.model 可填全局模型配置 ID 或 null 跟随会话。示例用的 $new:表情 只在同一提议追加该处理器时可用。',
+    extractorPath: flow ? ['instances', flow.instanceId, 'config', 'flow', 'after'] : ['instances'],
+    optionalExtractor: flow ? extractor : { ...newInstance(processingFlowId, '$new:流程'), config: { flow: { before: [], after: [extractor] } } },
+    example: { scenes: [{ name: '晴天', set: { effect: 'lights' } }], rules: [{ name: '微笑时靠近', scene: '晴天', when: [{ ref: { source: { $instance: extractor.id }, key: '表情' }, op: 'eq', value: '微笑' }], set: { motion: 'close', ...(library[0] && { portrait: { $image: library[0].id } }) } }] },
+    usage: '已有实例仅 set 指定 path 的设计，保留其余规则。否则复制 append 对象，填 config.design 后追加到 instances。优先复制 fields 的 ref。仅在需要新增模型请求且用户同意时才将 optionalExtractor 追加到 extractorPath，按需改指令和输出，step.model 可填全局模型配置 ID 或 null 跟随会话。示例用的 $new:表情 只在同一提议追加该处理器时可用。',
   }
 }
 
@@ -45,7 +48,7 @@ export function prepareVisualLink(registry: ModuleRegistry, global: GlobalConfig
   const [link] = links
   if (!link) return
   const before = previous.instances.find(i => i.instanceId === link.instanceId)
-  if (isDeepStrictEqual(before, link) && isDeepStrictEqual(previous.imageLibrary, next.imageLibrary) && isDeepStrictEqual(previous.instances.filter(i => i.moduleId === 'after-response'), next.instances.filter(i => i.moduleId === 'after-response'))) return
+  if (isDeepStrictEqual(before, link) && isDeepStrictEqual(previous.imageLibrary, next.imageLibrary) && isDeepStrictEqual(previous.instances.filter(i => i.moduleId === processingFlowId), next.instances.filter(i => i.moduleId === processingFlowId))) return
   const notices: string[] = []
   const changedDesign = !isDeepStrictEqual(before?.config, link.config)
   const parsed = visualDesignSchema.safeParse(link.config.design)
@@ -71,9 +74,10 @@ export function prepareVisualLink(registry: ModuleRegistry, global: GlobalConfig
       notices.push(`「${rule.name}」的 ${test.ref.key} 将不可用。`)
     }
   }
-  for (const i of next.instances) {
-    if (i.moduleId !== 'after-response' || !fields.some(f => typeof f.ref.source === 'object' && '$instance' in f.ref.source && f.ref.source.$instance === i.instanceId)) continue
-    const { step } = configSchemaFor('after').parse(i.config)
+  const flow = next.instances.find(i => i.moduleId === processingFlowId)
+  for (const i of flow ? processingFlowSchema.parse(flow.config.flow).after : []) {
+    if (!fields.some(f => typeof f.ref.source === 'object' && '$instance' in f.ref.source && f.ref.source.$instance === i.id)) continue
+    const { step } = i
     const model = global.models.find(m => m.id === step.model)
     if (step.model && !model) throw new ToolError(`请为「${i.name}」选择有效的处理模型。`)
     notices.push(`「${i.name}」启用后会额外请求${model ? `模型「${model.name}」· ${global.connections.find(c => c.id === model.connectionId)?.name}` : '会话模型'}，按步骤配置发送材料，可能产生费用。`)

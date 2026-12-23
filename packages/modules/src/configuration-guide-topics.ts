@@ -157,7 +157,7 @@ export const guideTopics = [
       '在单聊或多人会话的「会话设置 → 对话显示」上传背景图并保存，只影响该会话，优先于视觉联动。点「恢复跟随实体」或「恢复跟随场景」再保存可恢复自动换图。',
       '先用 inspect_app_settings 查 entity / visualLink 的 value，公共环境查 scene / visualLink。按 fields 的 ref 和 library 的视觉素材 ID 设计，不从聊天正文猜状态。schema 查结构。场景联动控制环境，成员联动控制自己的立绘和动作。',
       '每个对象最多一份联动。每条规则的条件须同时成立，各画面项目分别取首条命中的有效值。特例在前，通用规则在后。规则中的单项设置覆盖方案。优先用已有公开字段，如面板的天气。',
-      '缺少表情字段时，先询问是否同意应答后处理的额外请求、发送材料和模型。用 global / models 的 list 查模型配置 ID；step.model 为 null 跟随会话。可复制 optionalExtractor，公开表情输出给联动，不必同时保留给后续回合。',
+      '缺少表情字段时，先询问是否同意「处理流程」的额外请求、发送材料和模型。用 global / models 的 list 查模型配置 ID，step.model 为 null 跟随会话。把 optionalExtractor 追加到 extractorPath，公开表情输出给联动，不必同时保留给后续回合。',
       '用 update_app_settings 按返回的 path 改设计并保留旧规则；未装配时补齐 append.config.design 再追加。新处理器与引用它的规则可同一提议用 $new:别名。批准前可试演；指定已有单聊时还须 module.include 新联动及来源实例。',
       '画面没切换先查来源是否生效、固定项、素材的「视觉展示」和立绘布局。仅侧卡模式须打开侧卡，窄窗口可能收起立绘。不要为展示立绘擅改布局或开启绘图参考。',
     ],
@@ -245,10 +245,10 @@ export const guideTopics = [
     ],
   },
   {
-    topic: 'processing', title: '正则、发送前处理与应答后处理', keywords: '定稿 改写 隐藏 原答 处理器 预处理 后处理',
+    topic: 'processing', title: '正则与处理流程', keywords: '定稿 改写 隐藏 原答 处理器 预处理 后处理',
     lines: [
       '确定的文字替换优先用 regex-processing。例：只在界面隐藏模型回复里的摘要，选「仅显示」；若要减少下次输入，另选「仅下次发送」或两者。两条路径各自从原文处理，不改消息原文和历史快照。可用样本在本机测试规则。',
-      '需要模型判断再用 before-generation 或 after-response。一份实例一步，阶段内按装配顺序执行。前处理可临时替换本次输入或历史，后处理可改写正式正文、显示附文或只产出字段。例：“仅在校对发现事实不一致时执行定稿。”',
+      '需要模型判断时使用唯一的 processing-flow 模块。按序向 config.flow.before 或 after 添加 {id, name, enabled, step}，新增步骤用 $new:别名 作为独立 ID。字段来源 $instance 指步骤 ID。before 在主模型应答前准备本轮输入，after 在应答后改写正文、显示附文或只产出字段。例：“仅在校对发现事实不一致时执行定稿。”',
       '查 catalog / modules 的 value，按表单选择材料、触发条件、模型和输出。处理会把所选材料发给对应模型，可能增加费用，共用本轮请求和时间预算。只给处理器不等于只在本机。公开给视觉联动与供以后回合引用是不同开关。',
       '「处理记录」可核对步骤、改动与跳过原因。定稿失败时可只重试定稿或采用原答，不必重跑主生成和工具。',
     ],

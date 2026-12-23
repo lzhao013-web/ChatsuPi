@@ -3,7 +3,7 @@ import { z } from 'zod'
 import type { CompiledContext, ContextItem, Entity, ResultTarget, Session } from '../contracts/chat'
 import { resolveSessionSettings, type GlobalConfiguration, type RunBudget } from '../contracts/configuration'
 import type { FrozenStep, StepMaterial } from '../contracts/processing-resume'
-import { destinations, type FieldRef, type FieldValue, type Material, type PlannedStep, type ProcessingAttempt, type ProcessingDetail, type ProcessingStep, type ProcessingSummary } from '../contracts/processing'
+import { destinations, stepEnabled, type FieldRef, type FieldValue, type Material, type PlannedStep, type ProcessingContribution, type ProcessingAttempt, type ProcessingDetail, type ProcessingStep, type ProcessingSummary } from '../contracts/processing'
 import type { ModuleRegistry } from '../modules/registry'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
 import type { PrepareModel } from './chat-dependencies'
@@ -17,16 +17,19 @@ export interface ProcessingIO {
 export const usedBudget = (io: ProcessingIO): Usage => ({ ...io.usage, milliseconds: Math.floor(performance.now() - io.startedAt) })
 type Apply = (a: ProcessingAttempt, fields: Record<string, FieldValue>) => void
 
+export function freezeNode(node: ProcessingContribution, global: GlobalConfiguration, settings: Session['settings']): FrozenStep {
+  if (node.step.contentInputs?.length && !node.sources?.length) throw new Error(`「${node.name}」的公开内容未能读取，请检查来源。`)
+  const modelProfileId = node.step.model ?? settings.modelProfileId
+  if (!global.models.some(m => m.id === modelProfileId)) throw new Error(`「${node.name}」引用的模型配置已不存在，请重新选择处理模型。`)
+  const { model, connection, profile } = resolveSessionSettings(global, { ...settings, modelProfileId })
+  return { ...node, profileId: profile.id, modelName: `${profile.name} · ${profile.modelId}`, connectionName: connection.name, model, connection }
+}
 export function processingPlan(entity: Entity, session: Session, registry: ModuleRegistry, global: GlobalConfiguration): FrozenStep[] {
   return entity.instances.flatMap(instance => {
     if (!session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) return []
-    const definition = registry.processor(instance)
-    if (!definition) return []
-    const modelProfileId = definition.step.model ?? speakerSettings(session).modelProfileId
-    if (!global.models.some(m => m.id === modelProfileId)) throw new Error(`「${instance.name}」引用的模型配置已不存在，请重新选择处理模型。`)
-    const { model, connection, profile } = resolveSessionSettings(global, { ...session.settings, modelProfileId })
-    return [{ ...definition, id: instance.instanceId, name: instance.name, profileId: profile.id, modelName: `${profile.name} · ${profile.modelId}`, connectionName: connection.name, model, connection }]
-  }).sort((a, b) => Number(a.stage === 'after') - Number(b.stage === 'after'))
+    return registry.processors(instance).filter(node => stepEnabled(session.context.processingStates, instance.instanceId, node))
+      .map(node => freezeNode(node, global, speakerSettings(session)))
+  })
 }
 export const fieldId = (ref: FieldRef) => JSON.stringify([ref.source.$instance, ref.key])
 export const hasDraft = (p: PlannedStep) => p.step.outputs.some(f => f.to === 'draft')

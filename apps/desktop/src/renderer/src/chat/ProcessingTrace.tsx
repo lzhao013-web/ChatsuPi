@@ -42,7 +42,7 @@ function TraceRow({ name, state, status, note, children }: {
   </li>
 }
 
-function StepBody({ a, requests }: { a: ProcessingAttempt; requests: RequestSnapshot[] }) {
+export function StepBody({ a, requests }: { a: ProcessingAttempt; requests: RequestSnapshot[] }) {
   const wire = requests.find(r => r.sequence === a.request), values = a.outputs
   return <>
     <p className="processor-metrics">{a.connection} / {a.profile}{a.milliseconds !== undefined && ` · ${(a.milliseconds / 1000).toFixed(1)} 秒`}{a.tokens && ` · 输入 ${a.tokens.input} / 输出 ${a.tokens.output} Token`}</p>

@@ -1,4 +1,4 @@
-import type { ProcessingAttempt, ProcessingTrial, ProcessingDetail } from './processing'
+import type { FlowTrial, ProcessingAttempt, ProcessingTrial, ProcessingDetail } from './processing'
 import { z } from 'zod'
 import { entityFileSchema, sceneFileSchema, type NativeExportRequest } from './exchange'
 import { customMacrosSchema, initialActionSchema, sessionTitleSchema, type InitialSummary } from './initial-sessions'
@@ -237,7 +237,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
     }).optional(),
   }),
   z.object({ type: z.literal('module.include'), ...memberTarget, instanceId: id, mode: moduleModeSchema.optional() }).strict(),
-  z.object({ type: z.literal('module.state'), ...memberTarget, instanceId: id, state: z.enum(['default', 'enabled', 'disabled']) }).strict(),
+  z.object({ type: z.literal('module.state'), ...memberTarget, instanceId: id, stepId: id.optional(), state: z.enum(['default', 'enabled', 'disabled']) }).strict(),
   z.strictObject({ type: z.literal('custom-macros.save'), ...memberTarget, values: customMacrosSchema }),
   z.object({ type: z.literal('entry.save'), ...memberTarget, entryId: id, enabled: z.boolean(), override: text.nullable(), mode: moduleModeSchema, template: z.boolean().optional(), customMacros: customMacrosSchema.optional() }).strict(),
   z.object({ type: z.literal('variable.save'), ...memberTarget, instanceId: id, name: variableNameSchema, value: z.string().max(120).nullable() }).strict(),
@@ -328,6 +328,7 @@ export interface ChatApi {
   resolveConfigConflict: (jobId: number, resolution: import('../storage/config-files').ConfigConflictResolution) => Promise<{ backupPath?: string }>
   processingDetail: (sessionId: string, runId: string) => Promise<ProcessingDetail>
   trialProcessor: (jobId: string, request: ProcessingTrial) => Promise<ProcessingAttempt>
+  trialFlow: (jobId: string, request: FlowTrial) => Promise<ProcessingDetail>
   cancelProcessorTrial: (jobId: string) => Promise<void>
   previewEntityContent: (draft: import('./entity-content').ContentDraft, refs: import('./entity-content').ContentRef[], selections?: readonly import('./entity-content').AutomaticResource[]) => Promise<import('./entity-content').ContentPreview>
   statusDesignCharacters: () => Promise<StatusDesignCharacter[]>

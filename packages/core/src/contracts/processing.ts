@@ -32,8 +32,32 @@ export function configSchemaFor(stage: ProcessingStage) {
     if (stage === 'before' && (step.raw || step.draft)) ctx.addIssue({ code: 'custom', message: '发送前没有应答正文' })
   })
 }
+export const processingFlowId = 'processing-flow'
+const node = (stage: ProcessingStage) => configSchemaFor(stage).safeExtend({
+  id: z.uuid(), name: z.string().trim().min(1, '请填写步骤名称').max(120), enabled: z.boolean(),
+})
+export const processingFlowSchema = z.strictObject({ before: z.array(node('before')), after: z.array(node('after')) }).superRefine(({ before, after }, ctx) => {
+  const nodes = [...before, ...after]
+  if (new Set(nodes.map(n => n.id)).size !== nodes.length) ctx.addIssue({ code: 'custom', message: '处理步骤 ID 不能重复' })
+})
+export type ProcessingFlow = z.infer<typeof processingFlowSchema>
+export type ProcessingNode = ProcessingFlow['before'][number]
+export function configuredSteps(config: Record<string, unknown>): ProcessingNode[] {
+  const flow = config.flow ? processingFlowSchema.safeParse(config.flow).data : undefined
+  return flow ? [...flow.before, ...flow.after] : []
+}
+export function flowNodes(flow: ProcessingFlow) {
+  return (['before', 'after'] as const).flatMap(stage => flow[stage].map(n => ({ ...n, stage })))
+}
+/** 会话按流程和步骤保存覆盖。缺省跟随步骤开关，null 表示旧会话没有纳入该步骤。 */
+export type ProcessingStates = Record<string, Record<string, boolean | null>>
+export function stepEnabled(states: ProcessingStates | undefined, instanceId: string, node: Pick<ProcessingNode, 'id' | 'enabled'>) {
+  const override = states?.[instanceId]?.[node.id]
+  return override === undefined ? node.enabled : override === true
+}
 export type FieldValue = string | boolean | number | string[]
 export interface ProcessingDefinition { sources?: { label: string; result: ContentResult }[]; stage: ProcessingStage; step: ProcessingStep }
+export type ProcessingContribution = ProcessingDefinition & ProcessingNode
 export interface PlannedStep extends ProcessingDefinition { id: string; name: string; profileId: string; modelName: string; connectionName: string }
 export interface Material { label: string; value: FieldValue; entryId?: string }
 export interface ProcessingAttempt {
@@ -45,3 +69,5 @@ export interface ProcessingDetail { main?: { profile: string; connection: string
 export interface ProcessingSummary { usage: { input: number; output: number; hits: number; reported: number; missing: number }; adoptedRaw?: boolean; inputChanged: boolean; revised: boolean; checked: boolean; hold: boolean; recovery?: 'draft' | 'extra' | 'compression'; issue?: string; attachments: { instanceId?: string; label: string; text: string }[]; count: number }
 export const processingTrialSchema = z.strictObject({ stage: z.enum(['before', 'after']), step: processingStepSchema, modelId: z.uuid(), sample: z.string() })
 export type ProcessingTrial = z.infer<typeof processingTrialSchema>
+export const flowTrialSchema = z.strictObject({ flow: processingFlowSchema, modelId: z.uuid(), sample: z.string().trim().min(1), history: z.array(z.string()), materials: z.record(z.string(), z.string()) })
+export type FlowTrial = z.infer<typeof flowTrialSchema>

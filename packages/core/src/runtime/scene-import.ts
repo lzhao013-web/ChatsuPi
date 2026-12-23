@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { Entity, MemberProfile, SceneOptions } from '../contracts/chat'
 import { remapInitialSessions, sceneFileInstances, type SceneFile } from '../contracts/exchange'
-import { remapConfig } from '../modules/presets'
+import { assemblyIds, remapConfig } from '../modules/presets'
 
 export function unpackScene(content: SceneFile['content']) {
   const { name, background, members, images } = content
@@ -9,7 +9,7 @@ export function unpackScene(content: SceneFile['content']) {
   const imageIds = new Map(Object.keys(images).map(id => [id, randomUUID()]))
   const image = (id: string | null) => id === null ? null : imageIds.get(id)!
   const instances = sceneFileInstances(content)
-  const ids = new Map(instances.map(i => [i.instanceId, randomUUID()]))
+  const ids = assemblyIds(instances)
   for (const instance of instances) {
     instance.instanceId = ids.get(instance.instanceId)!
     remapConfig(instance.config, id => {

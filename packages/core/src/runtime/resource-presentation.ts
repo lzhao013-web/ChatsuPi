@@ -1,9 +1,14 @@
+import { configuredSteps, stepEnabled } from '../contracts/processing'
 import type { ModuleRegistry } from '../modules/registry'
 import { automaticResourceKind, automaticResourceSources, currentResources, resourceVersion, type AutomaticResource, type ContentKind, type ResourceSource, type ResourceSurface, type ReplyResource } from '../contracts/entity-content'
 import type { ChatMessage, Entity, SessionContext } from '../contracts/chat'
 
 export function resourceScope(entity: Entity, context: SessionContext, messages: readonly ChatMessage[]) {
   const active = new Set(entity.instances.filter(i => context.includedInstances.includes(i.instanceId) && (context.instanceStates[i.instanceId] ?? i.enabled)).map(i => i.instanceId))
+  for (const i of entity.instances) {
+    if (!active.has(i.instanceId)) continue
+    for (const n of configuredSteps(i.config)) if (stepEnabled(context.processingStates, i.instanceId, n)) active.add(n.id)
+  }
   const hidden = new Set(context.hiddenMessages)
   const versions = new Map(messages.filter(m => !hidden.has(m.id)).map(m => [m.id, resourceVersion(m)]))
   return (r: ReplyResource) => r.owner?.entityId === entity.id && active.has(r.owner.instanceId) && versions.get(r.messageId) === r.versionKey

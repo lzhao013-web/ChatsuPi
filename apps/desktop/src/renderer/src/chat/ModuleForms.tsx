@@ -1,8 +1,9 @@
 import { VisualEditor } from './VisualEditor'
 import { PanelContentBindings } from './PanelContentBindings'
 import type { ContentDraft } from '@chatsupi/core/entity-content'
-import { ProcessorEditor, type ProcessorPeer } from './ProcessorEditor'
-import { processingStepSchema, type ProcessingStep } from '@chatsupi/core/processing'
+import type { ProcessorPeer } from './ProcessorEditor'
+import { ProcessingFlowEditor } from './ProcessingFlowEditor'
+import { processingFlowSchema, type ProcessingFlow } from '@chatsupi/core/processing'
 import { useId, useLayoutEffect, useRef, type ChangeEvent, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
 import type { VariableBinding } from '@chatsupi/core/chat-contracts'
@@ -84,12 +85,12 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
     if (field.kind === 'visual-design') return contentDraft && <VisualEditor sceneMemberFields={sceneMemberFields} key={field.key} draft={contentDraft} value={value}
       change={design => change({ ...config, [field.key]: design })} reset={() => change(structuredClone(descriptor.defaultConfig))} />
     if (field.kind === 'processor') {
-      const parsed = processingStepSchema.safeParse(value)
+      const parsed = processingFlowSchema.safeParse(value)
       if (!parsed.success && parsed.error.issues.some(i => i.code === 'invalid_type' || i.code === 'invalid_value')) return <div className="error-box" key={field.key}>
-        <p>无法读取这一步的配置。可以恢复模块默认步骤后重新填写。</p><details><summary>查看原配置</summary><pre>{JSON.stringify(value, null, 2)}</pre></details>
-        <button type="button" className="text-button" onClick={() => change({ ...config, [field.key]: structuredClone(descriptor.defaultConfig[field.key]) })}>恢复默认步骤</button>
+        <p>无法读取处理流程。可以恢复空白流程后重新填写。</p><details><summary>查看原配置</summary><pre>{JSON.stringify(value, null, 2)}</pre></details>
+        <button type="button" className="text-button" onClick={() => change({ ...config, [field.key]: structuredClone(descriptor.defaultConfig[field.key]) })}>恢复空白流程</button>
       </div>
-      return <ProcessorEditor key={field.key} {...{ peers, currentId, global, contentDraft }} step={value as ProcessingStep} stage={field.stage} change={step => change({ ...config, [field.key]: step })} />
+      return <ProcessingFlowEditor key={field.key} {...{ peers, currentId, global, contentDraft, field }} flow={value as ProcessingFlow} change={flow => change({ ...config, [field.key]: flow })} />
     }
     if (field.kind === 'status-update') {
       const binding = statusPanelBindingSchema.safeParse(config).data

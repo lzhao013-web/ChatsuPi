@@ -97,7 +97,7 @@ export interface ToolContribution<T extends ModuleTool | ReviewableTool | ReplyA
 export interface ResolvedTool extends ToolContribution { info: ToolInfo; targetInfo?: (args: unknown) => ToolInfo }
 import type { ModuleInstance, ModuleMode, VariableName } from '../contracts/chat'
 import type { KeywordLogic } from '../contracts/world-books'
-import type { ProcessingDefinition } from '../contracts/processing'
+import type { ProcessingContribution } from '../contracts/processing'
 import type { RegexRule } from '../contracts/regex'
 
 export interface KeywordCondition {
@@ -140,7 +140,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   contributeInitialMessages?: (config: T) => InitialMessage[]
   contributeTools?: (config: T, scope: ModuleSessionScope, instanceId?: string) => ToolContribution[]
   contributeOutputCarrier?: (config: T) => OutputCarrierDefinition
-  contributeProcessor?: (config: T, scope: ModuleSessionScope) => ProcessingDefinition
+  contributeProcessor?: (config: T, scope: ModuleSessionScope) => ProcessingContribution[]
   contributeRegexRules?: (config: T) => RegexRule[]
 }
 interface BoundConfig {
@@ -154,7 +154,7 @@ interface BoundConfig {
   initialMessages: () => InitialMessage[]
   tools: (scope: ModuleSessionScope, instanceId: string) => ToolContribution[]
   outputCarrier: () => OutputCarrierDefinition | undefined
-  processor?: (scope: ModuleSessionScope) => ProcessingDefinition
+  processor?: (scope: ModuleSessionScope) => ProcessingContribution[]
   regexRules: () => RegexRule[]
 }
 type Binding = BoundConfig | { issue: string }
@@ -357,7 +357,7 @@ export class ModuleRegistry {
     return this.required(instance).outputCarrier()
   }
 
-  processor(instance: ModuleInstance) { return this.required(instance).processor?.(this.scope) }
+  processors(instance: ModuleInstance) { return this.required(instance).processor?.(this.scope) ?? [] }
 
   regexRules(instance: ModuleInstance): RegexRule[] {
     return this.required(instance).regexRules()
@@ -398,5 +398,9 @@ export class ModuleRegistry {
       registry.resolve(instance)
     }
     this.validateModuleAssembly(instances.map(i => i.moduleId), target)
+    for (const instance of instances) for (const node of registry.processors(instance)) {
+      if (ids.has(node.id)) throw new ToolError(`「${node.name}」的步骤 ID 与其他步骤或模块重复`)
+      ids.add(node.id)
+    }
   }
 }

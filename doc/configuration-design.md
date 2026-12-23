@@ -25,7 +25,7 @@
 | 回复资源 | 带类型的值、发布来源、消息及版本键、可选的生成详情 | `reply_resources`。工具合成的音频数据保存在 `reply_resource_audio`。手动或自动配音、处理附文从各自的存储投影 |
 | 角色语音 | SpeechReference、SpeechClip | 参考录音、按回复版本保存的音频及朗读台词 | speech_references、speech_clips |
 | 动态记忆 | 记忆本实例、会话或实体作用域 | 可编辑明文条目、整本修订号 | memory_books、memory_entries |
-| 发送前与应答后处理 | 按运行和回复版本保存实际步骤、材料、投递结果及未完成应答的补跑素材。实例指令和输出声明仍属实体配置 | processing_runs、request_snapshots |
+| 处理流程 | 按运行和回复版本保存实际步骤、材料、投递结果及未完成应答的补跑素材。步骤指令和输出声明仍属实体配置 | processing_runs、request_snapshots |
 | 状态面板结算 | 状态面板实例与字段组 | 每个回复版本按面板实例分别保存起始值、已读取的动作位置、本轮采用的面板动作、结果和结算终态 | `status_turns` |
 | 工具授权与工具历史 | ToolGrant、ToolGroup | 会话授权、跨会话授权、调用组参与状态与位置 | tool_grants、tool_groups |
 | 运行 | RunRecord、RunStep、ToolCallRecord | 冻结输入、逐次请求、步骤正文与公开思考、接口用量、工具调用与终态 | chat_runs、request_snapshots、run_steps、tool_calls |
@@ -248,6 +248,8 @@ CHATSUPI_USER_DATA 是测试或显式隔离根目录，在其下面分为 config
 Electron 的 userData 和 sessionData 都指向持久 state/electron。应用通过 disk-cache-dir 指定 cache/electron。Chromium 也会在 state/electron 下创建网络、代码和图形缓存。「本地数据」按实际文件位置统计，将这些缓存与持久状态分开。Windows 的 safeStorage 依赖 Local State，首次迁移会在目标不存在时保留旧文件，不将其归类为缓存。清理 cache 不应破坏凭据。
 
 ## 3. 持久化与迁移
+
+启动时将旧版发送前处理、应答后处理按阶段和原装配顺序合并为一份 `processing-flow`，旧实例 ID 保留为步骤 ID。普通会话、场景成员和初始会话按流程 ID、步骤 ID 保存 `processingStates`。缺省跟随步骤默认开关，布尔值为会话覆盖，`null` 表示原先未纳入。整条流程未纳入时不会自动启用。导入旧分享文件时做同样转换，创建副本时一起重建步骤身份与引用。历史运行和未完成的补跑快照不改写。
 
 全局关联资源放在一个 JSON 文件内，通过一次替换保存，避免连接与模型分文件后的部分更新。实体按 ID 分文件。
 

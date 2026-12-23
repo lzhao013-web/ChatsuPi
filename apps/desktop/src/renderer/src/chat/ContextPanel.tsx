@@ -1,3 +1,4 @@
+import { flowNodes, processingFlowSchema, stepEnabled } from '@chatsupi/core/processing'
 import { ModuleParticipation } from './ModuleParticipation'
 import { useState, type ReactNode } from 'react'
 import { memoryScopeLabel } from '@chatsupi/core/memory'
@@ -217,13 +218,30 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
           const shared = source?.kind === 'scene-settings' && !source.memberId
           const environment = shared && descriptor?.scenePolicy === 'separate'
           const usesBooks = descriptor?.resourceBinding?.kind === 'world-books' && !issue
+          const processor = descriptor?.fields.find(f => f.kind === 'processor')
+          const flow = included && processor && processingFlowSchema.safeParse(instance.config[processor.key]).data
+          const steps = flow ? flowNodes(flow) : []
+          const enabledCount = steps.filter(n => stepEnabled(session.context.processingStates, instance.instanceId, n)).length
           return <div className={`context-instance-row ${included ? '' : 'is-unincluded'}`} key={instance.instanceId} data-testid="session-instance">
             <div className="context-instance-meta">
               <button className="text-button block max-w-full truncate font-medium" disabled={!source || disabled} title={`编辑${owner}模块：${instance.name}`} onClick={() => source && openSettings(source)}>{instance.name}</button>
-              <span className="hint block truncate">{shared && '场景 · '}{descriptor?.name ?? instance.moduleId}</span>
+              <span className="hint block truncate">{shared && '场景 · '}{flow && instance.name === descriptor?.name ? `应答前 ${flow.before.length} 步 · 应答后 ${flow.after.length} 步` : descriptor?.name ?? instance.moduleId}</span>
             </div>
             {environment ? <span className="hint">场景{instance.enabled ? '已启用' : '已停用'}</span> : usesBooks ? <span className="hint">{!instance.enabled ? `${owner}已停用` : included ? '在会话设置中选书' : '保存选书后纳入'}</span> :
               <ModuleParticipation session={session} instance={instance} source={source} disabled={disabled} send={send} issue={issue} include={include} />}
+            {!!steps.length && <details className="col-span-full min-w-0 inspector-disclosure"><summary>流程步骤 · {(session.context.instanceStates[instance.instanceId] ?? instance.enabled) ? `${enabledCount}/${steps.length} 已启用` : '流程已停用'}</summary>
+              {steps.map(node => {
+                const state = session.context.processingStates?.[instance.instanceId]?.[node.id]
+                return <label key={node.id} className="tool-module-state"><span>{node.name}</span>
+                  <select aria-label={`${node.name}的步骤状态`} disabled={disabled} value={state === undefined ? 'default' : state === null ? 'missing' : state ? 'enabled' : 'disabled'} onChange={event => {
+                    const value = event.target.value
+                    if (value === 'default' || value === 'enabled' || value === 'disabled') send({ type: 'module.state', sessionId: session.id, version: session.version, instanceId: instance.instanceId, stepId: node.id, state: value })
+                  }}>
+                    {state === null && <option value="missing" disabled>原会话未纳入</option>}
+                    <option value="default">跟随默认（{node.enabled ? '启用' : '停用'}）</option><option value="enabled">本会话启用</option><option value="disabled">本会话停用</option>
+                  </select></label>
+              })}
+            </details>}
             {panel && !panel.current && <InitialStatus key={`${session.id}:${panel.groupId}`} panel={panel} session={session} send={send} locked={disabled || !!active} />}
           </div>
         })}

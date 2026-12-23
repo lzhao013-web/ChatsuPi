@@ -5,7 +5,7 @@ import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { initialImageIds, remapInitialSessions, type EntityFile, type InitialSession, type NativeFile, type SceneFile, entityFileLimit, entityFileSchema, portableImagePreset, portableModules, sceneFileSchema, sceneImageIds, shareRandomSources, shareReferences, type ShareResources } from '@chatsupi/core/exchange'
 import { inspectWorkflow } from '@chatsupi/core/illustration'
 import type { ModuleDescriptor } from '@chatsupi/core/preset-contracts'
-import { templatesFromInstances } from '@chatsupi/core/presets'
+import { assemblyIds, templatesFromInstances } from '@chatsupi/core/presets'
 import { speechVoices, type VoicePreset } from '@chatsupi/core/speech'
 import type { SpeechStore } from '@chatsupi/core/speech-store'
 import type { ImageAssets } from './image-assets'
@@ -84,9 +84,10 @@ export function entityShare(entity: Entity, modules: ModuleDescriptor[], global:
   const { name, imageLibrary, replyDisplayMode } = entity
   const appearance = entity.appearance && { ...entity.appearance, cover: null }
   const images = new Set([...appearanceImageIds(appearance), ...(imageLibrary ?? []).map(item => item.id)])
-  const templates = templatesFromInstances(entity.instances)
+  const ids = assemblyIds(entity.instances)
+  const templates = templatesFromInstances(entity.instances, ids)
   const content = { name, modules: portableModules(templates, modules, global.characterProfiles ?? []),
-    ...(initial.length && { initialSessions: remapInitialSessions(initial, new Map(entity.instances.map((i, index) => [i.instanceId, templates[index].templateId]))) }),
+    ...(initial.length && { initialSessions: remapInitialSessions(initial, ids) }),
     ...(appearance && { appearance }), ...(imageLibrary && { imageLibrary }), ...(replyDisplayMode && { replyDisplayMode }) }
   const attached = resources(content, modules, global, images)
   return { privateVoices: attached.privateVoices, file: async (...args: Parameters<typeof attached.read>) =>
