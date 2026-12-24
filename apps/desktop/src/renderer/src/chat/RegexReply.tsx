@@ -37,7 +37,7 @@ export function RegexReply({ text, rules, depth, streaming = false, issue, class
     }
     void pump()
   }, [key, issue])
-  if (empty || (!applicable.length && !issue)) return <>{!empty && <MarkdownContent text={text} streaming={streaming} className={className} allowFontColor />}{after?.()}</>
+  if (empty || (!applicable.length && !issue)) return <>{!empty && <MarkdownContent text={text} streaming={streaming} className={className} allowFontColor deferLayout />}{after?.()}</>
   const current = result?.key === key || streaming ? result?.value : undefined
   const error = issue ?? current?.error
   const shown = issue ? text : current?.text
@@ -49,7 +49,7 @@ export function RegexReply({ text, rules, depth, streaming = false, issue, class
     <div className="regex-reply" data-testid="regex-reply">
       {error && <p role="alert" className="warning-box">正则未生效，当前显示原文：{error}</p>}
       {shown === undefined ? <p className="hint" role="status">正则处理中…</p>
-        : shown ? <MarkdownContent text={shown} streaming={streaming} className={className} allowFontColor /> : <p className="hint">正则处理后为空，原文仍保留。</p>}
+        : shown ? <MarkdownContent text={shown} streaming={streaming} className={className} allowFontColor deferLayout /> : <p className="hint">正则处理后为空，原文仍保留。</p>}
       {!after && <ActivityFold summary={<span>正则处理 · 查看原文</span>}>{original}</ActivityFold>}
     </div>
     {after?.(original)}

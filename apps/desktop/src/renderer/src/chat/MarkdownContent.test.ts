@@ -2,11 +2,55 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { MarkdownContent } from './MarkdownContent'
+import { advanceMarkdown } from './stream-markdown'
 import { externalHttpUrl } from '../../../shared/external-url'
 
 const render = (text: string, streaming = false, allowFontColor = false) => renderToStaticMarkup(createElement(MarkdownContent, { text, streaming, allowFontColor }))
 
 describe('聊天 Markdown 渲染边界', () => {
+  it('单段正文与完整解析的对白和段落一致，保留代码缩进与自动链接', () => {
+    const text = '第 12 章 她问：“你还好吗？”'
+    expect(render(text)).toBe(render(text, true))
+    expect(render('    缩进示例')).toContain('<pre><code>缩进示例')
+    expect(render('www.example.com')).toContain('href="http://www.example.com/"')
+  })
+  it('流式长回复的列表、代码、表格和不安全链接与整篇解析一致', () => {
+    const head = '## 行程\n\n- **上午**：出发\n- [x] 已完成\n\n> 引用 `代码`\n\n'.repeat(24)
+    for (const tail of [
+      '- 第一项\n\n  第二段\n\n- 第二项\n',
+      '```ts\n第一行\n\n# 围栏内部\n\n最后一行',
+      '    缩进代码\n\n    后半段\n',
+      '项目 | 价格\n---|---\n苹果 | 10\n\n链接 [示例](javascript:alert%281%29)\n',
+      '标题\n=====\n\n> 第一行\n>\n> 第二行\n',
+    ]) {
+      const text = head + tail
+      expect(render(text, true, true)).toBe(render(text, false, true))
+    }
+  })
+  it('增量回复保留已结束的段落，只有末段未闭合的对白提前显示', () => {
+    const head = '这句没有闭合“请稍等\r\n\r\n'.repeat(62)
+    const text = `${head}## 下文\r\n\r\n他说：“等等`
+    const first = advanceMarkdown(text)
+    expect(first.sealed.join('')).toBe(head)
+    const more = advanceMarkdown(`${text}我`, first)
+    expect(more.sealed).toBe(first.sealed)
+    expect(render(text, true, true).match(/class="dialogue-text"/g)).toHaveLength(1)
+    expect(render(text, true, true)).toContain('<span class="dialogue-text">“等等</span>')
+    const rewritten = advanceMarkdown(text.replace('这句', '改写'), more)
+    expect(rewritten.sealed.join('')).toContain('改写')
+    expect(advanceMarkdown('新版本', rewritten).sealed).toEqual([])
+  })
+  it('后来补入的链接定义与脚注必须能修改前面的引用，颜色只在原有容器内生效', () => {
+    const text = '[参考][doc] 和 [^1]\n\n' + '第一部分\n\n'.repeat(150) + '第二部分\n\n末尾'
+    const first = advanceMarkdown(text)
+    expect(first.sealed.length).toBeGreaterThan(0)
+    const defined = `${text}\n\n[doc]: https://example.com\n\n[^1]: 附注`
+    expect(advanceMarkdown(defined, first).sealed).toEqual([])
+    expect(render(defined, true, true)).toBe(render(defined, false, true))
+    expect(render(defined, true, true)).toContain('href="https://example.com/"')
+    const colored = `<font color="#abc">\n\n${text}\n\n</font>`
+    expect(render(colored, true, true)).toBe(render(colored, false, true))
+  })
   it('启用 GFM 与聊天换行，但不把 HTML、危险链接或远程图片作为活动内容插入', () => {
     const html = render([
       '# 标题', '', '第一行\n第二行 **强调**', '', '| 名称 | 值 |', '| --- | --- |', '| 资料 | `ok` |', '',

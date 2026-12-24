@@ -1,10 +1,11 @@
-import { Children, cloneElement, createContext, isValidElement, memo, useContext, useMemo, type ReactElement, type ReactNode } from 'react'
+import { Children, cloneElement, createContext, Fragment, isValidElement, memo, useContext, useLayoutEffect, useMemo, useRef, type ReactElement, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import { externalHttpUrl } from '../../../shared/external-url'
 import { replyFontColorPlugins } from '../../../shared/reply-font-color'
 import { findDialogueSpans, type DialogueSpan as Span } from '../../../shared/dialogue'
+import { advanceMarkdown, type MarkdownStream } from './stream-markdown'
 
 const plugins = [remarkGfm, remarkBreaks]
 const opaqueTags = new Set(['code', 'pre', 'a'])
@@ -137,7 +138,7 @@ function annotateSegment(nodes: ReactNode[], allowUnclosed: boolean, segmentInde
   return mergeDialoguePieces(pieces, `s-${segmentIndex}`)
 }
 
-function renderDialogueBlock(children: ReactNode, allowUnclosedTrailing: boolean): ReactNode {
+function renderDialogueBlock(children: ReactNode, allowUnclosedTrailing: boolean, progressive = false): ReactNode {
   const flat = Children.toArray(children)
   if (!flat.length) return children
   const segments: ({ kind: 'run'; nodes: ReactNode[] } | { kind: 'br'; node: ReactNode })[] = []
@@ -153,15 +154,33 @@ function renderDialogueBlock(children: ReactNode, allowUnclosedTrailing: boolean
   if (current.length) segments.push({ kind: 'run', nodes: current })
 
   const lastRunIndex = segments.reduce((last, seg, index) => seg.kind === 'run' ? index : last, -1)
-  return segments.flatMap((seg, index) =>
-    seg.kind === 'br'
-      ? [seg.node]
-      : annotateSegment(seg.nodes, allowUnclosedTrailing && index === lastRunIndex, index),
-  )
+  const render = (seg: typeof segments[number], index: number) => seg.kind === 'br'
+    ? [seg.node]
+    : annotateSegment(seg.nodes, allowUnclosedTrailing && index === lastRunIndex, index)
+  const linesPerBlock = 8
+  if (!progressive || segments.length < linesPerBlock * 2) return segments.flatMap(render)
+
+  // 只在 Markdown 已经生成的顶层换行处断开。块间换行替代该处的 br，保留选区的换行数。
+  const blocks: ReactNode[] = []
+  let lines: ReactNode[] = [], count = 1
+  const flush = () => {
+    blocks.push(<span key={blocks.length} className="prose-lines" style={{ containIntrinsicBlockSize: `auto ${count}lh` }}>{lines}</span>)
+    lines = []
+    count = 1
+  }
+  segments.forEach((seg, index) => {
+    if (seg.kind === 'br') {
+      if (count >= linesPerBlock && segments[index + 1]?.kind === 'run') { flush(); return }
+      count++
+    }
+    for (const piece of render(seg, index)) lines.push(piece)
+  })
+  flush()
+  return blocks
 }
 
-interface StreamState { streaming: boolean; trimmedEndOffset: number }
-const idleStreamState: StreamState = { streaming: false, trimmedEndOffset: 0 }
+interface StreamState { streaming: boolean; trimmedEndOffset: number; progressive: boolean }
+const idleStreamState: StreamState = { streaming: false, trimmedEndOffset: 0, progressive: false }
 const MarkdownStreamContext = createContext<StreamState>(idleStreamState)
 
 function isTrailingNode(stream: StreamState, node?: { position?: { end?: { offset?: number } } }) {
@@ -170,7 +189,7 @@ function isTrailingNode(stream: StreamState, node?: { position?: { end?: { offse
 
 function DialogueParagraph({ children, node }: { children?: ReactNode; node?: { position?: { end?: { offset?: number } } } }) {
   const stream = useContext(MarkdownStreamContext)
-  return <p>{renderDialogueBlock(children, isTrailingNode(stream, node))}</p>
+  return <p>{renderDialogueBlock(children, isTrailingNode(stream, node), stream.progressive)}</p>
 }
 
 function DialogueListItem({ children, className, node }: { children?: ReactNode; className?: string; node?: { position?: { end?: { offset?: number } } } }) {
@@ -193,23 +212,50 @@ const markdownComponents: Components & { font: NonNullable<Components['span']> }
     : <>{children}</>,
 }
 
+type PartProps = { text: string; allowFontColor: boolean; streaming?: boolean; progressive?: boolean }
+const MarkdownPart = memo(function MarkdownPart({ text, allowFontColor, streaming = false, progressive = false }: PartProps) {
+  const trimmedEndOffset = streaming ? text.trimEnd().length : 0
+  const streamState = useMemo<StreamState>(
+    () => ({ streaming, trimmedEndOffset, progressive }),
+    [streaming, trimmedEndOffset, progressive],
+  )
+  return <MarkdownStreamContext.Provider value={streamState}>
+    <Markdown remarkPlugins={plugins} rehypePlugins={allowFontColor ? replyFontColorPlugins : undefined} components={markdownComponents} urlTransform={externalHttpUrl}>{text}</Markdown>
+  </MarkdownStreamContext.Provider>
+})
+
+function StreamingMarkdown({ text, allowFontColor }: PartProps) {
+  const committed = useRef<MarkdownStream | undefined>(undefined)
+  const next = advanceMarkdown(text, committed.current)
+  useLayoutEffect(() => { committed.current = next })
+  return <>
+    {next.sealed.map((part, i) => <Fragment key={i}><MarkdownPart text={part} allowFontColor={allowFontColor} />{'\n'}</Fragment>)}
+    <MarkdownPart text={text.slice(next.offset)} allowFontColor={allowFontColor} streaming />
+  </>
+}
+
+// 单段纯文本沿用相同的对白标注。含 Markdown 标点、换行或首尾空格时交给完整解析器。
+const plainParagraph = /^[\p{L}\p{N} ，。？！、；：「」『』“”‘’（）…—,!]+$/u
+
 export const MarkdownContent = memo(function MarkdownContent({
   text,
   className = 'message-text',
   streaming = false,
   allowFontColor = false,
+  deferLayout = false,
 }: {
   text: string
   className?: string
   streaming?: boolean
   allowFontColor?: boolean
+  deferLayout?: boolean
 }) {
-  const trimmedEndOffset = streaming ? text.trimEnd().length : 0
-  const streamState = useMemo<StreamState>(
-    () => streaming ? { streaming: true, trimmedEndOffset } : idleStreamState,
-    [streaming, trimmedEndOffset],
-  )
-  return <MarkdownStreamContext.Provider value={streamState}>
-    <div className={`markdown-body ${className}`}><Markdown remarkPlugins={plugins} rehypePlugins={allowFontColor ? replyFontColorPlugins : undefined} components={markdownComponents} urlTransform={externalHttpUrl}>{text}</Markdown></div>
-  </MarkdownStreamContext.Provider>
+  if (!streaming && text.trim() === text && plainParagraph.test(text)) {
+    return <div className={`markdown-body ${className}`}><p>{renderDialogueBlock(text, false)}</p></div>
+  }
+  const progressive = deferLayout && !streaming && text.length >= 12_000
+  return <div className={`markdown-body ${className}`} data-long-prose={progressive || undefined}>
+    {streaming ? <StreamingMarkdown text={text} allowFontColor={allowFontColor} />
+      : <MarkdownPart text={text} allowFontColor={allowFontColor} progressive={progressive} />}
+  </div>
 })

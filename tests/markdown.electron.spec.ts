@@ -116,6 +116,61 @@ test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文�
   expect((await load()).session!.messages.find((message) => message.id === assistant.id)?.text).toBe(edited)
 })
 
+test('超长正文能从末尾阅读、查找中间的对白，并跨行组复制原文', async () => {
+  const lines = Array.from({ length: 720 }, (_, i) => `第${i + 1}行 她说：“${i === 230 ? '这就是路标' : '往山上走'}。”${'山路向前延伸。'.repeat(9)}`)
+  const text = lines.join('\n')
+  await command({ type: 'message.insert', sessionId, version: (await load()).session!.version, role: 'assistant', text })
+  const list = page.locator('.message-list')
+  for (const width of [1280, 540]) {
+    await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 850), width)
+    await page.setViewportSize({ width, height: 850 })
+    await page.reload(); await selectSession()
+    const body = list.locator('.markdown-body').first()
+    await expect(body.locator('.dialogue-text').last()).toBeInViewport()
+    await expect.poll(() => list.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2)
+    expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await page.keyboard.press('Control+f')
+    const input = page.getByRole('searchbox', { name: '查找会话消息' })
+    await input.fill('这就是路标')
+    const mark = body.locator('.dialogue-text').filter({ hasText: '这就是路标' })
+    await expect(mark).toBeInViewport()
+    await input.press('Escape')
+    await expect(input).toHaveCount(0)
+    await expect(mark).toBeInViewport()
+    const selected = await body.evaluate(el => {
+      const range = document.createRange(), selection = getSelection()!
+      range.selectNodeContents(el)
+      selection.removeAllRanges(); selection.addRange(range)
+      const content = selection.toString()
+      selection.removeAllRanges()
+      return content
+    })
+    expect(selected).toBe(text)
+  }
+})
+
+test('长回复在流式追加时能补全表格、引用和对白，结束后保留完整原文', async () => {
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  const live = page.getByTestId('streaming-message')
+  await expect(live.locator('pre code')).toBeVisible()
+  const body = '\n```\n\n[路线][map]\n\n' + '## 行程\n\n- **上午**：散步\n- 下午：读 `notes.md`\n\n> 引用资料\n\n'.repeat(35) + '地点 | 时间\n---|---\n车站 | 上午'
+  held!.write(packet(body))
+  await expect(live.getByRole('table')).toContainText('车站')
+  await expect(live.getByRole('link', { name: '路线' })).toHaveCount(0)
+  const more = '\n公园 | 下午\n\n她说：“出发'
+  held!.write(packet(more))
+  await expect(live.getByRole('table')).toContainText('公园')
+  await expect(live.locator('.dialogue-text').last()).toHaveText('“出发')
+  const end = '吧。”\n\n[map]: https://example.com/trip'
+  held!.write(packet(end))
+  await expect(live.getByRole('link', { name: '路线' })).toHaveAttribute('href', 'https://example.com/trip')
+  await expect(live.locator('.dialogue-text').last()).toHaveText('“出发吧。”')
+  held!.end(packet('', 'stop') + 'data: [DONE]\n\n')
+  const state = await finish()
+  expect(state.session!.messages.at(-1)!.text).toBe(prefix + body + more + end)
+  await expect(page.getByTestId('chat-message').last().getByRole('table')).toContainText('公园')
+})
+
 test('消息列与输入框在聊天区内居中，宽窄窗口均不溢出', async () => {
   hold = false
   await page.getByLabel('输入消息').fill('帮我整理一下今天的安排。')

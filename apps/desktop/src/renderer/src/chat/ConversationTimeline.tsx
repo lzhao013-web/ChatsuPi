@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject, type ReactNode } from 'react'
+import { createContext, Fragment, memo, use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, AudioLines, Check, ChevronRight, Copy, CornerDownRight, Eye, EyeOff, GitFork, Layers3, Minimize2, Pencil, Pin, PinOff, RotateCcw, Sparkles, Trash2, X } from 'lucide-react'
 import { defaultCompression, type SessionChatState, type ChatCommand, type RunIntent, type RunProgress, type RunSummary } from '@chatsupi/core/chat-contracts'
 import { activeSpeech, speechMessage } from '@chatsupi/core/speech'
@@ -71,6 +71,8 @@ function UnknownToolNotice({ run, attempt, current, count }: { run: RunSummary; 
     </IconButton>
   </div>
 }
+
+const LiveProgress = createContext<RunProgress | undefined>(undefined)
 
 export const ConversationTimeline = memo(function ConversationTimeline({ state, readingLayout, actions: { busy, send, setError, historyState, stream }, generation, panels, replySpeech, perform, followBottom,
   activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow }: Props) {
@@ -155,22 +157,28 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
       {recovery}{warning}
     </div> : null
   }, [send, busy, activity, active?.runId, setEditor])
+  // 草稿变化和流式正文不重建历史元素。只有当前运行所在行订阅正文。
+  const messages = useMemo(() => rows.map(row => {
+    const isActiveRow = row.activeRunId !== null
+    return <TimelineRow key={`${session.id}:${row.id}`} row={row} rowCount={rows.length}
+      state={isActiveRow ? state : history} destinations={isActiveRow ? liveDestinations : destinations}
+      copied={copiedMessageId === row.sourceKey}
+      drawingJobs={drawings?.get(row.id)} activity={isActiveRow ? liveActivity : activity} memoryWriteSet={memoryWriteSet}
+      {...{ busy, send, setError, readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage,
+        setEditor, choose, follow, active, canSend, generationBlocked, statusPending, statusFailed, statusTurns,
+        closeInlineEdit, copyMessage, outcome, ask }} />
+  }), [
+    rows, session.id, state, history, liveDestinations, destinations, copiedMessageId, drawings, liveActivity, activity, memoryWriteSet,
+    busy, send, setError, readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow,
+    active, canSend, generationBlocked, statusPending, statusFailed, statusTurns, closeInlineEdit, copyMessage, outcome, ask,
+  ])
   const playback = useMemo(() => ({ playId: playingId, consumed: replySpeech.consumed }), [playingId, replySpeech.consumed])
   return <>
     <ResourcePlayback.Provider value={playback}><div className="message-column" data-image-gallery>
       {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor(session.scene
         ? { kind: 'scene-settings', scene: state.scenes.find(s => s.id === session.scene!.id)! }
         : { kind: 'entity', entity: state.currentEntity })}>{session.scene ? '编辑场景与成员' : '编辑指令与资料'}</button></div>}
-      {rows.map(row => {
-        const isActiveRow = row.activeRunId !== null
-        return <TimelineRow key={`${session.id}:${row.id}`} row={row} rowCount={rows.length}
-          state={isActiveRow ? state : history} destinations={isActiveRow ? liveDestinations : destinations}
-          live={isActiveRow ? live : undefined} copied={copiedMessageId === row.sourceKey}
-          drawingJobs={drawings?.get(row.id)} activity={isActiveRow ? liveActivity : activity} memoryWriteSet={memoryWriteSet}
-          {...{ busy, send, setError, readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage,
-            setEditor, choose, follow, active, canSend, generationBlocked, statusPending, statusFailed, statusTurns,
-            closeInlineEdit, copyMessage, outcome, ask }} />
-      })}
+      <LiveProgress value={live}>{messages}</LiveProgress>
       {latestRun?.replyId === null && outcome(state, [latestRun])}
       {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel" data-image-gallery><div className="status-start-header"><h3>{surface.label}</h3></div><MessageResources items={surface.resources} /></section>)}
       {entity?.instances.filter(instance => instance.moduleId === statusPanelModuleId &&
@@ -187,7 +195,6 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
 
 type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'replySpeech' | 'followBottom'> & Pick<Props['actions'], 'busy' | 'send' | 'setError'> &
   Pick<GenerationControls, 'active' | 'canSend' | 'generationBlocked' | 'statusPending' | 'statusFailed'> & {
-    live?: RunProgress
     row: TimelineItem
     rowCount: number
     copied: boolean
@@ -202,12 +209,13 @@ type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'replySpeech' 
     ask: ReturnType<typeof useConfirm>['ask']
   }
 
-const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, state, busy, send, setError,
+const TimelineRow = memo(function TimelineRow({ row, rowCount, copied, state, busy, send, setError,
   readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow,
   active, canSend, generationBlocked, statusPending, statusFailed, statusTurns, destinations, activity,
   drawingJobs, memoryWriteSet, closeInlineEdit, copyMessage, outcome, ask }: RowProps) {
   const { currentEntity: entity, session } = state
   const { id, message, attempts, detached, index, rowIndex, dateLabel, focus, shownAttempts, source, sourceKey, clip, speechJob, audio, copyText } = row
+  const live = row.activeRunId !== null ? use(LiveProgress) : undefined
   const generating = focus.kind === 'attempt' || focus.kind === 'extension'
   const extending = focus.kind === 'extension'
   const statusLocked = busy || !!active || generationBlocked
@@ -268,7 +276,7 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, live, copied, sta
     const label = progress?.phase === 'output' && hold ? '正在生成回复'
       : progress?.phase === 'waiting' && active?.result.kind === 'replace' ? '正在重新生成'
       : progress?.phase === 'waiting' && active?.result.kind === 'extend' ? '正在续写' : undefined
-    const plain = message && message.author !== 'model' && focus.kind !== 'attempt' && message.text && <MarkdownContent text={message.text} className="message-text chat-prose" />
+    const plain = message && message.author !== 'model' && focus.kind !== 'attempt' && message.text && <MarkdownContent text={message.text} className="message-text chat-prose" deferLayout={message.author !== 'user'} />
     const answer = focus.kind === 'saved' && message?.author === 'model' ? message.text : ''
     if (!bodyFirst) {
       const statusInActivity = progress?.phase === 'thinking' || (progress?.phase === 'tools' && !!calls.length)

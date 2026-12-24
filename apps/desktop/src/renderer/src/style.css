@@ -1008,7 +1008,8 @@ button:is(.chat-entity-name, .scene-author):hover, .chat-identity h2 button:hove
 /* 跟随到底部时，需要上一条回复、本次输入和执行记录的实际高度。 */
 .message-column > .message-card:not(.is-latest-reply):not(.is-inline-editing):not([data-find-match]) {
   contain: layout style paint;
-  &:nth-last-child(n + 4 of .message-card) { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+  /* 有行组的长文已经按块预留高度，不能再把整条消息估成 120px。 */
+  &:nth-last-child(n + 4 of .message-card):not(:has(.prose-lines)) { content-visibility: auto; contain-intrinsic-size: auto 120px; }
 }
 .from-user { display: flex; flex-direction: column; align-items: flex-end; align-self: flex-end; max-width: min(76%, 720px); padding: 0; border: 0; border-radius: 0; background: transparent; }
 .from-user > :is(.reply-activity[data-expanded='true'], .speech-attachment, .status-reply-panel, .message-resource-card, .reply-outcome) { align-self: stretch; }
@@ -1026,6 +1027,17 @@ button:is(.chat-entity-name, .scene-author):hover, .chat-identity h2 button:hove
 .message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-kerning: normal; line-break: strict; text-wrap: pretty; }
 .markdown-body { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 .markdown-body p { margin: 11px 0; }
+.prose-lines { display: block; }
+/* 长正文按行组或自然段排版。保留完整 DOM 供选择和查找，用户气泡仍按内容测宽。 */
+.from-assistant:not([data-find-match]) .markdown-body[data-long-prose] > p {
+  &:not(:has(> .prose-lines)) { content-visibility: auto; contain-intrinsic-block-size: auto 1lh; }
+  > .prose-lines { content-visibility: auto; }
+}
+/* 首次跟到底部时，最后一屏和相邻的预绘制区域需要真实高度。 */
+.from-assistant.is-latest-reply .markdown-body[data-long-prose] > p {
+  &:nth-last-child(-n + 64):not(:has(> .prose-lines)),
+  &:last-child > .prose-lines:nth-last-child(-n + 8) { content-visibility: visible; }
+}
 .chat-prose .dialogue-text { font-family: var(--reading-font-dialogue, var(--font-character)); }
 .from-assistant .dialogue-text { color: var(--dialogue-foreground); font-weight: 500; }
 .from-assistant .dialogue-text em { font-family: inherit; font-style: normal; color: var(--dialogue-emphasis-foreground); font-weight: 600; text-decoration: underline; text-decoration-color: var(--dialogue-emphasis-underline); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
