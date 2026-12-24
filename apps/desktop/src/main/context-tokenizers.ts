@@ -1,11 +1,11 @@
-import { readFile, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { privateTokenizerBase, type GlobalConnection } from '@chatsupi/core/configuration'
-import { builtinTextCounter, memoizeTextCount, type CountText, type SelectTokenCounter } from '@chatsupi/core/context-token-count'
-import { loadFamilyCounter, tokenizerAsset, tokenizerFamily } from './tokenizer-assets'
+import { builtinEncoding, memoizeTextCounts, type BuiltinEncoding, type CountTexts, type SelectTokenCounter } from '@chatsupi/core/context-token-count'
+import { tokenizerAsset, tokenizerFamily, type Family } from './tokenizer-assets'
+import type { TokenExecutor } from './tokenizer-engine'
 import { modelProxyFetch } from './model-proxy'
 
-type Family = NonNullable<ReturnType<typeof tokenizerFamily>>
 type Method = 'llama.cpp' | 'vllm' | 'compatible'
 const methods: Method[] = ['llama.cpp', 'vllm', 'compatible']
 const retryDelay = 60_000
@@ -40,6 +40,7 @@ function responseCount(data: unknown): number | undefined {
 interface ServiceEntry { key: string; text: string; tokens?: number; pending: boolean }
 interface ServiceEndpoint { method?: Method; retryAt?: number }
 interface TokenizerOptions {
+  execute: TokenExecutor
   cacheDirectory: string
   changed: () => void
   apiKey: (connection: GlobalConnection, modelId: string) => string | undefined
@@ -49,34 +50,46 @@ interface TokenizerOptions {
 }
 
 export class ContextTokenizers {
-  private readonly counters = new Map<Family, CountText>()
-  private readonly familyPending = new Set<Family>()
+  private readonly builtins = new Map<BuiltinEncoding, CountTexts>()
+  private readonly counters = new Map<Family, CountTexts>()
+  private readonly familyPending = new Map<Family, Promise<CountTexts | undefined>>()
+  private readonly downloads = new Set<Family>()
   private readonly diskChecked = new Set<Family>()
   private readonly downloadRetry = new Map<Family, number>()
   private readonly endpoints = new Map<string, ServiceEndpoint>()
   private serviceEntries: ServiceEntry[] = []
 
   constructor(private readonly options: TokenizerOptions) {}
-  get loadingVocabulary(): boolean { return this.familyPending.size > 0 }
+  get loadingVocabulary(): boolean { return this.familyPending.size > 0 || this.downloads.size > 0 }
+
+  async clearVocabulary() {
+    this.counters.clear()
+    this.diskChecked.clear()
+    this.downloadRetry.clear()
+    await this.options.execute({ clear: true })
+  }
 
   select: SelectTokenCounter = (input, { modelId, connection, download }) => {
-    const builtin = builtinTextCounter(modelId)
+    const encoding = builtinEncoding(modelId)
+    const builtin = this.builtins.get(encoding) ?? memoizeTextCounts(texts => this.options.execute({ encoding, texts }))
+    this.builtins.set(encoding, builtin)
     const family = tokenizerFamily(modelId)
-    if (!input.toolText && !input.messages.some(({ text }) => text)) return { countText: builtin }
+    if (!input.toolText && !input.messages.some(({ text }) => text)) return { countTexts: builtin }
 
     const counter = family ? this.counters.get(family) : undefined
-    if (family && counter) { this.counters.delete(family); this.counters.set(family, counter) }
     const base = connection.tokenizeWithService === true ? privateTokenizerBase(connection) : null
     if (base) {
       const parts = [...input.messages.map(({ text }) => text), input.toolText].filter(Boolean)
       if (parts.reduce((size, text) => size + Buffer.byteLength(text, 'utf8') + 2, 0) <= maxServiceBytes) {
         const text = parts.join('\n\n')
         const service = this.serviceCount(base, connection, modelId, text)
-        if (service) return { countText: counter ?? builtin, serviceTokens: service.tokens }
+        if (service) return { countTexts: counter ?? builtin, serviceTokens: service.tokens }
       }
     }
-    if (family && !counter) this.ensureFamily(family, download)
-    return { countText: counter ?? builtin }
+    if (!family || counter) return { countTexts: counter ?? builtin }
+    // 等本机已有的词表，不等网络下载。下载完成后用独立的缓存重新估算。
+    const loading = this.ensureFamily(family, download)
+    return { countTexts: loading ? async texts => ((await loading) ?? builtin)(texts) : builtin }
   }
 
   private serviceCount(base: string, connection: GlobalConnection, modelId: string, text: string): ServiceEntry | undefined {
@@ -134,37 +147,47 @@ export class ContextTokenizers {
     }
   }
 
-  private ensureFamily(family: Family, download: boolean): void {
-    if (this.familyPending.has(family)) return
-    const fromDisk = !this.diskChecked.has(family)
-    const canDownload = download && (this.downloadRetry.get(family) ?? 0) <= Date.now()
-    if (!fromDisk && !canDownload) return
-    this.familyPending.add(family)
-    void this.readFamily(family, fromDisk, canDownload).then((counter) => {
-      this.familyPending.delete(family)
-      this.diskChecked.add(family)
-      if (counter) {
-        this.counters.set(family, memoizeTextCount(counter))
-        if (this.counters.size > 2) {
-          const evicted = this.counters.keys().next().value!
-          this.counters.delete(evicted)
-          this.diskChecked.delete(evicted)
-        }
-      } else if (canDownload) this.downloadRetry.set(family, Date.now() + retryDelay)
-      // 磁盘探测期间可能打开了下载开关，通知重新选择一次。
-      if (counter || (fromDisk && !canDownload)) this.options.changed()
+  private register(family: Family) {
+    const counter = memoizeTextCounts(texts => this.options.execute({ family, texts }))
+    this.counters.set(family, counter)
+    return counter
+  }
+
+  private ensureFamily(family: Family, download: boolean) {
+    let loading = this.familyPending.get(family)
+    if (!loading && !this.diskChecked.has(family)) {
+      const asset = tokenizerAsset(family)
+      loading = stat(join(this.options.cacheDirectory, asset.cacheName)).then(async info => {
+        if (info.size !== asset.bytes) return
+        await this.options.execute({ family, texts: [] })
+        return this.register(family)
+      }).catch(() => undefined).finally(() => {
+        this.familyPending.delete(family)
+        this.diskChecked.add(family)
+      })
+      this.familyPending.set(family, loading)
+    }
+    if (download) {
+      if (loading) void loading.then(counter => { if (!counter) this.startDownload(family) })
+      else this.startDownload(family)
+    }
+    return loading
+  }
+
+  private startDownload(family: Family) {
+    if (this.downloads.has(family) || (this.downloadRetry.get(family) ?? 0) > Date.now()) return
+    this.downloads.add(family)
+    void this.downloadFamily(family).then(ok => {
+      this.downloads.delete(family)
+      if (!ok) { this.downloadRetry.set(family, Date.now() + retryDelay); return }
+      this.register(family)
+      this.options.changed()
     })
   }
 
-  private async readFamily(family: Family, fromDisk: boolean, download: boolean): Promise<CountText | undefined> {
+  private async downloadFamily(family: Family) {
     const asset = tokenizerAsset(family)
     const target = join(this.options.cacheDirectory, asset.cacheName)
-    if (fromDisk) {
-      try {
-        if ((await stat(target)).size === asset.bytes) return await loadFamilyCounter(family, await readFile(target))
-      } catch { /* 词表尚未缓存，或需要重新下载。 */ }
-    }
-    if (!download) return
     const temporary = `${target}.tmp`
     try {
       // 请求只包含固定的公开资源地址，不发送会话内容或模型凭据。
@@ -178,12 +201,11 @@ export class ContextTokenizers {
       }
       const data = await readLimited(response.body, asset.bytes)
       if (data.length !== asset.bytes) return
-      const counter = await loadFamilyCounter(family, data)
-      if (counter('词元 Token 123 ✨') <= 0) return
+      await this.options.execute({ family, data, texts: [] })
       await mkdir(this.options.cacheDirectory, { recursive: true, mode: 0o700 })
       await writeFile(temporary, data, { mode: 0o600 })
       await rename(temporary, target)
-      return counter
+      return true
     } catch {
       await rm(temporary, { force: true }).catch(() => undefined)
     }

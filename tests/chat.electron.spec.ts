@@ -2571,7 +2571,7 @@ test('关闭词表下载时，从缓存载入家族分词器并刷新桌面刻�
   global.chatPreferences.downloadTokenizers = false
   global.models.find((item) => item.id === a.settings.modelProfileId)!.modelId = 'deepseek-v4-pro'
   await command({ type: 'global.save', config: global })
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   const usage = page.getByTestId('context-usage'), summary = usage.locator('.context-usage-trigger')
   // 词表按空白分词，系统提示占 1，两条带注入标记的资料各占 5。
   await expect(summary).toHaveAccessibleName(/已保存输入约 11 /)
@@ -2581,7 +2581,7 @@ test('关闭词表下载时，从缓存载入家族分词器并刷新桌面刻�
 
 test('仅启用后向本机服务计数，刻度和含草稿预览自动更新，不提交消息', async () => {
   const { session: a } = await setupAssistant()
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   const usage = page.getByTestId('context-usage'), summary = usage.locator('.context-usage-trigger')
   await expect(summary).toHaveAccessibleName(/已保存输入约/)
   expect(tokenizeRequests).toEqual([])
@@ -2589,7 +2589,7 @@ test('仅启用后向本机服务计数，刻度和含草稿预览自动更新�
   const model = global.models.find((item) => item.id === a.settings.modelProfileId)!
   global.connections.find((item) => item.id === model.connectionId)!.tokenizeWithService = true
   await command({ type: 'global.save', config: global })
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   await expect(summary).toHaveAccessibleName(/已保存输入约 83 /)
   expect(tokenizeRequests).toHaveLength(1)
   expect(tokenizeRequests[0]).toEqual(expect.objectContaining({ model: 'test-model', content: expect.stringContaining('RULE_ONE') }))
@@ -2612,7 +2612,7 @@ test('发送前标尺按当前草稿重新解析资料位置，逐条来源不�
   await command({ type: 'message.insert', sessionId: a.id, version: a.version, text: '已保存的行程需求', role: 'user' })
   const saved = await session(a.id)
   await command({ type: 'custom.create', sessionId: a.id, version: saved.version, name: '行程备注', text: '考虑雨天备选', enabled: true, mode: { kind: 'history', position: { kind: 'depth', depth: 1 }, role: 'user' } })
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   const before = await load(a.id)
   const stored = before.session!
   const target = { sessionId: stored.id, version: stored.version }
@@ -3274,8 +3274,7 @@ test('窄窗口可打开上下文并保存固定锚点资料，编辑对话框�
   const { session: a } = await setupAssistant(); await sendAndWait(a.id, '窄窗口锚点')
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
   await page.reload()
-  await page.getByRole('button', { name: '打开导航', exact: true }).click()
-  await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await openSession(page, '会话 A')
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await page.getByRole('button', { name: '添加会话资料', exact: true }).click()
   await page.getByLabel('条目名称').fill('窄窗口资料'); await page.getByLabel('自定义正文').fill('NARROW_NOTE')

@@ -44,9 +44,10 @@ export function ContextUsage({ state, hasDraft, openPreview, openCompression, bu
   const percent = capacity !== null && input !== null ? input / capacity * 100 : null
   const budget = contextBudget(state.sessionModel, capacity, input, state.tools.some(t => t.enabled && !t.issue && !t.afterReply))
   const level = budget?.level ?? 'unknown'
-  const readout = percent === null ? input === null ? '估算不可用' : '窗口未知' : percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`
+  const unavailable = context.pendingId ? '估算中' : '估算不可用'
+  const readout = percent === null ? input === null ? unavailable : '窗口未知' : percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`
   const status = level === 'full' ? percent! > 100 ? '超出上限' : '已达上限' : level === 'high' ? '接近上限' : level === 'notice' ? '注意余量' : null
-  const description = `上下文：${input === null ? '估算不可用' : `已保存输入约 ${number(input)}`} / ${capacity === null ? '窗口未知' : `${number(capacity)} Token`}${percent === null ? '' : `，估算占用 ${readout}`}`
+  const description = `上下文：${input === null ? unavailable : `已保存输入约 ${number(input)}`} / ${capacity === null ? '窗口未知' : `${number(capacity)} Token`}${percent === null ? '' : `，估算占用 ${readout}`}`
   return <div className="context-usage" data-level={level} data-testid="context-usage">
     <button type="button" className="context-usage-trigger" popoverTarget={id} aria-label={description} title={description}>
       {percent !== null
@@ -57,7 +58,7 @@ export function ContextUsage({ state, hasDraft, openPreview, openCompression, bu
     <div id={id} popover="auto" className="context-usage-details" role="region" aria-label="上下文用量详情">
       <div className="context-usage-heading"><strong>已保存输入 / 模型窗口</strong>{status && <span>{status}</span>}</div>
       <div className="context-usage-values">
-        <strong>{input === null ? '估算不可用' : `≈ ${number(input)}`}</strong>
+        <strong>{input === null ? unavailable : `≈ ${number(input)}`}</strong>
         <span aria-hidden="true">/</span><span>{capacity === null ? '窗口未知' : `${number(capacity)} Token`}</span>
       </div>
       <div className="context-usage-scale" role={percent === null ? undefined : 'meter'} aria-label={percent === null ? undefined : '估算上下文占用'} aria-valuemin={percent === null ? undefined : 0} aria-valuemax={percent === null ? undefined : 100} aria-valuenow={percent === null ? undefined : Math.min(percent, 100)} aria-valuetext={percent === null ? undefined : description}>

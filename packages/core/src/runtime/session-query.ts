@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { participatingEntity, speakerSettings, activeInstance } from './scene-profile'
 import { planLine } from './processing'
 import { contextBudget } from '../contracts/compression'
@@ -47,7 +48,7 @@ export class SessionQuery {
   private readonly tools: ToolStore
   constructor(private readonly store: ChatStore, private readonly scenes: Scenes,
     private readonly runs: RunService, private readonly sceneTurns: SceneTurns, private readonly titles: SessionTitles,
-    private readonly dependencies: Pick<ChatDependencies, 'registry' | 'catalog' | 'credentials' | 'searchCredentials' | 'selectTokenCounter' | 'reportedImageInput'>) {
+    private readonly dependencies: Pick<ChatDependencies, 'registry' | 'catalog' | 'credentials' | 'searchCredentials' | 'selectTokenCounter' | 'reportedImageInput' | 'emit'>) {
     this.memory = new MemoryStore(store.db)
     this.status = new StatusStore(store.db)
     this.tools = new ToolStore(store.db)
@@ -129,7 +130,7 @@ export class SessionQuery {
 
   private counter(scope: TokenCounterScope): Parameters<typeof estimateInput>[2] {
     const select = this.dependencies.selectTokenCounter
-    return select ? (input) => select(input, scope) : () => ({ countText: builtinTextCounter(scope.modelId) })
+    return select ? (input) => select(input, scope) : () => ({ countTexts: builtinTextCounter(scope.modelId) })
   }
   toolCall(sessionId: string, runId: string, callId: string) {
     return this.tools.call(sessionId, runId, callId)
@@ -141,8 +142,8 @@ export class SessionQuery {
     return Object.fromEntries(groups.map(group => [group.id, group.messages]))
   }
   load(sessionId: string | null) { return this.read(sessionId) }
-  async workspace(sessionId: string | null): Promise<ChatState> {
-    const state = await this.read(sessionId, 'workspace')
+  async workspace(sessionId: string | null, deferUsage = false): Promise<ChatState> {
+    const state = await this.read(sessionId, 'workspace', deferUsage)
     if (!state.session) { this.tools.clearWorkspace(); return state }
     // 预算与世界书保留全部文本和图片计数，工作区只需要条目，不跨进程传输原生消息和正文载体。
     const { preview } = state
@@ -153,8 +154,8 @@ export class SessionQuery {
       ...(outputCarrier && { outputCarrier: true }) } } }
   }
   private read(sessionId: string | null): Promise<FullChatState>
-  private read(sessionId: string | null, mode: 'workspace'): Promise<ChatState>
-  private async read(sessionId: string | null, mode?: 'workspace'): Promise<ChatState> {
+  private read(sessionId: string | null, mode: 'workspace', deferUsage: boolean): Promise<ChatState>
+  private async read(sessionId: string | null, mode?: 'workspace', deferUsage = false): Promise<ChatState> {
     this.store.configs.flush()
     const global = this.store.configs.global()
     const presets = this.store.configs.presets().presets.map((preset) => ({ ...preset, modules: preset.modules.map((item) => this.dependencies.registry.normalize(item)) }))
@@ -267,15 +268,25 @@ export class SessionQuery {
     const toolCalls = history?.calls ?? this.tools.calls(session.id)
     const retained = latest && canRetry(latest) ? checkpoint(session, relations, latest,
       !history && session.scene && latest.speakerId !== entity.id ? this.tools.groups(session.id, latest.speakerId) : savedGroups, toolCalls, dismissedRunIds) : null
-    const estimate = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({
+    let estimate = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
     })) : null
+    let pendingId: string | undefined
+    if (estimate instanceof Promise) {
+      if (deferUsage) {
+        // 同一会话版本也可能切换词表或重新展开宏，结果只属于发起计数的那份快照。
+        const id = randomUUID()
+        pendingId = id
+        void estimate.catch(() => null).then(result => this.dependencies.emit({ type: 'context.usage', sessionId: session.id, pendingId: id, estimate: result }))
+        estimate = null
+      } else estimate = await estimate
+    }
     return { ...catalog, memberViews, selection: 'session', unavailableSessionEntityId: null, messageEntries,
       session: { ...session, context: { ...session.context, entries } }, currentEntity: { ...entity, instances: entity.instances.map(i => scoped.normalize(i)) },
       sessionModel: resolved.model, hasCredential: this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id),
       sessionThinking: { capability: modelThinking[resolved.profile.id], modelDefault: resolved.profile.thinkingLevel ?? null,
         sessionOverride: sessionThinkingOverride(speakerSettings(session)) ?? null, effective: resolved.model.thinkingLevel ?? null, issue: thinkingIssue(resolved.model) },
-      preview, contextUsage: { ...resolveContextWindow(resolved.model), estimatedInputTokens: estimate?.total ?? null, tokensBySource: estimate?.tokensBySource ?? {} },
+      preview, contextUsage: { ...resolveContextWindow(resolved.model), ...(pendingId && { pendingId }), estimatedInputTokens: estimate?.total ?? null, tokensBySource: estimate?.tokensBySource ?? {} },
       generation: { regenerate: target ? { messageId: target } : null, continue: continuation ? { messageId: continuation } : null,
         retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result, ...(latest.processing?.recovery === 'compression' ? { compressionFailed: true } : {}) } : null,
         resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },
@@ -301,7 +312,7 @@ export class SessionQuery {
     if (!contextWindow) return { ok: true, books }
     // 输入时的自动提醒只在本机计算，不把未发送的草稿交给服务分词端点。
     const enabled = tools().map(t => t.info)
-    const { total } = estimateInput(compiled.value, enabled, this.counter({ modelId: resolved.profile.modelId,
+    const { total } = await estimateInput(compiled.value, enabled, this.counter({ modelId: resolved.profile.modelId,
       connection: { ...resolved.connection, tokenizeWithService: false }, download: false }))
     return { ok: true, books, budget: contextBudget(resolved.model, contextWindow, total, enabled.length > 0) }
   }
@@ -314,9 +325,11 @@ export class SessionQuery {
     }
     const tools = enabledTools().map((tool) => tool.info)
     const window = resolveContextWindow(resolved.model)
-    const description = describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId, this.counter({
+    const description = await describeInput(compiled.value, session, entity, registry.list(), tools, groups, draftId, this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
     }))
+    if (this.store.sessionVersion(session.id) !== session.version || this.store.configs.global().revision !== global.revision
+      || this.store.entity(entity.id).revision !== entity.revision) return { ok: false, error: '预览期间会话或设置已更新，请重新预览。' }
     const settings = session.context.compression?.settings
     const skipAutoCompression = query.type === 'retry' && query.skipAutoCompression === true
     return {
@@ -364,13 +377,13 @@ export class SessionQuery {
     }
   }
   historyIndex(sessionId: string, before: string | null) {
-    this.store.session(sessionId)
+    this.store.sessionVersion(sessionId)
     return this.store.historyIndex(sessionId, before)
   }
   historyInput(sessionId: string, runId: string) { return this.store.inputJson(sessionId, runId) }
   historyRequest(sessionId: string, runId: string, sequence: number) { return this.store.request(sessionId, runId, sequence) }
   history(sessionId: string, before: string | null) {
-    this.store.session(sessionId)
+    this.store.sessionVersion(sessionId)
     return this.store.history(sessionId, before)
   }
   settingsSession(id: string, memberId?: string): Session {

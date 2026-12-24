@@ -13,7 +13,7 @@ const assets = {
   mimo: ['XiaomiMiMo/MiMo-V2.6-Pro-RL', 'a066ba0057192126bd5d255f37138265fc1a435e', 11_423_823],
 } as const
 
-type Family = keyof typeof assets
+export type Family = keyof typeof assets
 export function tokenizerFamily(modelId: string): Family | null {
   // 命名空间不是底座。用名称边界匹配，先处理名称同时包含两个家族的蒸馏版。
   const name = modelId.toLowerCase().split('/').at(-1) ?? ''
@@ -44,7 +44,7 @@ export const tokenizerCacheNames = new Set((Object.keys(assets) as Family[]).map
 const nonHanUpper = String.raw`(?:(?!\p{Script=Han})[\p{Lu}\p{Lt}\p{Lm}\p{Lo}\p{M}])`
 const nonHanLower = String.raw`(?:(?!\p{Script=Han})[\p{Ll}\p{Lm}\p{Lo}\p{M}])`
 const contraction = "(?:'[sStTdD]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL])?"
-const kimiPattern = [String.raw`\p{Script=Han}+`,
+export const kimiPattern = [String.raw`\p{Script=Han}+`,
   String.raw`[^\r\n\p{L}\p{N}]?${nonHanUpper}*${nonHanLower}+${contraction}`,
   String.raw`[^\r\n\p{L}\p{N}]?${nonHanUpper}+${nonHanLower}*${contraction}`,
   String.raw`\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+`,
@@ -58,15 +58,8 @@ export async function loadFamilyCounter(family: Family, data: Buffer): Promise<C
     return (text) => tokenizer.encodeIds(text).length
   }
   if (family === 'kimi') {
-    const { Tiktoken } = await import('js-tiktoken/lite')
-    const rows = data.toString('utf8').trim().split(/\r?\n/)
-    const vocab = rows.map((row, index) => {
-      const [token, rank] = row.split(' ')
-      if (!token || Number(rank) !== index) throw new Error('Kimi 词表格式不合法')
-      return token
-    })
-    const tokenizer = new Tiktoken({ pat_str: kimiPattern, special_tokens: {}, bpe_ranks: `! 0 ${vocab.join(' ')}` })
-    return (text) => tokenizer.encode(text, [], []).length
+    const { kimiCounter } = await import('./kimi-tokenizer')
+    return kimiCounter(data, kimiPattern)
   }
   const { Tokenizer } = await import('@huggingface/tokenizers')
   const tokenizer = new Tokenizer(JSON.parse(data.toString('utf8')) as object, {})

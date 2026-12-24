@@ -521,7 +521,7 @@ test('上下文用量固定在输入框下方，宽窄窗口均可从卡片打�
     await expect(summary).toBeFocused()
     await summary.click()
     await expect(details).toBeVisible()
-    await page.getByRole('heading', { name: '分层会话', exact: true }).click()
+    await page.mouse.click(4, 4)
     await expect(details).toBeHidden()
     await summary.click()
     const more = page.getByRole('button', { name: '更多会话操作', exact: true })

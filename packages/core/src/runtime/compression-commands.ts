@@ -42,9 +42,11 @@ export class CompressionCommands {
     const verify = () => {
       signal.throwIfAborted()
       this.assertIdle(session.id)
-      if (this.store.session(session.id).version !== session.version || this.store.configs.global().revision !== global.revision || this.store.entity(entity.id).revision !== entity.revision) throw new Error('会话或设置已变更，请重新生成摘要。')
+      if (this.store.sessionVersion(session.id) !== session.version || this.store.configs.global().revision !== global.revision || this.store.entity(entity.id).revision !== entity.revision) throw new Error('会话或设置已变更，请重新生成摘要。')
     }
-    const plan = planCompression(session, entity, input, preview.value, { automatic: false, original, throughMessageId, verify }, this.dependencies.selectTokenCounter)
+    verify()
+    const plan = await planCompression(session, entity, input, preview.value, { automatic: false, original, throughMessageId, verify }, this.dependencies.selectTokenCounter)
+    verify()
     if (!plan) throw new Error('没有符合条件的旧消息。请检查最近保留条数和保护范围。')
     const { archives, before, after } = await plan.run({ prepare: this.dependencies.prepare, signal, sessionId: session.id,
       budget: global.runBudget, startedAt: performance.now(), usage: { requests: 0, calls: 0, milliseconds: 0 }, changed: () => {} })

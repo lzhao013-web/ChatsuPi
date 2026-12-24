@@ -19,6 +19,7 @@ import { drawingJobTable, illustrationTables } from '../src/storage/illustration
 import { speechTables } from '../src/storage/speech'
 import { migrateMemory } from '../src/storage/memory-store'
 import { ChatService } from '../src/runtime/chat-service'
+import type { SelectTokenCounter } from '../src/context/token-count'
 
 const testMemoryModule: ModuleDefinition<MemoryConfig> = {
   ...memoryIdentity, name: '记忆本', repeatable: true,
@@ -123,7 +124,7 @@ function createTestDatabase(): Database.Database & { close: () => void } {
 const cleanups: (() => void)[] = []
 afterEach(() => { while (cleanups.length) cleanups.pop()!() })
 
-export async function createHarness() {
+export async function createHarness(selectTokenCounter?: SelectTokenCounter) {
   const dir = mkdtempSync(join(tmpdir(), 'chatsupi-memory-sync-'))
   const db = createTestDatabase()
   cleanups.push(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
@@ -147,7 +148,7 @@ export async function createHarness() {
   const events: ChatEvent[] = []
 
   const service = new ChatService(db, {
-    registry, presets: [], guideModules: () => [], configs, catalog: [{ id: 'test-model', name: '测试模型' }],
+    registry, selectTokenCounter, presets: [], guideModules: () => [], configs, catalog: [{ id: 'test-model', name: '测试模型' }],
     validateModel: () => {}, readMessageImage: () => { throw new Error('没有测试图片') }, restoreEntityImages: () => {},
     credentials: { has: () => true, save: () => {} },
     searchCredentials: { has: () => false, save: () => {} },

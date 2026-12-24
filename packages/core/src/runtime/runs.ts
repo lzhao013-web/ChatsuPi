@@ -2,7 +2,7 @@ import type { Handoff } from '../context/handoff'
 import { activeInstance, speaker as sceneSpeaker, speakerSettings } from './scene-profile'
 import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
-import type { ActiveRun, ChatEvent, Entity, RunIntent, RunProgress, Session, ToolApprovalCommand } from '../contracts/chat'
+import type { ActiveRun, ChatEvent, CompiledContext, Entity, RunIntent, RunProgress, Session, ToolApprovalCommand } from '../contracts/chat'
 import { savedModelReply } from '../contracts/conversation'
 import type { PrepareModel } from './chat-dependencies'
 import type { ProcessingResume, SettlementInput } from '../contracts/processing-resume'
@@ -152,15 +152,26 @@ export class RunService {
       [id, memoryPlan.interruptedBaseline.get(id) ?? memoryStore.load(id).entries] as const) : [])
     const hasPre = !retained && plan.some(p => p.stage === 'before')
     const hold = holdsDraft(plan, processingTrigger)
+    const verify = () => {
+      controller.signal.throwIfAborted()
+      if (this.closing) throw new Error('应用正在退出')
+      if (this.store.sessionVersion(session.id) !== session.version || this.store.entity(entity.id).revision !== entity.revision
+        || this.store.configs.global().revision !== global.revision) throw new Error('编译期间会话或设置已更新，请重新生成')
+    }
     this.preparing.set(session.id, memory)
-    let preview
-    try { preview = await input.compile(hasPre) } finally { this.preparing.delete(session.id) }
-    controller.signal.throwIfAborted()
-    if (!preview.ok) throw new Error(preview.error)
-    let compiled = preview.value
-    if (this.closing) throw new Error('应用正在退出')
-    if (this.store.session(session.id).version !== session.version || this.store.entity(entity.id).revision !== entity.revision
-      || this.store.configs.global().revision !== global.revision) throw new Error('编译期间会话或设置已更新，请重新生成')
+    let compiled: CompiledContext
+    let compression: Awaited<ReturnType<typeof planCompression>>
+    try {
+      const preview = await input.compile(hasPre)
+      verify()
+      if (!preview.ok) throw new Error(preview.error)
+      compiled = preview.value
+      const skipAutoCompression = intent.type === 'retry' && intent.skipAutoCompression === true
+      if (!skipAutoCompression && session.context.compression?.settings.mode === 'auto') {
+        compression = await planCompression(session, entity, input, compiled, { automatic: true }, this.selectTokenCounter)
+        verify()
+      }
+    } finally { this.preparing.delete(session.id) }
     const regexRules = resolveRegexRules(entity, session, registry)
     const macroVariablesBefore = session.context.macroVariables ?? {}
     const macroChanged = JSON.stringify(compiled.macroVariables) !== JSON.stringify(macroVariablesBefore)
@@ -192,8 +203,6 @@ export class RunService {
     const previousFieldsUsed = previousFields(data, plan, compiled, session, entity)
     const modules = this.registry.list()
     const tools = resolvedTools.map((item) => item.info)
-    const skipAutoCompression = intent.type === 'retry' && intent.skipAutoCompression === true
-    const compression = skipAutoCompression ? undefined : planCompression(session, entity, input, compiled, { automatic: true }, this.selectTokenCounter)
     const turn = plan.length || compression ? new ProcessingTurn(this.store, runId, hold, {
       trigger: processingTrigger, target: operation.result.kind, previous: previousFieldsUsed,
       detail: { ...emptyDetail(), attempts: input.before.map(step => ({ ...step, request: undefined, tokens: undefined })), main: { profile: `${resolved.profile.name} · ${resolved.profile.modelId}`, connection: resolved.connection.name } },
@@ -341,7 +350,7 @@ export class RunService {
           const phases = splitAfter(steps, processingTrigger)
           extras = phases.extras
           if (steps.length) {
-            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: processingTrigger, version: this.store.session(session.id).version,
+            const frozen: ProcessingResume = { steps, previous: previousFieldsUsed, trigger: processingTrigger, version: this.store.sessionVersion(session.id),
               panels: frames, statusUser, allowTools, mainModel: resolved.model, mainConnection: resolved.connection,
               settlementModels: Object.fromEntries([...settlements].map(([id, s]) => [id, { model: s.model, connection: s.connection }])) }
             resume = frozen

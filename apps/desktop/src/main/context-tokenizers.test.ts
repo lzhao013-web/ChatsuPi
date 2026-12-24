@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { privateTokenizerBase, type GlobalConnection } from '@chatsupi/core/configuration'
-import { builtinTextCounter, countDefault } from '@chatsupi/core/context-token-count'
+import { builtinTextCounter } from '@chatsupi/core/context-token-count'
+import { createTokenEngine } from './tokenizer-engine'
 import { ContextTokenizers } from './context-tokenizers'
 import { tokenizerAsset, tokenizerFamily } from './tokenizer-assets'
 
@@ -31,13 +32,14 @@ it.each([
   ['claude-sonnet-4-6', null],
 ])('由模型名称选择代表词表：%s → %s', (id, family) => expect(tokenizerFamily(id)).toBe(family))
 
-it('GPT 用库的型号映射，未知模型沿用 GPT 通用编码，特殊标记按字面计数', () => {
+it('GPT 用库的型号映射，未知模型沿用 GPT 通用编码，特殊标记按字面计数', async () => {
   const count = builtinTextCounter('unknown-model')
   expect(count).toBe(builtinTextCounter('openai/gpt-4o:free'))
   expect(builtinTextCounter('ft:gpt-4-0613:org:name')).not.toBe(count)
   expect(builtinTextCounter('gpt-oss-20b')).not.toBe(count)
-  expect(count('<|endoftext|>')).toBeGreaterThan(1)
-  expect(count('')).toBe(0)
+  const [literal, empty] = await count(['<|endoftext|>', ''])
+  expect(literal).toBeGreaterThan(1)
+  expect(empty).toBe(0)
 })
 
 it('只允许直连的本机和私网 HTTP(S) 端点', () => {
@@ -52,15 +54,16 @@ it('只允许直连的本机和私网 HTTP(S) 端点', () => {
 
 describe('上下文分词来源', () => {
   let cacheDirectory: string
+  const fallback = (service: ContextTokenizers) => service.select(input, { ...scope, modelId: 'unknown', download: false }).countTexts
   beforeEach(async () => { cacheDirectory = await mkdtemp(join(tmpdir(), 'chatsupi-tokenizers-')) })
   afterEach(async () => { vi.restoreAllMocks(); await rm(cacheDirectory, { force: true, recursive: true }) })
 
   it('远程优先，只发送给已启用的当前连接，按完整输入复用计数', async () => {
     const changed = vi.fn()
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ error: '格式不支持' }, { status: 422 })).mockImplementation(async () => Response.json({ count: 42 }))
-    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => '测试凭据' })
+    const service = new ContextTokenizers({ cacheDirectory, execute: createTokenEngine(cacheDirectory), changed, apiKey: () => '测试凭据' })
     const selection = { ...scope, connection: { ...connection, tokenizeWithService: true } }
-    expect(service.select(input, selection)).toEqual({ countText: countDefault, serviceTokens: undefined })
+    expect(service.select(input, selection)).toEqual({ countTexts: fallback(service), serviceTokens: undefined })
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
     expect(service.select(input, selection).serviceTokens).toBe(42)
     expect(request).toHaveBeenCalledTimes(2)
@@ -83,29 +86,36 @@ describe('上下文分词来源', () => {
   ] as const)('分词服务 %s 时用本地估算，不用另一种格式重复发送文本', async (_reason, fail) => {
     const changed = vi.fn()
     const request = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(async () => fail()).mockImplementation(async () => Response.json({ count: 42 }))
-    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined })
+    const service = new ContextTokenizers({ cacheDirectory, execute: createTokenEngine(cacheDirectory), changed, apiKey: () => undefined })
     const selection = { ...scope, download: false, connection: { ...connection, tokenizeWithService: true } }
     service.select(input, selection)
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
-    expect(service.select(input, selection)).toEqual({ countText: countDefault })
+    expect(await service.select(input, selection).countTexts(['你好世界'])).toEqual(await fallback(service)(['你好世界']))
     expect(request).toHaveBeenCalledTimes(1)
   })
 
   it('家族词表后台只下载一次，完成后替换通用估算，重启离线可用', async () => {
     const changed = vi.fn()
     const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(fixtureData()))
-    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined })
-    expect(service.select(input, scope).countText).toBe(countDefault)
-    expect(service.select(input, scope).countText).toBe(countDefault)
+    const service = new ContextTokenizers({ cacheDirectory, execute: createTokenEngine(cacheDirectory), changed, apiKey: () => undefined })
+    const first = service.select(input, scope).countTexts
+    const second = service.select(input, scope).countTexts
+    expect(await first(['你好世界'])).toEqual(await fallback(service)(['你好世界']))
+    expect(await second(['你好世界'])).toEqual(await fallback(service)(['你好世界']))
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
     expect(request).toHaveBeenCalledTimes(1)
     expect(request).toHaveBeenCalledWith(asset.url, { signal: undefined })
-    expect(service.select(input, scope).countText('你好世界')).toBe(1)
+    expect(await service.select(input, scope).countTexts(['你好世界'])).toEqual([1])
     expect((await readFile(join(cacheDirectory, asset.cacheName))).length).toBe(asset.bytes)
-    const reboot = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined })
-    expect(reboot.select(input, { ...scope, download: false }).countText).toBe(countDefault)
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2))
-    expect(reboot.select(input, { ...scope, download: false }).countText('你好世界')).toBe(1)
+    const reboot = new ContextTokenizers({ cacheDirectory, execute: createTokenEngine(cacheDirectory), changed, apiKey: () => undefined })
+    const offline = { ...scope, download: false }
+    expect(await reboot.select(input, offline).countTexts(['你好世界'])).toEqual([1])
+    await rm(join(cacheDirectory, asset.cacheName))
+    await reboot.clearVocabulary()
+    const generic = await fallback(reboot)(['你好世界'])
+    expect(generic[0]).toBeGreaterThan(1)
+    expect(await reboot.select(input, offline).countTexts(['你好世界'])).toEqual(generic)
+    expect(changed).toHaveBeenCalledTimes(1)
     expect(request).toHaveBeenCalledTimes(1)
   })
 
@@ -115,7 +125,7 @@ describe('上下文分词来源', () => {
     const proxied = vi.fn<typeof fetch>().mockResolvedValue(new Response(fixtureData()))
     const proxyFactory = vi.fn(() => proxied)
     const service = new ContextTokenizers({
-      cacheDirectory, changed, apiKey: () => undefined,
+      cacheDirectory, execute: createTokenEngine(cacheDirectory), changed, apiKey: () => undefined,
       proxyUrl: () => 'http://127.0.0.1:7890', proxyFetch: proxyFactory,
     })
     service.select(input, scope)
@@ -123,21 +133,21 @@ describe('上下文分词来源', () => {
     expect(direct).not.toHaveBeenCalled()
     expect(proxyFactory).toHaveBeenCalledWith('http://127.0.0.1:7890')
     expect(proxied).toHaveBeenCalledWith(asset.url, { signal: undefined })
-    expect(service.select(input, scope).countText('你好世界')).toBe(1)
+    expect(await service.select(input, scope).countTexts(['你好世界'])).toEqual([1])
   })
 
   it('本机分词不支持时回落，关闭下载或配置公网服务时不会外传', async () => {
     const changed = vi.fn()
     const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ count: -1 }))
-    const service = new ContextTokenizers({ cacheDirectory, changed, apiKey: () => undefined })
+    const service = new ContextTokenizers({ cacheDirectory, execute: createTokenEngine(cacheDirectory), changed, apiKey: () => undefined })
     const selection = { ...scope, download: false, connection: { ...connection, tokenizeWithService: true } }
     service.select(input, selection)
     await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1))
     expect(request).toHaveBeenCalledTimes(3)
-    expect(service.select(input, selection)).toEqual({ countText: countDefault })
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2))
+    expect(await service.select(input, selection).countTexts(['你好世界'])).toEqual(await fallback(service)(['你好世界']))
+    expect(changed).toHaveBeenCalledTimes(1)
     const publicConnection = { ...selection.connection, baseUrl: 'https://api.example.com/v1' }
-    expect(service.select(input, { ...selection, connection: publicConnection })).toEqual({ countText: countDefault })
+    expect(service.select(input, { ...selection, connection: publicConnection })).toEqual({ countTexts: fallback(service) })
     expect(request).toHaveBeenCalledTimes(3)
   })
 })

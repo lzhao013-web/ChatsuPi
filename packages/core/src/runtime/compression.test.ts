@@ -353,11 +353,11 @@ it('多段手动压缩时记录全部段数的消息统计与变更明细', asyn
   const refreshed = await load()
   const loaded = await service.load(refreshed.id)
   const store = (service as unknown as { store: Parameters<typeof prepareRunInput>[0] }).store
-  const registry = (service as unknown as { dependencies: { registry: Parameters<typeof prepareRunInput>[1]; prepare: Parameters<NonNullable<ReturnType<typeof planCompression>>['run']>[0]['prepare'] } }).dependencies
+  const registry = (service as unknown as { dependencies: { registry: Parameters<typeof prepareRunInput>[1]; prepare: Parameters<NonNullable<Awaited<ReturnType<typeof planCompression>>>['run']>[0]['prepare'] } }).dependencies
   const input = prepareRunInput(store, registry.registry, loaded.currentEntity!, refreshed, { type: 'generate' }, null)
   const compiled = await input.compile()
   if (!compiled.ok) throw new Error(compiled.error)
-  const plan = planCompression(refreshed, loaded.currentEntity!, input, compiled.value, { automatic: false, throughMessageId, verify: () => {} })
+  const plan = await planCompression(refreshed, loaded.currentEntity!, input, compiled.value, { automatic: false, throughMessageId, verify: () => {} })
   expect(plan?.attempts).toHaveLength(2)
   const out = await plan!.run({
     prepare: registry.prepare, signal: new AbortController().signal, sessionId: refreshed.id,

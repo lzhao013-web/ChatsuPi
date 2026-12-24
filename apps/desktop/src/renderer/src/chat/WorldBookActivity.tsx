@@ -5,11 +5,11 @@ import type { WorldBookPreview } from '@chatsupi/core/world-books'
 import { SettingsSection } from '../components/ui/settings'
 import './world-books.css'
 
-export function useDraftPreview(input: { sessionId?: string; version?: number; globalRevision?: number; entityRevision?: number; intent: RunIntent }) {
+export function useDraftPreview(input: { sessionId?: string; version?: number; globalRevision?: number; entityRevision?: number; tokenRevision: number; intent: RunIntent }) {
   const { sessionId, version, globalRevision, entityRevision, intent } = input
   const { text, imageIds } = intent.type === 'send' ? intent : { text: undefined, imageIds: undefined }
   const query = useMemo(() => sessionId && version !== undefined && text !== undefined
-    ? { type: 'send' as const, sessionId, version, text, imageIds } : null, [sessionId, version, text, imageIds])
+    ? { type: 'send' as const, sessionId, version, text, imageIds } : null, [sessionId, version, text, imageIds, input.tokenRevision])
   const [resolved, setResolved] = useState<{ query: typeof query; globalRevision?: number; entityRevision?: number; preview: DraftPreview } | null>(null)
   useEffect(() => {
     if (!query) return

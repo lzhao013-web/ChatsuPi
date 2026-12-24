@@ -146,6 +146,11 @@ export class ChatStore {
     if (!row?.direct) return null
     return { entityId: row.entityId, title: row.title, version: row.version, included: JSON.parse(row.included) as string[], states: JSON.parse(row.states) as Record<string, boolean> }
   }
+  sessionVersion(id: string): number {
+    const row = this.db.prepare('SELECT version FROM sessions WHERE id=?').get(id) as { version: number } | undefined
+    if (!row) throw new Error('会话不存在')
+    return row.version
+  }
   session(id: string, speakerId?:string): Session {
     const row = this.db.prepare('SELECT * FROM sessions WHERE id = ?').get(id) as SessionRow | undefined
     if (!row) throw new Error('会话不存在')

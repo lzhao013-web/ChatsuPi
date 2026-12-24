@@ -6,7 +6,10 @@ import { prepareFonts } from './build-tools/fonts'
 
 export default defineConfig({
   main: {
-    build: { externalizeDeps: { exclude: ['@chatsupi/core', '@chatsupi/modules'] } },
+    build: {
+      externalizeDeps: { exclude: ['@chatsupi/core', '@chatsupi/modules'] },
+      rollupOptions: { input: { index: resolve('src/main/index.ts'), 'tokenizer-worker': resolve('src/main/tokenizer-worker.ts') } },
+    },
   },
   preload: {
     build: {

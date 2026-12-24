@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ActiveRun, SessionChatState, ToolCallRecord, ToolGrant } from '@chatsupi/core/chat-contracts'
-import { applyToolEvent, type ToolEvent } from './chat-updates'
+import { applyToolEvent, applyWorkspaceUpdate, type ToolEvent } from './chat-updates'
 import { createRunStream } from './session-controls'
 
 const run: ActiveRun = {
@@ -21,6 +21,18 @@ function snapshot() {
   }
   return state as SessionChatState
 }
+
+it('延迟计数只更新对应的工作区快照，不覆盖其他会话或同一会话的新估算', () => {
+  const state = snapshot()
+  state.contextUsage = { contextWindow: 500, source: 'manual', estimatedInputTokens: null, tokensBySource: {}, pendingId: 'current' }
+  const ready = { type: 'context.usage' as const, sessionId: run.sessionId, pendingId: 'current', estimate: { total: 31, tokensBySource: { a: 31 } } }
+  expect(applyWorkspaceUpdate(state, { ...ready, sessionId: 'other' })).toBe(state)
+  expect(applyWorkspaceUpdate(state, { ...ready, pendingId: 'previous' })).toBe(state)
+  const next = applyWorkspaceUpdate(state, ready)
+  expect(next.contextUsage).toMatchObject({ estimatedInputTokens: 31, tokensBySource: { a: 31 }, contextWindow: 500 })
+  expect(next.contextUsage?.pendingId).toBeUndefined()
+  expect(applyWorkspaceUpdate(next, { ...ready, estimate: null })).toBe(next)
+})
 
 it('重放读取期间的审批和执行通知，移除过期审批并保留旧运行的同名调用', () => {
   const state = snapshot()

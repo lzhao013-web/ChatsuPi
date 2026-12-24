@@ -1,6 +1,14 @@
 import type { WorkspaceEvent, ChatState, ToolGrant } from '@chatsupi/core/chat-contracts'
 
 export type ToolEvent = Extract<WorkspaceEvent, { type: 'tools' }>
+export type WorkspaceUpdate = ToolEvent | Extract<WorkspaceEvent, { type: 'context.usage' }>
+
+export function applyWorkspaceUpdate(state: ChatState, event: WorkspaceUpdate): ChatState {
+  if (event.type === 'tools') return applyToolEvent(state, event)
+  if (!state.session || state.session.id !== event.sessionId || state.contextUsage.pendingId !== event.pendingId) return state
+  return { ...state, contextUsage: { ...state.contextUsage, pendingId: undefined,
+    estimatedInputTokens: event.estimate?.total ?? null, tokensBySource: event.estimate?.tokensBySource ?? {} } }
+}
 
 function upsert<T>(items: T[], item: T, matches: (existing: T) => boolean): T[] {
   const index = items.findLastIndex(matches)

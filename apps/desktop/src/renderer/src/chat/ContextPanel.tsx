@@ -168,7 +168,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
       <div className="context-panel-top">
         <h2 className="flex items-center gap-1.5 font-semibold" title={session.scene ? `正在查看${entity.name}的上下文，不影响实体默认配置。` : `注入设置仅影响「${session.title}」，不修改实体默认配置。`}><Layers3 size={16} aria-hidden="true" />会话上下文</h2>
         <span className="context-saved-usage" title="已保存输入估算（Token）">
-          <strong>{estimatedInputTokens === null ? '估算不可用' : <>≈ {estimatedInputTokens.toLocaleString('zh-CN')}{contextWindow === null ? '' : ` / ${contextWindow.toLocaleString('zh-CN')}`}<span className="sr-only"> Token</span></>}</strong>
+          <strong>{estimatedInputTokens === null ? (state.contextUsage.pendingId ? '估算中' : '估算不可用') : <>≈ {estimatedInputTokens.toLocaleString('zh-CN')}{contextWindow === null ? '' : ` / ${contextWindow.toLocaleString('zh-CN')}`}<span className="sr-only"> Token</span></>}</strong>
         </span>
         <button type="button" className="icon-button" aria-label="关闭上下文" onClick={close}><X size={16} aria-hidden="true" /></button>
       </div>

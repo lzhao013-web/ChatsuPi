@@ -20,6 +20,25 @@ function setup() {
   return { chat, command, switching, confirm, fail }
 }
 
+it('同一轮同步触发的刷新只读一次，后续刷新仍重新读取', async () => {
+  const { chat } = setup()
+  const workspace = vi.spyOn(window.chatsupiChat, 'workspace')
+  await Promise.all([chat.refresh(), chat.refresh()])
+  expect(workspace).toHaveBeenCalledTimes(1)
+  await chat.refresh()
+  expect(workspace).toHaveBeenCalledTimes(2)
+})
+
+it('请求已发出后切换会话，不复用旧快照', async () => {
+  const { chat } = setup()
+  const workspace = vi.spyOn(window.chatsupiChat, 'workspace')
+  const first = chat.select('first')
+  await Promise.resolve()
+  const second = chat.select('second')
+  await Promise.all([first, second])
+  expect(workspace.mock.calls).toEqual([['first', true], ['second', true]])
+})
+
 it.each(['resume', 'retry'] as const)('切换模型后立即 %s，等待保存并使用新会话版本', async type => {
   const { chat, command, switching, confirm } = setup()
   const run = chat.execute({ ...target, type, runId: 'previous' })

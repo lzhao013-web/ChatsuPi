@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { applyToolEvent, type ToolEvent } from './chat-updates'
+import { applyWorkspaceUpdate, type WorkspaceUpdate } from './chat-updates'
 import { createRunStream } from './session-controls'
 import { isRunCommand, type ChatCommand, type ChatResult, type ChatState, type RunProgress } from '@chatsupi/core/chat-contracts'
 
@@ -23,7 +23,7 @@ export function useChat() {
   const [forkNotices, setForkNotices] = useState<Record<string, string>>({})
   const [sceneNotices, setSceneNotices] = useState<Record<string, string | undefined>>({})
   const selected = useRef<string | null>(null)
-  const loading = useRef<ToolEvent[] | null>(null)
+  const loading = useRef<WorkspaceUpdate[] | null>(null)
   const finished = useRef(new Set<string>())
   const pendingSettings = useRef(new Map<string, PendingSettings>())
   const dismissMemoryNotice = useCallback((sessionId: string) => {
@@ -34,15 +34,15 @@ export function useChat() {
       return next
     })
   }, [])
-  const refresh = useCallback(async () => {
+  const readWorkspace = useCallback(async () => {
     // 只接受最后发起的读取。读取期间的增量也要重放到快照，避免恢复已结束的审批。
-    const updates: ToolEvent[] = []
+    const updates: WorkspaceUpdate[] = []
     const completed = [...finished.current]
     loading.current = updates
     try {
-      const snapshot = await window.chatsupiChat.workspace(selected.current)
+      const snapshot = await window.chatsupiChat.workspace(selected.current, true)
       if (loading.current !== updates) return
-      setView({ snapshot, state: updates.reduce(applyToolEvent, snapshot) })
+      setView({ snapshot, state: updates.reduce(applyWorkspaceUpdate, snapshot) })
       // 最终消息读回来之前保留流式正文，避免长会话在收尾时闪回空白。
       if (completed.length) {
         for (const id of completed) { finished.current.delete(id); stream.finish(id) }
@@ -54,11 +54,25 @@ export function useChat() {
       }
     } finally { if (loading.current === updates) loading.current = null }
   }, [stream])
+  // 仅合并发出 IPC 前同一轮的重复刷新。请求发出后到达的变更必须重新读取。
+  const scheduled = useRef<Promise<void> | null>(null)
+  const refresh = useCallback(() => {
+    if (scheduled.current) return scheduled.current
+    loading.current = null
+    const pending: Promise<void> = Promise.resolve().then(() => {
+      if (scheduled.current !== pending) return
+      scheduled.current = null
+      return readWorkspace()
+    })
+    scheduled.current = pending
+    return pending
+  }, [readWorkspace])
   useEffect(() => {
     void refresh().catch((error: unknown) => setError(error instanceof Error ? error.message : '读取失败'))
     // 配置、资源和运行终态等需要重读的通知，在读取期间只排队一次。
     let pending = false, reading = false, subscribed = true
     const refreshEvents = async () => {
+      if (scheduled.current) return
       pending = true
       if (reading) return
       reading = true
@@ -86,19 +100,19 @@ export function useChat() {
         if (stream.publish(event)) setPhases(current => ({ ...current, [event.runId]: event.phase }))
         return
       }
-      if (event.type === 'tools') {
+      if (event.type === 'tools' || event.type === 'context.usage') {
         loading.current?.push(event)
         setView(current => {
           if (!current) return current
-          const state = applyToolEvent(current.state, event)
+          const state = applyWorkspaceUpdate(current.state, event)
           return state === current.state ? current : { ...current, state }
         })
-        if (event.update.kind !== 'call' || !event.update.refresh) return
+        if (event.type === 'context.usage' || event.update.kind !== 'call' || !event.update.refresh) return
       }
       if (event.type === 'finished') finished.current.add(event.runId)
       void refreshEvents()
     })
-    return () => { subscribed = false; loading.current = null; unsubscribe() }
+    return () => { subscribed = false; scheduled.current = null; loading.current = null; unsubscribe() }
   }, [refresh, stream])
   // 只记录界面实际打开的会话。后台刷新和预览也会读取会话，但不应改变访问顺序。
   const openedSessionId = state?.session?.id

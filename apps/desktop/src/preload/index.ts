@@ -1,3 +1,4 @@
+import { unpackWorkspace, type WorkspaceTransfer } from '../shared/workspace-transfer'
 import { contextBridge, ipcRenderer } from 'electron'
 import { chatChannels, desktopChannels, mediaModelChannels, codeMenuChannel, drawingChannels, imageChannels, speechChannels } from '@chatsupi/core/channels'
 import type { SpeechApi, SpeechEvent } from '@chatsupi/core/speech'
@@ -55,7 +56,7 @@ const chat: ChatApi = {
   designStatusPanel: (jobId, request) => invoke(chatChannels.designStatusPanel, jobId, request),
   cancelStatusDesign: (jobId) => invoke(chatChannels.cancelStatusDesign, jobId),
   load: (sessionId) => invoke(chatChannels.load, sessionId),
-  workspace: sessionId => invoke(chatChannels.workspace, sessionId),
+  workspace: (sessionId, deferUsage) => invoke<WorkspaceTransfer>(chatChannels.workspace, sessionId, deferUsage).then(unpackWorkspace),
   toolCall: (sessionId, runId, callId) => invoke(chatChannels.toolCall, sessionId, runId, callId),
   toolMessages: (sessionId, ids) => invoke(chatChannels.toolMessages, sessionId, ids),
   command: (command) => invoke(chatChannels.command, command),

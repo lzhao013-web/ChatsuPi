@@ -155,7 +155,7 @@ export function Workspace() {
   const statusPending = !!pendingMessage
   const statusFailed = !!state?.statusPanels?.some(panel => panel.current?.state === 'failed' || panel.previousTurn?.state === 'failed')
   const draftPreview = useDraftPreview({ sessionId: worldBooks || state?.contextUsage?.contextWindow ? sessionId : undefined, version: sessionVersion,
-    intent: composerIntent(), globalRevision: state?.global.revision, entityRevision: entity?.revision })
+    intent: composerIntent(), globalRevision: state?.global.revision, entityRevision: entity?.revision, tokenRevision })
   const nextBooks = hasDraft ? draftPreview : state?.worldBookPreview ?? null
   const visibleBookCount = active ? active.worldBooks.length : nextBooks?.ok ? nextBooks.books.length : null
   const bookStatus = visibleBookCount === null ? nextBooks?.ok === false ? '世界书预览不可用' : '正在检查世界书'

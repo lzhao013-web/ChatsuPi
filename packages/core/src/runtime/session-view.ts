@@ -23,11 +23,12 @@ export async function readSessionContext(entity: Entity, session: Session, regis
   const replyRegex: ChatState['replyRegex'] = { rules: [], issue: null }
   try { replyRegex.rules = resolveRegexRules(availableEntity, session, registry) }
   catch (error) { replyRegex.issue = error instanceof Error ? error.message : '正则模块配置无效' }
-  const entries = projectReferences(entity, session, registry).entries
+  const projected = projectReferences(entity, session, registry)
+  const { entries } = projected
   const messageEntries: Record<string, MessageEntry> = {}
   for (const entry of entries) if (entry.source.kind === 'message') messageEntries[entry.source.messageId] = entry as MessageEntry
   if (session.messages.some(({ id }) => !messageEntries[id])) throw new Error('消息上下文引用不存在')
-  const preview = await previewContext(entity, session, registry, { kind: 'append' }, groups, true, regexMilliseconds, { mainTools: () => mainTools })
+  const preview = await previewContext(entity, session, registry, { kind: 'append' }, groups, true, regexMilliseconds, { projected, mainTools: () => mainTools })
     .catch((error: unknown): ContextPreview => ({ ok: false, error: error instanceof Error ? error.message : '上下文编译失败', items: [], order: [], bindings: [], variableErrors: [] }))
   return { moduleIssues, replyRegex, tools, entries, messageEntries, preview }
 }

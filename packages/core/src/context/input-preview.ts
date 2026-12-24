@@ -1,6 +1,6 @@
 import { attachmentLabel } from '../pi/messages'
 import { memoryScopeLabel } from '../contracts/memory'
-import { countDefault, type TokenCountSelection, type TokenInput } from './token-count'
+import { builtinTextCounter, type TokenCountSelection, type TokenInput } from './token-count'
 import type { ChatInputPreview, CompiledContext, ContextItem, Entity, InputSource, Session, ToolInfo } from '../contracts/chat'
 import type { ContextToolGroup } from '../contracts/tools'
 import type { ModuleDescriptor } from '../contracts/presets'
@@ -26,8 +26,7 @@ export function prepareInputTokens(compiled: CompiledContext, tools: ToolInfo[])
   return { input, allTools, definitions }
 }
 
-function costs({ messages, toolText }: TokenInput, { countText, serviceTokens }: TokenCountSelection) {
-  const counts = [...messages.map(({ text }) => text), toolText].map(countText)
+function costs({ messages }: TokenInput, counts: number[], serviceTokens?: number) {
   const totalText = counts.reduce((sum, count) => sum + count, 0)
   // 服务返回整段输入的文本计数。用本地计数作为权重分摊，保证各项相加等于总数。
   if (serviceTokens !== undefined && totalText > 0) {
@@ -45,11 +44,18 @@ function costs({ messages, toolText }: TokenInput, { countText, serviceTokens }:
 }
 
 type SelectCounter = (input: TokenInput) => TokenCountSelection
-const defaultCounter: SelectCounter = () => ({ countText: countDefault })
+const defaultCounter: SelectCounter = () => ({ countTexts: builtinTextCounter('') })
 
 function measureInput(compiled: CompiledContext, tools: ToolInfo[], select: SelectCounter) {
-  const { input, allTools, definitions } = prepareInputTokens(compiled, tools)
-  const count = costs(input, select(input))
+  const prepared = prepareInputTokens(compiled, tools)
+  const { input } = prepared
+  const { countTexts, serviceTokens } = select(input)
+  const counts = countTexts([...input.messages.map(({ text }) => text), input.toolText])
+  const allocate = (values: number[]) => allocateInput(compiled, prepared, costs(input, values, serviceTokens))
+  return Array.isArray(counts) ? allocate(counts) : counts.then(allocate)
+}
+
+function allocateInput(compiled: CompiledContext, { input, allTools, definitions }: ReturnType<typeof prepareInputTokens>, count: ReturnType<typeof costs>) {
   const messages = compiled.outputCarrier?.messages ?? compiled.messages
   const tokensBySource: Record<string, number> = {}
   const ranges = new Map<number, typeof compiled.mapping>()
@@ -88,8 +94,9 @@ function measureInput(compiled: CompiledContext, tools: ToolInfo[], select: Sele
 }
 
 export function estimateInput(compiled: CompiledContext, tools: ToolInfo[], select: SelectCounter = defaultCounter) {
-  const { total, tokensBySource } = measureInput(compiled, tools, select)
-  return { total, tokensBySource }
+  const measured = measureInput(compiled, tools, select)
+  const summary = ({ total, tokensBySource }: ReturnType<typeof allocateInput>) => ({ total, tokensBySource })
+  return measured instanceof Promise ? measured.then(summary) : summary(measured)
 }
 
 const excludedReasons = {
@@ -126,8 +133,8 @@ export function inputSourceIdentity(session: Session, entity: Entity, modules: M
   }
 }
 
-export function describeInput(compiled: CompiledContext, session: Session, entity: Entity, modules: ModuleDescriptor[], tools: ToolInfo[], groups: ContextToolGroup[], draftId: string | null, select: SelectCounter = defaultCounter): Pick<Extract<ChatInputPreview, { ok: true }>, 'total' | 'sources' | 'excluded' | 'messages'> {
-  const { total, tokensBySource, ranges, messages, allTools, definitions } = measureInput(compiled, tools, select)
+export async function describeInput(compiled: CompiledContext, session: Session, entity: Entity, modules: ModuleDescriptor[], tools: ToolInfo[], groups: ContextToolGroup[], draftId: string | null, select: SelectCounter = defaultCounter): Promise<Pick<Extract<ChatInputPreview, { ok: true }>, 'total' | 'sources' | 'excluded' | 'messages'>> {
+  const { total, tokensBySource, ranges, messages, allTools, definitions } = await measureInput(compiled, tools, select)
   const sources: InputSource[] = []
   const excluded: Extract<ChatInputPreview, { ok: true }>['excluded'] = []
   const identity = inputSourceIdentity(session, entity, modules, draftId)

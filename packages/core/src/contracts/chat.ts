@@ -134,7 +134,7 @@ export type SessionChatState<Details extends WorkspaceDetails = WorkspaceDetails
   dismissedRunIds: string[]
   replySelections: readonly import('./reply-selection').ReplySelection[]
   selection: 'session'; session: Session; currentEntity: Entity; messageEntries: Record<string, MessageEntry>; unavailableSessionEntityId: null
-  sessionModel: ModelSettings; sessionThinking: SessionThinkingState; contextUsage: ContextWindowInfo & { estimatedInputTokens: number | null; tokensBySource: Record<string, number> }
+  sessionModel: ModelSettings; sessionThinking: SessionThinkingState; contextUsage: ContextWindowInfo & { pendingId?: string; estimatedInputTokens: number | null; tokensBySource: Record<string, number> }
 }
 export type ChatState<Details extends WorkspaceDetails = WorkspaceDetails> = SessionChatState<Details> | (ChatView & Pick<Details, 'toolCalls' | 'toolGroups'> & {
   session: null; currentEntity: null; sessionModel: null; sessionThinking: null; preview: null; contextUsage: null
@@ -308,6 +308,7 @@ export type ChatEvent<Update = ToolUpdate> = ({ type: 'progress'; sessionId: str
   | { type: 'scene.turn.changed'; sessionId: string; notice?: string }
   | { type: 'session.title' | 'session.open' | 'session.deleted' | 'history.changed'; sessionId: string }
   | { type: 'context.tokens' }
+  | { type: 'context.usage'; sessionId: string; pendingId: string; estimate: { total: number; tokensBySource: Record<string, number> } | null }
 export type StorageDirectory = 'config' | 'data' | 'state' | 'cache' | 'legacy'
 export type CacheKind = 'tokenizers' | 'electron' | 'orphan-images' | 'database'
 export type UsageCategory = 'records' | 'images' | 'sessions' | 'cache' | 'resources' | 'system'
@@ -339,7 +340,7 @@ export interface ChatApi {
   importWorldBook: (name: string, bytes: ArrayBuffer) => Promise<WorldBook>
   importPreset: (name: string, bytes: ArrayBuffer, options?: PresetImportOptions) => Promise<PresetImportPreview>
   load: (sessionId: string | null) => Promise<FullChatState>
-  workspace: (sessionId: string | null) => Promise<ChatState>
+  workspace: (sessionId: string | null, deferUsage?: boolean) => Promise<ChatState>
   toolCall: (sessionId: string, runId: string, callId: string) => Promise<ToolCallRecord>
   toolMessages: (sessionId: string, groupIds: string[]) => Promise<Record<string, ToolGroup['messages']>>
   command: (command: ChatCommand) => Promise<ChatResult>

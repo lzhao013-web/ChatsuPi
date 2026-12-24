@@ -1,4 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, Notification, protocol, shell, type MenuItemConstructorOptions, type WebContents } from 'electron'
+import { packWorkspace } from '../shared/workspace-transfer'
 import { IllustrationStore } from '@chatsupi/core/illustration-store'
 import { DrawingService } from './illustration/service'
 import { inspectComfy } from './illustration/comfy-info'
@@ -27,6 +28,7 @@ import { logModelFailure } from './provider'
 import { modelProxyFetch } from './model-proxy'
 import { ModelImageInputs } from './model-image-inputs'
 import { ContextTokenizers } from './context-tokenizers'
+import { TokenizerClient } from './tokenizer-client'
 import { chatGptFetch, ChatGptSubscription } from './chatgpt-subscription'
 import { ChatService } from '@chatsupi/core/chat'
 import { connectionProvider } from '@chatsupi/core/configuration'
@@ -232,8 +234,10 @@ async function bootstrap(): Promise<void> {
   const notifications = createChatNotifier(window, notificationBackend,
     () => store.configs.global().chatPreferences,
     (sessionId) => window.webContents.send(chatChannels.event, { type: 'session.open', sessionId } satisfies ChatEvent))
+  const cacheDirectory = join(paths.cache, 'tokenizers')
+  const tokenizerClient = new TokenizerClient(cacheDirectory)
   const tokenizers = new ContextTokenizers({
-    cacheDirectory: join(paths.cache, 'tokenizers'),
+    cacheDirectory, execute: tokenizerClient.execute,
     timeouts: () => store.configs.global().operationTimeouts,
     proxyUrl: () => store.configs.global().webProxyUrl,
     changed: () => { if (!quitting && !window.webContents.isDestroyed()) window.webContents.send(chatChannels.event, { type: 'context.tokens' } satisfies ChatEvent) },
@@ -388,6 +392,7 @@ async function bootstrap(): Promise<void> {
     if (kind === 'tokenizers') {
       if (tokenizers.loadingVocabulary) throw new Error('分词词表正在加载，请稍后再清理。')
       clearTokenizerFiles(paths)
+      await tokenizers.clearVocabulary()
       return
     }
     if (kind === 'orphan-images') {
@@ -511,9 +516,9 @@ async function bootstrap(): Promise<void> {
     assertSender(event)
     return chat.load(chatLoadSchema.parse(sessionId))
   })
-  ipcMain.handle(chatChannels.workspace, (event, sessionId: unknown) => {
+  ipcMain.handle(chatChannels.workspace, (event, sessionId: unknown, deferUsage: unknown) => {
     assertSender(event)
-    return chat.query.workspace(chatLoadSchema.parse(sessionId))
+    return chat.query.workspace(chatLoadSchema.parse(sessionId), deferUsage === true).then(packWorkspace)
   })
   ipcMain.handle(chatChannels.toolCall, (event, sessionId, runId, callId) => {
     assertSender(event)
@@ -765,7 +770,7 @@ async function bootstrap(): Promise<void> {
     quitting = true
     for (const request of modelLists.values()) request.abort()
     stopRegexProcessing()
-    void Promise.all([chat.shutdown(), chatGpt.shutdown(), speech.shutdown(), drawing.shutdown()]).then(() => credentials.drainOAuthWrites()).then(() => { store.close(); app.quit() }).catch(() => {
+    void Promise.all([chat.shutdown(), chatGpt.shutdown(), speech.shutdown(), drawing.shutdown(), tokenizerClient.close()]).then(() => credentials.drainOAuthWrites()).then(() => { store.close(); app.quit() }).catch(() => {
       reportError('ChatsuPi 退出错误', '未能正常提交运行终态，下次启动将检查未完成运行。')
       app.exit(1)
     })

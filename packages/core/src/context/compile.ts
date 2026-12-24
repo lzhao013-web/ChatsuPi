@@ -56,8 +56,9 @@ export function resolveCharacterDefinition(entity: Entity, session: Session, reg
 }
 
 /** 解析可编辑条目。位置或来源失效仍返回原条目，供界面修正，不生成可发送的替代内容。 */
-export async function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = registry.macroRuntime(session.context.macroVariables), regexMilliseconds?: number, mainTools: readonly MainTool[] = []): Promise<ResolvedContext> {
-  const projected = projectReferences(entity, session, registry)
+export async function resolveContext(entity: Entity, session: Session, registry: ModuleRegistry, target: ResultTarget = { kind: 'append' }, macros = registry.macroRuntime(session.context.macroVariables), regexMilliseconds?: number, mainTools: readonly MainTool[] = [], projected = projectReferences(entity, session, registry)): Promise<ResolvedContext> {
+  const messages = new Map(session.messages.map(message => [message.id, message]))
+  const entries = session.scene ? [...projected.entries] : projected.entries
   const hidden = new Set(session.context.hiddenMessages)
   if (session.scene) {
     const scene = session.scene
@@ -65,12 +66,12 @@ export async function resolveContext(entity: Entity, session: Session, registry:
       const role = scene.options?.members?.[id]?.role
       return role ? [`${scene.names[id]}：${role}`] : []
     })].filter(Boolean).join('\n\n')
-    if (scene.situation) projected.entries.unshift({ id: 'scene-situation', source: { kind: 'custom' }, name: '本场情况', mode: { kind: 'system' }, template: false, enabled: true, text: `本场情况：\n${scene.situation}` })
-    projected.entries.unshift({id:'scene-public',source:{kind:'custom'},name:'场景与发言者',mode:{kind:'system'},template:false,enabled:true,text})
+    if (scene.situation) entries.unshift({ id: 'scene-situation', source: { kind: 'custom' }, name: '本场情况', mode: { kind: 'system' }, template: false, enabled: true, text: `本场情况：\n${scene.situation}` })
+    entries.unshift({id:'scene-public',source:{kind:'custom'},name:'场景与发言者',mode:{kind:'system'},template:false,enabled:true,text})
   }
   const characterEntries = new Set<string>()
   const providers = new Map<string, { instance: ModuleInstance; variables: VariableContribution[] }>()
-  const items: ContextItem[] = projected.entries.map((entry) => {
+  const items: ContextItem[] = entries.map((entry) => {
     let text = '', defaultText: string | null = null, label = '', defaultMode: ContextItem['defaultMode'] = null
     let images: ContextItem['images']
     let memoryScope: ContextItem['memoryScope']
@@ -103,7 +104,7 @@ export async function resolveContext(entity: Entity, session: Session, registry:
         entryId: entry.id, source, label: '不在场期间的消息', text: '', defaultText: null, defaultMode, mode: entry.mode,
         issue: null, position: null, template: false, defaultTemplate, templateText: '', expandedText: null, excluded: 'entry-disabled',
       }
-      const message = session.messages.find((item) => item.id === source.messageId)
+      const message = messages.get(source.messageId)
       if (message) { images = message.images; text = message.text; defaultText = text; label = message.author === 'model' ? '模型回复' : message.author === 'initial' ? '配置的开场白' : '会话消息' }
       else { label = '无法解析的会话消息'; issue = '上下文引用的消息不存在' }
     }
@@ -128,7 +129,6 @@ export async function resolveContext(entity: Entity, session: Session, registry:
     if (result?.error) item.issue = result.error
     else if (result) { item.text = result.text; if (!item.text && !item.images?.length) item.excluded = 'empty' }
   }
-  const authors = new Map(session.messages.map(m => [m.id,m.speaker]))
   const ordinaryById = new Map(items.flatMap((item) => item.source.kind === 'message' && item.mode.kind === 'message' ? [[item.source.messageId, item] as const] : []))
   const ordinary = session.messages.flatMap((message) => {
     const item = ordinaryById.get(message.id)
@@ -149,11 +149,11 @@ export async function resolveContext(entity: Entity, session: Session, registry:
     if (activation) item.reference.activation = activation
     else item.excluded = 'condition-unmet'
   }
-  if (session.scene) for (const item of items) {
+  if (session.scene) for (const [index, item] of items.entries()) {
     if (item.source.kind !== 'message' || item.excluded !== null) continue
-    const speaker = authors.get(item.source.messageId)
+    const speaker = messages.get(item.source.messageId)?.speaker
     if (!speaker || speaker.id === entity.id) continue
-    const entry = session.context.entries.find(e => e.id === item.entryId)
+    const entry = entries[index]
     if (item.mode.kind === 'message' && item.mode.role === 'assistant' && !(entry && 'explicitRole' in entry && entry.explicitRole)) item.mode = {kind:'message',role:'user'}
     item.text = `[${speaker.name}] ${item.text}`; item.templateText = item.text
   }
@@ -161,7 +161,11 @@ export async function resolveContext(entity: Entity, session: Session, registry:
   const historyByBoundary = new Map<number, string[]>()
   const effectiveIndices = ordinary.flatMap((item, index) => item.excluded === null && !item.issue ? [index] : [])
   const prefix = [0]
-  for (const item of ordinary) prefix.push(prefix.at(-1)! + (item.excluded === null && !item.issue ? 1 : 0))
+  const boundaries = new Map<string, number>()
+  for (const [index, item] of ordinary.entries()) {
+    if (item.source.kind === 'message') boundaries.set(item.source.messageId, index)
+    prefix.push(prefix.at(-1)! + (item.excluded === null && !item.issue ? 1 : 0))
+  }
   for (const item of items) {
     if (item.mode.kind !== 'history') continue
     const rule = item.mode.position
@@ -169,8 +173,8 @@ export async function resolveContext(entity: Entity, session: Session, registry:
     if (rule === 'start') boundary = 0
     else if (rule === 'end') boundary = ordinary.length
     else if (rule.kind === 'anchor') {
-      const index = ordinary.findIndex((item) => item.source.kind === 'message' && item.source.messageId === rule.messageId)
-      if (index < 0) { item.issue ??= '位置失效：锚点已删除或不再是普通消息，请重新定位或停用该条目'; continue }
+      const index = boundaries.get(rule.messageId)
+      if (index === undefined) { item.issue ??= '位置失效：锚点已删除或不再是普通消息，请重新定位或停用该条目'; continue }
       boundary = index + (rule.side === 'after' ? 1 : 0)
     } else if (rule.depth >= effectiveIndices.length) boundary = 0
     else if (rule.depth === 0) boundary = effectiveIndices.at(-1)! + 1
@@ -222,6 +226,7 @@ export async function resolveContext(entity: Entity, session: Session, registry:
 export interface AttemptContext { excludedRuns: ReadonlySet<string>; checkpoint?: readonly ToolGroup[] }
 
 interface PreviewOptions {
+  projected?: ReturnType<typeof projectReferences>
   mainTools?: () => MainTool[]
   deferCarrier?: boolean
   attempt?: AttemptContext
@@ -236,7 +241,7 @@ export async function previewContext(entity: Entity, session: Session, registry:
   if (moduleErrors.length) return { ok: false, error: moduleErrors.join('\n'), items: [], order: [], bindings: [], variableErrors: [] }
   const macros = registry.macroRuntime(session.context.macroVariables)
   const mainTools = allowTools ? options.mainTools?.() ?? resolveTools(entity, session, registry).filter(isEnabledMainTool) : []
-  const resolved = await resolveContext(entity, session, registry, target, macros, regexMilliseconds, mainTools)
+  const resolved = await resolveContext(entity, session, registry, target, macros, regexMilliseconds, mainTools, options.projected)
   const invalid = resolved.items.filter((item) => item.issue && !['instance-disabled', 'entry-disabled', 'replacement-target', 'condition-unmet', 'source-disabled', 'unsupported'].includes(item.excluded ?? ''))
   if (invalid.length || resolved.variableErrors.length || resolved.resourceErrors?.length) return { ok: false, ...resolved, error: [...resolved.variableErrors, ...resolved.resourceErrors ?? [], ...invalid.map((item) => `${item.label}：${item.issue}`)].join('\n') }
   projectArchives(resolved, session, groups)

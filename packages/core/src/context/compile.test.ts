@@ -51,7 +51,7 @@ it('纯图片消息参与预览，改成助手角色时报错，排除后不再�
   expect(chatCommandSchema.safeParse({ ...target, type: 'send', text: '' }).success).toBe(false)
   const compiled = await compile()
   expect(compiled.messages).toEqual([{ role: 'user', content: '', images }])
-  const preview = describeInput(compiled, session, entity, [], [], [], null)
+  const preview = await describeInput(compiled, session, entity, [], [], [], null)
   expect(preview.sources[0]).toMatchObject({ tokens: preview.total, content: '附图 1 张' }); expect(preview.total).toBeGreaterThan(0)
   session.context.entries[0].mode = { kind: 'message', role: 'assistant' }
   await expect(compile()).rejects.toThrow('普通用户消息')
@@ -368,17 +368,17 @@ it('按编译映射分摊合并指令与工具用量，来源不包含界面专�
   const tools = [tool('read'), tool('search')]
   const groups = [{ ...group, replyId: null }, { ...group, id: 'disabled', enabled: false, replyId: null }]
   const compiled = await compileContext(entity, session, registry, { kind: 'append' }, groups)
-  const preview = describeInput(compiled, session, entity, registry.list(), tools, groups, draftId)
-  const estimate = estimateInput(compiled, tools)
+  const preview = await describeInput(compiled, session, entity, registry.list(), tools, groups, draftId)
+  const estimate = await estimateInput(compiled, tools)
   expect(preview.sources.reduce((sum, source) => sum + source.tokens, 0)).toBe(estimate.total)
   expect(estimate.tokensBySource).toEqual(Object.fromEntries(preview.sources.map(source => [source.id, source.tokens])))
   expect(preview.sources.map(source => source.kind)).toEqual(['system', 'system', 'tools', 'draft', 'tools', 'tools'])
   expect(preview.sources[3]).toMatchObject({ role: 'user', content: '预览草稿' })
-  const remote = describeInput(compiled, session, entity, registry.list(), tools, groups, draftId, (input) => {
+  const remote = await describeInput(compiled, session, entity, registry.list(), tools, groups, draftId, (input) => {
     expect(input.messages.map(({ text }) => text)).toContain('模型可见')
     expect(JSON.stringify(input)).not.toContain('UI_ONLY')
     expect(input.toolText).toContain('"name":"search"')
-    return { countText: (text) => text.length, serviceTokens: 95 }
+    return { countTexts: async texts => texts.map(text => text.length), serviceTokens: 95 }
   })
   expect(remote.total).toBe(95)
   expect(remote.sources.reduce((sum, source) => sum + source.tokens, 0)).toBe(95)
