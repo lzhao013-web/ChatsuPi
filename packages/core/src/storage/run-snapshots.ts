@@ -1,4 +1,5 @@
 import { createHash, webcrypto } from 'node:crypto'
+import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib'
 import type Database from 'better-sqlite3'
 import type { RequestSnapshot, RequestSource } from '../contracts/chat'
 
@@ -12,6 +13,21 @@ export const runSnapshotTables = `
     digest TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(session_id, digest)
   );
   ALTER TABLE request_snapshots ADD COLUMN image_refs_json TEXT;`
+
+// SQLite 保留绑定值的存储类型。旧记录和小输入为 TEXT，大输入为独立的 Zstd BLOB。
+export function packInput(json: string): string | Buffer {
+  if (json.length < 64 * 1024) return json
+  const bytes = Buffer.from(json)
+  const compressed = zstdCompressSync(bytes, { params: {
+    [constants.ZSTD_c_compressionLevel]: 1,
+    [constants.ZSTD_c_checksumFlag]: 1,
+  } })
+  return compressed.length < bytes.length ? compressed : json
+}
+
+export function unpackInput(value: string | Uint8Array): string {
+  return typeof value === 'string' ? value : zstdDecompressSync(value).toString('utf8')
+}
 
 type ImageRef = [offset: number, digest: string]
 export interface PackedSnapshot { payload: string; refs: ImageRef[]; images: Map<string, string> }

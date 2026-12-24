@@ -1,9 +1,19 @@
+import { zstdDecompressSync } from 'node:zlib'
+
 // 仅用于将隔离测试库还原为指定版本，供正式迁移入口读取。
 export function restoreLegacySchema(db, version) {
   if (![7, 8, 11].includes(version)) throw new Error('不支持的测试库版本')
+  const restore = db.prepare('UPDATE run_inputs SET input_json=? WHERE run_id=?')
+  for (const row of db.prepare("SELECT run_id, input_json FROM run_inputs WHERE typeof(input_json)='blob'").all()) {
+    restore.run(zstdDecompressSync(row.input_json).toString('utf8'), row.run_id)
+  }
   db.exec(`ALTER TABLE chat_runs ADD COLUMN input_json TEXT NOT NULL DEFAULT '{}';
     UPDATE chat_runs SET input_json = (SELECT input_json FROM run_inputs WHERE run_id=chat_runs.id);
     DROP TABLE run_inputs;
+    DROP TABLE drawing_jobs;
+    DROP TRIGGER detach_initial;
+    DROP TRIGGER remove_initial_source;
+    DROP TABLE initial_sessions;
     DROP TABLE request_images;
     ALTER TABLE request_snapshots DROP COLUMN image_refs_json;
     DROP TABLE entity_library;
