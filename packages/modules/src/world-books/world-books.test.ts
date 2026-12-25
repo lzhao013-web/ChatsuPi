@@ -21,8 +21,8 @@ function setup() {
   registry.register(worldBooks)
   registry.register(character)
   const instance: ModuleInstance = { instanceId: randomUUID(), moduleId: worldBooks.moduleId, name: '世界书', configVersion: 1, enabled: true, config: { bookIds: [book.id, other.id], scanDepth: 2 } }
-  const role: ModuleInstance = { instanceId: randomUUID(), moduleId: character.moduleId, name: '角色', configVersion: 1, enabled: true, config: { ...character.defaultConfig } }
-  const entity: Entity = { id: randomUUID(), name: '林', revision: 1, instances: [role, instance] }
+  const role: ModuleInstance = { instanceId: randomUUID(), moduleId: character.moduleId, name: '角色', configVersion: 1, enabled: true, config: { ...character.defaultConfig, name: '测试角色' } }
+  const entity: Entity = { id: randomUUID(), name: '测试角色', revision: 1, instances: [role, instance] }
   const session: Session = { id: randomUUID(), entityId: entity.id, title: '测试', version: 1, messages: [],
     settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null },
     context: { includedInstances: [role.instanceId, instance.instanceId], disabledTools: [], entries: entriesFor(role, registry), instanceStates: {}, variableOverrides: {} } }
@@ -84,7 +84,7 @@ describe('酒馆独立世界书', () => {
     appendMessage(session, '灯塔', 'user', 'user', null)
     const match = appendMessage(session, '我们去 greyhaven。', 'assistant', 'model', null)
     const trial = await compileContext(entity, session, registry)
-    expect(trial.messages[0].content).toBe('港务记录写着：旧水闸从午夜关闭到黎明。\n\n角色名称：林\n\n这片大陆使用潮历。\n\n北境终年有雪。')
+    expect(trial.messages[0].content).toBe('港务记录写着：旧水闸从午夜关闭到黎明。\n\n角色名称：测试角色\n\n这片大陆使用潮历。\n\n北境终年有雪。')
     const entry = trial.items.find((item) => item.reference?.bookId === book.id && item.label.endsWith('港口档案'))!
     expect(entry.reference?.activation).toEqual({ messageId: match.id, keyword: 'Greyhaven' })
     expect(trial.items.filter((item) => item.excluded).map((item) => item.excluded)).toEqual(expect.arrayContaining(['unsupported', 'source-disabled', 'condition-unmet']))
@@ -139,7 +139,7 @@ describe('酒馆独立世界书', () => {
     book.entries[1].depth = 1
     appendMessage(session, '下一步', 'user', 'user', null)
     expect((await compileContext(entity, session, registry)).messages).toEqual([
-      { role: 'system', content: '角色名称：林' }, { role: 'assistant', content: '本会话改用星历。' }, { role: 'user', content: '下一步' },
+      { role: 'system', content: '角色名称：测试角色' }, { role: 'assistant', content: '本会话改用星历。' }, { role: 'user', content: '下一步' },
     ])
     instance.enabled = false
     expect((await compileContext(entity, session, registry)).messages).toHaveLength(2)

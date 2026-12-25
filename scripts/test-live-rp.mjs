@@ -23,8 +23,12 @@ try {
   await configureGlobalModel(command, load, {
     provider: { kind: 'openai-compatible', baseUrl, modelId, authMode: noAuth ? 'none' : 'api-key', allowInsecureHttp: flags.includes('--allow-http') }, maxTokens: 256, temperature: null,
   }, noAuth ? undefined : key)
-  const entityId = (await command({ type: 'entity.create', presetId: 'rp', name: '林' })).id
+  const { global } = await load()
+  const persona = { id: randomUUID(), name: '测试用户', description: '' }
+  await command({ type: 'global.save', config: { ...global, personas: [persona], defaultUserPersonaId: persona.id } })
+  const entityId = (await command({ type: 'entity.create', presetId: 'rp', name: '测试角色' })).id
   const entity = (await load()).entities.find((item) => item.id === entityId)
+  Object.assign(entity.instances[0].config, { name: '测试角色', opening: '{{char}}：你好，{{user}}。' })
   entity.instances[2].config.text = '以 {{char}} 的身份与 {{user}} 对话。每次只用一句简短中文，包含对方称呼和资料中的集合地点，不调用工具。'
   entity.instances[3].config.text = '资料 A：集合地点是青石桥。'
   entity.instances.push({ instanceId: randomUUID(), moduleId: 'text-reference', name: '补充资料', configVersion: 1, enabled: true, config: { text: '资料 B：出发时记得带灯。此处的 {{char}} 是字面示例，不是需要替换的内容。' } })
@@ -35,7 +39,7 @@ try {
   assert.equal(initialized.runs.length, 0)
   assert.equal(initialized.session.messages.length, 1)
   assert.equal(opening.author, 'initial'); assert.equal(opening.runId, null)
-  assert.equal(opening.text, '林抬起头：“阿遥，你来了。”')
+  assert.equal(opening.text, '测试角色：你好，测试用户。')
   await edit({ type: 'custom.create', name: '作者注释', text: '{{char}} 正在等待 {{user}}，请保持简短。', enabled: true, template: true,
     mode: { kind: 'history', position: { kind: 'anchor', messageId: opening.id, side: 'after' }, role: 'user' } })
   const run = async (intent) => {
@@ -48,8 +52,8 @@ try {
   }
   const first = await run({ type: 'generate' })
   const firstWire = JSON.parse(first.requests[0].payloadJson).messages
-  assert(firstWire[0].content.includes('角色名称：林') && firstWire[0].content.includes('用户称呼：阿遥'))
-  assert(firstWire[0].content.includes('以 林 的身份与 阿遥'))
+  assert(firstWire[0].content.includes('角色名称：测试角色') && firstWire[0].content.includes('用户称呼：测试用户'))
+  assert(firstWire[0].content.includes('以 测试角色 的身份与 测试用户'))
   assert(firstWire.some((message) => message.content.includes('资料 A')) && firstWire.some((message) => message.content.includes('资料 B')))
   assert(firstWire.some((message) => message.content.includes('{{char}} 是字面示例')))
   assert.equal(firstWire.filter((message) => message.content === opening.text).length, 1)
@@ -58,8 +62,8 @@ try {
   const target = (await load(id)).session.messages.at(-1)
   await edit({ type: 'variable.save', instanceId: entity.instances[0].instanceId, name: 'char', value: '岚' })
   await edit({ type: 'variable.save', instanceId: entity.instances[1].instanceId, name: 'user', value: '小舟' })
-  const persona = (await load(id)).session.context.entries.find((entry) => entry.source.kind === 'module' && entry.source.instanceId === entity.instances[1].instanceId)
-  await edit({ type: 'entry.save', entryId: persona.id, enabled: true, override: '会话人设覆盖：{{user}} 是 {{char}} 的旅伴。', mode: persona.mode })
+  const personaEntry = (await load(id)).session.context.entries.find((entry) => entry.source.kind === 'module' && entry.source.instanceId === entity.instances[1].instanceId)
+  await edit({ type: 'entry.save', entryId: personaEntry.id, enabled: true, override: '会话人设覆盖：{{user}} 是 {{char}} 的旅伴。', mode: personaEntry.mode })
   await edit({ type: 'message.save', messageId: target.id, text: 'PREVIOUS_MODEL_REPLY_MUST_NOT_SEND', role: 'assistant', enabled: false })
   const replaced = await run({ type: 'regenerate', messageId: target.id })
   const secondWire = JSON.parse(replaced.requests[0].payloadJson).messages
@@ -74,7 +78,7 @@ try {
   assert.equal(other.session.messages[0].text, opening.text)
   assert.equal(other.runs.length, 0)
   assert(other.preview.value.bindings.every((binding) => !binding.overridden))
-  await edit({ type: 'entry.reset', entryId: persona.id, field: 'content' })
+  await edit({ type: 'entry.reset', entryId: personaEntry.id, field: 'content' })
   const sent = await run({ type: 'send', text: '请再确认在哪里见面。' })
   const thirdWire = JSON.parse(sent.requests[0].payloadJson).messages
   assert(thirdWire[0].content.includes('用户称呼：小舟'))

@@ -29,8 +29,8 @@ it('会话筛选只用于会话目录列表，不接受无效或矛盾的条件'
   const read = settingsTools(access).find(item => item.toolId === 'read-settings')!
   const args = { scope: 'catalog', mode: 'list', path: ['session'], sessionFilter: { title: '第三章' } }
   for (const query of [
-    { mode: 'schema' }, { mode: 'value' }, { scope: 'session' }, { path: ['entity'] }, { path: ['session', '0'] }, { target: '林' },
-    ...[{}, { entity: '林', scene: '山房' }, { title: ' ' }, { recent: 0 }, { recentDays: -1 }].map(sessionFilter => ({ sessionFilter })),
+    { mode: 'schema' }, { mode: 'value' }, { scope: 'session' }, { path: ['entity'] }, { path: ['session', '0'] }, { target: '测试实体' },
+    ...[{}, { entity: '测试实体', scene: '山房' }, { title: ' ' }, { recent: 0 }, { recentDays: -1 }].map(sessionFilter => ({ sessionFilter })),
   ]) expect(() => read.resolveTargets!({ ...args, ...query })).toThrow(/sessionFilter|不接受目标/)
 })
 
@@ -46,7 +46,7 @@ it.each([
 })
 
 it('省略 op 按 set 提议，直接传递文本和原生值，不把文本再解析为 JSON', async () => {
-  const values = [longText, 'true', true, false, '0', 0, '', 'null', null, '{"n":1}', { n: 1, list: [null, false, 'true'] }, ['林']]
+  const values = [longText, 'true', true, false, '0', 0, '', 'null', null, '{"n":1}', { n: 1, list: [null, false, 'true'] }, ['测试实体']]
   const edits = values.map((value, i) => ({ path: [String(i)], value }))
   const tool = settingsTools({ ...access, propose: args => {
     expect(args.edits).toStrictEqual(edits.map(edit => ({ ...edit, op: 'set' })))
@@ -63,5 +63,5 @@ it.each([
   { path: ['imageLibrary'], op: 'image' }, { path: ['imageLibrary'], op: 'image', value: true },
 ])('在选图或生成提议前指出错误的 value：%j', edit => {
   const item = settingsTools(access).find(item => item.toolId === 'edit-settings')!
-  expect(() => item.resolveTargets!({ scope: 'entity', target: '林', edits: [{ path: ['name'], value: '青林' }, edit] })).toThrow('edits[1].value')
+  expect(() => item.resolveTargets!({ scope: 'entity', target: '测试实体', edits: [{ path: ['name'], value: '新名称' }, edit] })).toThrow('edits[1].value')
 })

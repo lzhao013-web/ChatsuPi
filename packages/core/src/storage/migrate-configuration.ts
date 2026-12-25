@@ -37,10 +37,7 @@ function migrateLayeredConfiguration(db: Database.Database, files: ConfigFiles, 
     return persona.id
   }
   const defaults = db.prepare('SELECT model_json FROM app_settings WHERE id=1').get() as { model_json: string } | undefined
-  if (!existing) {
-    global.defaultModelProfileId = modelId(defaults ? JSON.parse(defaults.model_json) : initial)
-    global.defaultUserPersonaId = personaId('阿遥', '同行的伙伴。')
-  }
+  if (!existing) global.defaultModelProfileId = modelId(defaults ? JSON.parse(defaults.model_json) : initial)
   const entities = db.prepare('SELECT id, name, revision, instances_json FROM entities').all() as { id: string; name: string; revision: number; instances_json: string }[]
   const scopes = new Map<string, { persona: string | null; directory: string | null }>()
   const toolKeys = new Map<string, string>()

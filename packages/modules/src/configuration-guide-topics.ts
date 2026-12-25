@@ -41,7 +41,7 @@ export const guideTopics = [
     lines: [
       '优先用用户引用或本任务成功结果中对应类型的 ID。修正参数时沿用原目标；用户换目标时重新确定。没有 ID 才用准确名称，重名让用户选择。查不到已有对象先核对，不转成新建。',
       '只看实体、单聊或预设的模块名称和状态用 inspect_configuration_target。用 inspect_app_settings 查目录，例如 {"scope":"catalog","path":["session"],"mode":"list"}，kind 为 direct 或 group；也可查 entity、scene、preset、modules。',
-      '查会话优先缩小范围。例如查林最近打开的三段标题含“第三章”的单聊：{"scope":"catalog","path":["session"],"mode":"list","sessionFilter":{"entity":"林","title":"第三章","recent":3}}。查场景把 entity 换成 scene。归属优先用 ID。recentDays:7 限近 7 天打开过，recent 限条数，均按最后打开时间倒序，不查正文。',
+      '查会话优先缩小范围。例如查审稿助手最近打开的三段标题含“第三章”的单聊：{"scope":"catalog","path":["session"],"mode":"list","sessionFilter":{"entity":"审稿助手","title":"第三章","recent":3}}。查场景把 entity 换成 scene。归属优先用 ID。recentDays:7 限近 7 天打开过，recent 限条数，均按最后打开时间倒序，不查正文。',
       'inspect_app_settings：schema 配 path:[] 列可编辑顶层字段，或指定一个顶层字段看结构。list 列子项或 ID，value 仅读非空路径。global、catalog、固定结构和 session / actions 省略 target；具体对象填对应 ID。',
       '已有对象用 update_app_settings。兼容字段按顺序合并为一次提议，如 {"scope":"global","edits":[{"path":["appearance","theme"],"value":"dark"},{"path":["runBudget","requests"],"value":6}]}。',
       'path 是字符串数组，数组成员用 ID 或从 0 开始的下标字符串。默认 set；append 的 value 是单个新成员；remove 不传 value，删除不等于 null 或空字符串。按原类型传值，不把对象、数组、数字或布尔值转成字符串。',
@@ -61,11 +61,12 @@ export const guideTopics = [
   {
     topic: 'entity-design', title: '设计实体、组合模块与复用预设', keywords: '助手 创建实体 装配 回答规则 上下文文本 新建 create_chat_entity',
     lines: [
+      '新建实体可直接选预装预设。基础助手和 1v1 RP 不带工具。个人助理分开记长期偏好和本次待办，工作助手只读文件和指定网页，写作助手分开维护文风和素材。长期陪伴共享实体记忆，互动叙事和跑团主持按会话记录进度。预设可改名、编辑或删除，以本机预设库为准。',
       '助手与 RP 都是实体，无需切模式。按职责拆分模块：审稿助手用一份系统区「上下文文本」写“先指出矛盾，再给改法”，另一份以用户角色放在历史之前作风格样本。两份可单独编辑、停用、排序。',
       'create_chat_entity 例：{"name":"审稿员","instructions":"先指出矛盾，再给改法。","capabilities":[]}。可传 preset 复制模块，instructions 和 capabilities 是追加，完全沿用时传空串和空数组。先检查预设是否已有相同的单实例模块。',
       '省略 sceneId 或填 null 只建通用实体。用返回的 entityId 继续装配。只有用户明确要求开聊，才在装配完成后调用 create_session，scope:"entity"，target 填 entityId。单聊使用全局默认模型和人设，纳入当时的模块。也可在侧栏选实体，点「开始新会话」。',
       '改名、图片或默认回复展示用 update_entity_profile。改系统文本的默认正文用 set_entity_instruction，保留原模板开关。改角色、历史区资料或模板开关用 update_app_settings。',
-      '例：“再加一条不代替我行动”用 {"target":"林","operation":"append","text":"不代替我行动。"}。局部改写用 replace_text，match 必须在原文中恰好出现一次，text 填替代文字。先授权检查匹配，再核对修改预览。匹配失败不要改用全文替换。instruction 可指定实例 ID。明确重写全文才用 replace，独立规则用 create 和 name。新增后旧会话不自动纳入。',
+      '例：“再加一条不代替我行动”用 {"target":"角色名","operation":"append","text":"不代替我行动。"}。局部改写用 replace_text，match 必须在原文中恰好出现一次，text 填替代文字。先授权检查匹配，再核对修改预览。匹配失败不要改用全文替换。instruction 可指定实例 ID。明确重写全文才用 replace，独立规则用 create 和 name。新增后旧会话不自动纳入。',
       '快捷装配用 attach_entity_capability，capability 选 read_files、session_memory 或 entity_memory，另填 name。kind:entity 只改默认装配，kind:session 同时纳入指定单聊。其他模块查 module-assembly。',
       'save_entity_as_preset 把实体模块默认配置另存为全局预设，不复制会话、动态记忆、覆盖或授权。要分享完整实体可在实体「⋯」导出 JSON，导入会创建独立副本。',
     ],
@@ -93,7 +94,7 @@ export const guideTopics = [
   {
     topic: 'roleplay', title: 'RP、角色设定、用户人设与开场白', keywords: '角色扮演 角色卡 1v1 人物 称呼 char user',
     lines: [
-      '参考「1v1 RP」组合：character 负责角色身份与开场白，user-persona 引用用户人设，另用两份 context-text 分管表达规则和背景。例：“林守着旧灯塔，回答前先确认来船方向。用简短口语，不替玩家作决定。”',
+      '参考「1v1 RP」组合：character 负责角色身份与开场白，user-persona 引用用户人设，另用两份 context-text 分管表达规则和背景。默认不填写角色名称、用户身份、关系或开场白。',
       '实体显示名不等于角色名。character 的本地 config 用 name、description、personality、background、opening 等字段。共享设定只用 {profileId:角色设定ID}，跟随 global / characterProfiles；要独立改写先复制为本地配置，不能混填。',
       '用户称呼与背景来自 global / personas，由 session / userPersonaId 选择。user-persona 的 config.relationship 只写双方关系。{{char}}、{{user}} 依赖有效绑定。仅改本会话称呼用 adjust_session_option 的 variable.save，提供 instanceId、name 和 value。',
       '开场白 opening 和备选 alternateOpenings 在新建单聊时展开一次，不请求模型。改模板不重写旧消息。开场白用 {{user}} 时，可先创建角色。用 create_session 开聊前要选好全局默认人设，手动新建实体时可为首个单聊单独选择人设。',
@@ -166,7 +167,7 @@ export const guideTopics = [
     topic: 'images', title: '消息附图、头像、立绘与素材库', keywords: '图片 选图 背景 封面 resourceId 头像更换 update_entity_profile',
     lines: [
       '在输入框点「添加图片」选 PNG 或 JPEG，可发多张或只发图。已有插画从详情点「附到对话…」加进目标草稿。模型看图需要图片输入能力，工具引用素材用 resourceId，不是路径或本机素材 ID。',
-      '例：“把第二张图设为林的头像”。update_entity_profile 传 target、imageField:"avatar" 和这张附图的 resourceId。立绘用 portrait，氛围背景用 background。也可直接沿用本会话生成插画的 resourceId，不要求重选。',
+      '例：“把第二张图设为审稿助手的头像”。update_entity_profile 传 target、imageField:"avatar" 和这张附图的 resourceId。立绘用 portrait，氛围背景用 background。也可直接沿用本会话生成插画的 resourceId，不要求重选。',
       '通用设置用 update_app_settings 的 op:"image"，每份提议最多一张。实体 imageLibrary 或场景 options.imageLibrary 用 value 填素材名，其他图片字段省略 value。场景封面与背景在 options.appearance，成员头像与立绘在 options.members / 实体ID 下。',
       '只替换一段单聊或多人会话的背景图，用 update_app_settings，scope:"session"，target 填会话 ID，path:["sceneBackgroundId"]。用 image 选图，remove 恢复跟随。不要改实体或场景的默认背景。',
       '无明确来源可省略图片来源让用户选图。下载公开图片时，基本信息工具用 imageUrl，通用工具用编辑项的 url，与 resourceId 互斥。只用无凭据的公共 HTTP(S) 地址；默认先确认下载，再单独核对应用修改。',
@@ -225,7 +226,7 @@ export const guideTopics = [
   {
     topic: 'scenes', title: '多人场景、专属实体、另开会话与邀请', keywords: '创建场景 群聊 归属 阵容 成员 名册 create_scene create_session invite_session_member',
     lines: [
-      '新场景用 create_scene，不传 target。例：“用乔和林新建读书会，乔先发言”。name 填读书会，memberIds 按乔、林的顺序填至少一个已有通用实体 ID，background 填公共背景。先查 catalog / entity 排除有 sceneId 的专属实体。初始设置查 scene / options 的 schema，按需传 options 对象，图片在创建后另提议。返回 sceneId 和首个 sessionId。',
+      '新场景用 create_scene，不传 target。例：“用主持人和书评员新建读书会，主持人先发言”。name 填读书会，memberIds 按主持人、书评员的顺序填至少一个已有通用实体 ID，background 填公共背景。先查 catalog / entity 排除有 sceneId 的专属实体。初始设置查 scene / options 的 schema，按需传 options 对象，图片在创建后另提议。返回 sceneId 和首个 sessionId。',
       '已有场景另开会话用 create_session，scope:"scene"，target 是场景 ID，不是会话 ID。省略 memberIds 沿用默认阵容；指定时从 scene / memberIds 选人并排序。title 和 situation 只改新会话。只有一名成员也能开场。',
       '创建专属实体用 create_chat_entity 传已有 sceneId，返回 entityId 和 sceneId，只加入默认名册，不建单聊也不自动登场。已有实体转专属单独 set entity / sceneId，转通用填 null，原名册保留。其他名册冲突先确认，不擅自移除。',
       '向已有场景会话追加一人用 invite_session_member，传 sessionId、entityId。history 省略用场景默认值，present 只看在场期间，all 可看参与上下文的全部公共消息。不改名册。本场发言结束后生效，其他会话须空闲。',
@@ -238,7 +239,7 @@ export const guideTopics = [
     topic: 'scene-settings', title: '场景共享资料、成员覆盖和发言顺序', keywords: '多人 场景模块 身份 别名 下一位 点名 自动接话 公共背景',
     lines: [
       '先查 scene / memberIds 和 scene / options。公共背景在 scene / background；本次情况和实际顺序用 session / roster 核对，再用 adjust_session_option 的 session.members。只点名用 session.speaker，不改顺序。',
-      '只让林在此场景叫“领读人”，改 scene / options / members / 实体ID / name。公开身份用 role，发言模型用 modelProfileId。不要为改名写 instances；成员独立装配会替代整套个人模块，不复制动态记忆和授权。',
+      '只让书评员在此场景叫“领读人”，改 scene / options / members / 实体ID / name。公开身份用 role，发言模型用 modelProfileId。不要为改名写 instances；成员独立装配会替代整套个人模块，不复制动态记忆和授权。',
       '用 update_app_settings 向 scene / options / instances 追加声明了 scenePolicy 的模块，使用新的实例 ID 和目录中的场景默认配置。新增公共模块也会纳入已有场景会话。公共记忆本由全场景共享，历史可见范围不会保护公共笔记。',
       '场景和成员可同时使用多块面板。每块场景面板绑定已有样式，在实例的 config.memberFields 填按成员保存的字段 ID，其他字段全场共享。场景状态和共享笔记跨会话保留，不随回复版本回退。',
       '场景默认模型只用于新会话；成员发言模型优先于会话模型，影响已有会话。session / sceneSpeakerMode 可选 round-robin 或 model，模型选人额外请求会话模型。多人会话默认允许成员用 handoff 移交发言（allowHandoff），并自动接话（autoHandoff）。只点名可传 autoSpeak: false。连续移交共用 autoReplyLimit 上限，不发草稿。选人时不调用工具，成员发言时沿用手动生成的工具和授权规则。操作成员的上下文或工具要传 memberId，见 session-overrides。',

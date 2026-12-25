@@ -48,7 +48,7 @@ it('拒绝任意样式、无效方案引用和非法素材 ID', () => {
 })
 it('仅视觉素材不进入绘图候选或自动图集，已有素材保留原用途', () => {
   expect(imageSources(library, { avatar: null, cover: null, portrait: id })).toEqual([{ id: other, name: '旧素材' }])
-  const reader = entityContentReader({ name: '林', appearance: { avatar: null, cover: null, portrait: id }, imageLibrary: library, instances: [] }, undefined, () => undefined)
+  const reader = entityContentReader({ name: '测试实体', appearance: { avatar: null, cover: null, portrait: id }, imageLibrary: library, instances: [] }, undefined, () => undefined)
   expect(currentResources(reader, ['image']).map(r => r.content.value)).toEqual([other])
   expect(reader.read({ source: { $image: id }, key: 'image' })).toEqual({ kind: 'image', value: id })
 })

@@ -18,6 +18,27 @@ export async function configureModel(page: Page, settings: ModelSettings, sessio
   }, { provider, modelId, connectionId, id, settings, sessionId })
   return id
 }
+export async function createDefaultPersona(page: Page, name = '测试用户', description = '测试身份') {
+  const persona = { id: randomUUID(), name, description }
+  await page.evaluate(async persona => {
+    const { global: config } = await window.chatsupiChat.load(null)
+    config.personas.push(persona)
+    config.defaultUserPersonaId = persona.id
+    await window.chatsupiChat.command({ type: 'global.save', config })
+  }, persona)
+  return persona.id
+}
+
+export async function configureRpOpening(page: Page) {
+  await page.evaluate(async () => {
+    const { presets } = await window.chatsupiChat.load(null)
+    const { id, revision, name, description, modules } = presets.find(item => item.id === 'rp')!
+    Object.assign(modules[0].config, { name: '测试角色', opening: '{{char}}：你好，{{user}}。' })
+    modules[2].config.text = '以 {{char}} 的身份与 {{user}} 对话。'
+    await window.chatsupiChat.command({ type: 'preset.save', id, revision, content: { name, description, modules } })
+  })
+}
+
 export async function changeDefaultPersona(page: Page, name: string, description?: string) {
   await page.evaluate(async ({ name, description }) => {
     const { global: config } = await window.chatsupiChat.load(null)

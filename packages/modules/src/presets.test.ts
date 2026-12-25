@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { processingFile } from '../../../tests/fixtures/processing'
 import { entityFileSchema } from '@chatsupi/core/exchange'
 import { processingFlowSchema } from '@chatsupi/core/processing'
 import { randomUUID } from 'node:crypto'
@@ -8,8 +8,8 @@ import { clonePreset, instantiatePreset, templatesFromInstances } from '@chatsup
 import { presetLibrarySchema, type GlobalPreset } from '@chatsupi/core/preset-contracts'
 import { chatCommandSchema } from '@chatsupi/core/chat-contracts'
 import { registerBuiltinModules } from './index'
-import { assistantPreset } from '../../../apps/desktop/src/presets/assistant'
-import { rpPreset } from '../../../apps/desktop/src/presets/rp'
+import { assistantExtensions, assistantPreset } from '../../../apps/desktop/src/presets/assistant'
+import { rpExtensions, rpPreset } from '../../../apps/desktop/src/presets/rp'
 
 function registry() {
   const result = new ModuleRegistry()
@@ -18,9 +18,12 @@ function registry() {
 }
 describe('全局预设模板', () => {
   it('示例是可序列化数据，实体、模板条目和副本拥有不同身份与配置对象', () => {
-    for (const preset of [assistantPreset, rpPreset]) {
-      presetLibrarySchema.parse({ schemaVersion: 1, revision: 1, presets: [JSON.parse(JSON.stringify(preset))] })
+    const presets = [assistantPreset, rpPreset, ...assistantExtensions, ...rpExtensions]
+    const modules = registry()
+    presetLibrarySchema.parse({ schemaVersion: 1, revision: 1, presets: JSON.parse(JSON.stringify(presets)) })
+    for (const preset of presets) {
       const a = instantiatePreset(preset), b = instantiatePreset(preset), copy = clonePreset(preset, '副本')
+      modules.validate(a)
       expect(a.map((item) => item.instanceId)).not.toEqual(b.map((item) => item.instanceId))
       expect(a.some((item) => preset.modules.some((template) => template.templateId === item.instanceId))).toBe(false)
       expect(copy.id).not.toBe(preset.id); expect(copy.revision).toBe(1)
@@ -29,10 +32,17 @@ describe('全局预设模板', () => {
       expect(templatesFromInstances(b).map((item) => item.templateId)).not.toEqual(b.map((item) => item.instanceId))
     }
   })
+  it('基础预设不带工具，工作助手只提供文件查阅和网页读取', () => {
+    const modules = registry()
+    const tools = (preset: GlobalPreset) => instantiatePreset(preset).flatMap(instance => modules.tools(instance).map(item => item.tool.name)).sort()
+    expect(tools(assistantPreset)).toEqual([])
+    expect(tools(rpPreset)).toEqual([])
+    expect(tools(assistantExtensions.find(item => item.id === 'work-assistant')!)).toEqual(['list_directory', 'read_file', 'search_files', 'web_fetch'])
+  })
   it('跨实例字段引用随实体导出、预设复制和重新装配切换到新实例', () => {
-    const file = entityFileSchema.parse(JSON.parse(readFileSync(new URL('../../../examples/entities/纸上编辑室.chatsupi.entity.json', import.meta.url), 'utf8')))
+    const file = entityFileSchema.parse(processingFile())
     const original = instantiatePreset(file.content)
-    const preset = { id: randomUUID(), revision: 1, name: '编辑室导出', description: '', modules: templatesFromInstances(original) }
+    const preset = { id: randomUUID(), revision: 1, name: '流程导出', description: '', modules: templatesFromInstances(original) }
     const copy = instantiatePreset(clonePreset(preset, '副本'))
     expect(original.map(i => i.instanceId)).not.toEqual(copy.map(i => i.instanceId))
     expect(copy.map(i => i.moduleId)).toEqual(['context-text', 'processing-flow'])

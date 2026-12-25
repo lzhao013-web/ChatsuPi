@@ -4,7 +4,7 @@ import type { ModuleDefinition } from '@chatsupi/core/modules'
 export const character: ModuleDefinition<CharacterConfig> = {
   moduleId: 'character', name: '角色设定', version: '1.1.0', configVersion: 1, repeatable: false, configSchema: characterConfigSchema,
   globalSettings: { editor: 'character-profiles', label: '角色设定库', description: '维护可供实体和预设选用的角色设定。修改后，引用它的实体将在后续请求中使用新内容。', saveMode: 'global' },
-  defaultConfig: { name: '林', description: '', personality: '', background: '', opening: '', alternateOpenings: [] },
+  defaultConfig: { name: '', description: '', personality: '', background: '', opening: '', alternateOpenings: [] },
   editor: { configLibrary: 'characterProfiles', description: '提供角色指令、角色名称和可选开场白。', category: 'content',
     hints: [], groups: [
       { label: '角色背景', fields: ['background'] },
@@ -25,7 +25,7 @@ export const character: ModuleDefinition<CharacterConfig> = {
     { key: 'alternate_openings', label: '备选开场白模板', kind: 'list', value: config.alternateOpenings ?? [] },
   ],
   contributeContext: (config) => [{ contributionId: 'body', name: '角色指令', characterDefinition: true, template: true, mode: { kind: 'system' },
-    text: ['角色名称：{{char}}', config.description && `身份与人设：${config.description}`, config.personality && `性格：${config.personality}`, config.background && `角色背景：${config.background}`].filter(Boolean).join('\n') }],
+    text: [config.name.trim() && '角色名称：{{char}}', config.description && `身份与人设：${config.description}`, config.personality && `性格：${config.personality}`, config.background && `角色背景：${config.background}`].filter(Boolean).join('\n') }],
   contributeVariables: (config) => [{ name: 'char', value: config.name }],
   contributeInitialMessages: (config) => {
     const alternatives = [config.opening, ...(config.alternateOpenings ?? [])]

@@ -221,7 +221,7 @@ export function settingsTools(access: SettingsAccess): ToolContribution[] {
     resolveTargets: raw => { const a = parseToolArguments(writeArgs, raw); return targets(a.scope, a) }, tool: {
       name: 'update_app_settings', label: '修改应用设置', description: [
         '修改全局设置或已有对象的字段、模块和成员覆盖。只改必要路径。字段不明先查 inspect_app_settings，不传密钥。用法见 lookup_guide 的 settings-tools。',
-        '按顺序编辑，如 {"path":["name"],"value":"青林"}。对象和数组直接传值。删除不同于 null 或空串。用 $new:别名 生成新 ID，提交后用 createdIds 中的实际 ID。',
+        '按顺序编辑，如 {"path":["name"],"value":"新名称"}。对象和数组直接传值。删除不同于 null 或空串。用 $new:别名 生成新 ID，提交后用 createdIds 中的实际 ID。',
         '场景成员的 instances 替代整套个人装配。添加公共模块先查 scene-settings。只改面板外观时按 inspect_status_panel 返回的共享样式路径修改。',
       ].join('\n'), parameters: z.toJSONSchema(writeArgs, { io: 'input' }),
       imageInput: raw => selectedImage(parseToolArguments(writeArgs, raw)),

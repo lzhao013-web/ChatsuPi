@@ -10,7 +10,7 @@ import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalModelProfile } from '@chatsupi/core/configuration'
-import { configureModel } from './fixtures/global-config'
+import { configureModel, configureRpOpening, createDefaultPersona } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
 
@@ -82,7 +82,7 @@ test('配置文件、会话数据、凭据和 Electron 状态分目录，数据�
   expect(JSON.parse(raw.rows[0].settings_json)).toEqual(state.session!.settings); expect(raw.pending).toBe(0)
   const global = JSON.parse(await readFile(join(profile, 'config', 'global', 'config.json'), 'utf8'))
   const entity = JSON.parse(await readFile(join(profile, 'config', 'entities', `${entityId}.json`), 'utf8'))
-  expect(global).toEqual(state.global); expect(entity.instances.find((item: { moduleId: string }) => item.moduleId === 'user-persona').config).toEqual({ relationship: '与 {{char}} 一起旅行。' })
+  expect(global).toEqual(state.global); expect(entity.instances.find((item: { moduleId: string }) => item.moduleId === 'user-persona').config).toEqual({ relationship: '' })
   expect(await readdir(join(profile, 'data', 'credentials'))).toContain('vault.sqlite')
   expect(await app.evaluate(({ app }) => app.getPath('sessionData'))).toBe(join(profile, 'state', 'electron'))
 })
@@ -221,6 +221,8 @@ test('配置缺失或不是 JSON 时仍可启动，恢复后继续迁移并保�
   } finally { completed.close() }
 })
 test('同一实体的会话选择不同模型与人设，修改全局资源不重写旧开场白和快照', async () => {
+  await createDefaultPersona(page)
+  await configureRpOpening(page)
   const { id: a, entityId } = await create()
   const config = (await load()).global, personaId = randomUUID(), modelId = randomUUID()
   config.personas.push({ id: personaId, name: '另一用户', description: '独立身份' })
@@ -232,13 +234,14 @@ test('同一实体的会话选择不同模型与人设，修改全局资源不�
   const oldOpening = b.messages[0], oldRun = await generate(a)
   await generate(b.id)
   expect(requests[0].max_tokens).toBe(256); expect(requests[1].max_tokens).toBe(128); expect(requests[1].temperature).toBe(0.4)
-  expect(requests[1].messages[0].content).toContain('另一用户'); expect(requests[0].messages[0].content).toContain('阿遥')
+  expect(requests[1].messages[0].content).toContain('另一用户'); expect(requests[0].messages[0].content).toContain('测试用户')
   const updated = (await load()).global; updated.personas.find((item) => item.id === personaId)!.name = '更新的全局称呼'; await command({ type: 'global.save', config: updated })
   await generate(b.id); expect(requests[2].messages[0].content).toContain('更新的全局称呼')
   b = (await load(b.id)).session!; expect(b.messages[0]).toEqual(oldOpening); expect((await load(a)).runs[0]).toEqual(oldRun)
   await app.close(); await launch(); expect((await load(b.id)).session!.settings.userPersonaId).toBe(personaId)
 })
 test('失效引用、删除已引用资源、并发版本和会话自定义模型被拒绝', async () => {
+  await createDefaultPersona(page)
   const { id } = await create(), state = await load(id), session = state.session!
   const config = structuredClone(state.global); config.personas = config.personas.filter((item) => item.id !== session.settings.userPersonaId); config.defaultUserPersonaId = null
   await expect(command({ type: 'global.save', config })).rejects.toThrow('人设')
@@ -703,6 +706,7 @@ test('文件目录只属当前会话，目录变更不影响 Web 工具身份，
   expect((await load(second.id)).tools.find((tool) => tool.name === 'read_file')!.issue).toContain('会话设置')
 })
 test('配置发布中断在重启时恢复，冲突不会覆盖外部修改', async () => {
+  await createDefaultPersona(page)
   const state = await load(), original = state.global, updated = structuredClone(original); updated.revision++; updated.personas[0].name = '恢复发布名称'
   database('publish', updated)
   await app.close(); await launch()

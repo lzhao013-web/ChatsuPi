@@ -63,24 +63,24 @@ describe('表演指导的角色设定', () => {
   it('只读取参与的角色设定，使用正文与名称覆盖，不执行其他条目的模板', () => {
     const { entity, session, registry, addCustom, addMessage, addModule } = setup()
     registry.register({ moduleId: 'role-test', name: '测试角色', version: '1', configVersion: 1, repeatable: false,
-      defaultConfig: { name: '阿林' }, editor: { description: '测试', category: 'content', fields: [], hints: [], variables: [] },
+      defaultConfig: { name: '测试角色' }, editor: { description: '测试', category: 'content', fields: [], hints: [], variables: [] },
       configSchema: z.object({ name: z.string() }), contributeVariables: ({ name }) => [{ name: 'char', value: name }],
       contributeContext: () => [{ contributionId: 'body', name: '角色指令', characterDefinition: true, text: '{{char}}说话克制。', template: true, mode: { kind: 'system' } }] })
     addMessage('不发送的聊天记录')
     addModule('不发送的模块资料')
     const custom = addCustom('{{setvar::detail::不应执行}}'); custom.template = true
-    const instance = { instanceId: randomUUID(), moduleId: 'role-test', name: '测试角色', configVersion: 1, config: { name: '阿林' }, enabled: true }
+    const instance = { instanceId: randomUUID(), moduleId: 'role-test', name: '测试角色', configVersion: 1, config: { name: '测试角色' }, enabled: true }
     entity.instances.push(instance)
     const [entry] = entriesFor(instance, registry)
     session.context.entries.push(entry)
     const resolve = () => resolveCharacterDefinition(entity, session, registry)
     expect(resolve()).toBeUndefined()
     session.context.includedInstances.push(instance.instanceId)
-    expect(resolve()).toBe('阿林说话克制。')
-    session.context.variableOverrides[instance.instanceId] = { char: '林老师' }
+    expect(resolve()).toBe('测试角色说话克制。')
+    session.context.variableOverrides[instance.instanceId] = { char: '老师' }
     session.context.macroVariables = { detail: '这会儿语速很快。' }
     entry.override = '{{char}}：{{getvar::detail}}'
-    expect(resolve()).toBe('林老师：这会儿语速很快。')
+    expect(resolve()).toBe('老师：这会儿语速很快。')
     expect(session.context.macroVariables).toEqual({ detail: '这会儿语速很快。' })
     session.context.instanceStates[instance.instanceId] = false
     expect(resolve()).toBeUndefined()

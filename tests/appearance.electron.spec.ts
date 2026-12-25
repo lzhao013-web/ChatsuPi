@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
-import { changeDefaultPersona, configureModel } from './fixtures/global-config'
+import { configureRpOpening, createDefaultPersona, configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
 import { openEntitySettings } from './fixtures/entity-actions'
@@ -85,7 +85,7 @@ test.beforeEach(async () => {
       const ctx = canvas.getContext('2d')!, gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height)
       gradient.addColorStop(0, kind === 'avatar' ? '#cc8139' : '#d1d5bf'); gradient.addColorStop(1, kind === 'avatar' ? '#6d4933' : '#f4dfbc')
       ctx.fillStyle = gradient; ctx.fillRect(0, 0, canvas.width, canvas.height)
-      if (kind === 'avatar') { ctx.fillStyle = '#fff2db'; ctx.font = 'bold 140px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('林', 128, 140) }
+      if (kind === 'avatar') { ctx.fillStyle = '#fff2db'; ctx.font = 'bold 140px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('测', 128, 140) }
       else {
         for (const [y, color] of [[260, '#bbc7b4'], [380, '#8baca2'], [500, '#658d88']] as const) {
           ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(0, y)
@@ -1164,7 +1164,7 @@ test('工作区和弹窗双向跟随背景明暗，正文柔晕与通体顶部�
   const darkBackgroundPath = join(sources, 'dark-background.png')
   await writeFile(darkBackgroundPath, Buffer.from(darkImageBase64, 'base64'))
 
-  replyText = '林抬起头：“阿遥，你来了。”\n\n*风从窗檐掠过，她轻轻把地图折好。* “按原路往北走，别回头。”'
+  replyText = '“你好，请问怎么走？”\n\n*风从窗檐掠过，她轻轻把地图折好。* “按原路往北走，别回头。”'
   await page.getByLabel('输入消息').fill('你好啊，这次画面清楚多了。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await page.locator('.workspace-brand').first().hover()
@@ -1429,8 +1429,10 @@ test('实体侧卡预览长文、保留全文，并按所选正文定位同名�
   const state = await load(), entity = projectEntity(state), [session] = state.sessions
   const portrait = await importFile(files.cover)
   await command({ type: 'entity.save', ...entity, appearance: { avatar: null, cover: null, portrait }, confirmedRemovedIds: [], confirmedSessionIds: [] })
-  const persona = '阿遥替镇上的邮局送信。\n她记得每条街的旧名字。\n出门前先去桥边看水位。\n遇到涨水就绕道山口。\n信袋里一直放着一张手绘地图。'
-  await changeDefaultPersona(page, '阿遥', persona)
+  const persona = '测试用户替镇上的邮局送信。\n她记得每条街的旧名字。\n出门前先去桥边看水位。\n遇到涨水就绕道山口。\n信袋里一直放着一张手绘地图。'
+  const userPersonaId = await createDefaultPersona(page, '测试用户', persona)
+  const current = (await load(session.id)).session!
+  await command({ type: 'session.settings', sessionId: current.id, version: current.version, settings: { ...current.settings, userPersonaId } })
   const itinerary = [
     '傍晚沿河返程。过了最后一座石桥，山路便向西拐进树荫里。桥头有一间收得很早的茶铺，出发前记得在那里装满水。',
     '从茶铺到渡口大约要走四十分钟。路过磨坊时可以听见水声，外墙上的白线是去年春天留下的水位。不要把磨坊后面那条运木头的小道当成近路，它只通到旧仓库。',
@@ -1452,7 +1454,7 @@ test('实体侧卡预览长文、保留全文，并按所选正文定位同名�
   await expect(trips.filter({ hasText: '清晨抵达山口。' }).getByRole('button', { name: '阅读全文' })).toHaveCount(0)
   const personaRegion = card.getByRole('region', { name: '当前用户人设' })
   await personaRegion.getByRole('button', { name: '阅读全文' }).click()
-  const personaReader = page.getByRole('dialog', { name: '阿遥 · 用户人设' })
+  const personaReader = page.getByRole('dialog', { name: '测试用户 · 用户人设' })
   await expect(personaReader.getByRole('paragraph')).toHaveJSProperty('textContent', persona)
   await personaReader.getByRole('button', { name: '关闭全文' }).click()
 
@@ -1489,6 +1491,9 @@ test('实体侧卡预览长文、保留全文，并按所选正文定位同名�
 })
 
 test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体侧卡完整生效', async () => {
+  await createDefaultPersona(page)
+  await configureRpOpening(page)
+  await page.reload()
   await create('夜读角色', 'rp')
   // 未设置立绘时，顶栏隐藏侧卡切换按钮
   await expect(page.getByRole('button', { name: '实体侧卡', exact: true })).toHaveCount(0)
@@ -1540,8 +1545,8 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await portraitToggle.click()
   await expectInsetSidebar(portraitPanel)
   await decoded('.portrait-frame-image')
-  await expect(portraitPanel.getByText('角色称呼：林', { exact: true })).toBeVisible()
-  await expect(portraitPanel.getByRole('region', { name: '当前用户人设' })).toContainText('阿遥')
+  await expect(portraitPanel.getByText('角色称呼：测试角色', { exact: true })).toBeVisible()
+  await expect(portraitPanel.getByRole('region', { name: '当前用户人设' })).toContainText('测试用户')
   const loreRegion = portraitPanel.getByRole('region', { name: '设定与资料', exact: true })
   await expect(loreRegion).toContainText('角色设定 · 角色指令')
   await captureWindow(app, test.info().outputPath('appearance-portrait-sidebar.png'))
@@ -1567,7 +1572,7 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await editRole.getByRole('button', { name: '启用覆盖并编辑' }).click()
   await editRole.getByLabel('贡献正文', { exact: true }).fill('{{char}}是夜班列车长。')
   await editRole.getByRole('button', { name: '保存贡献' }).click()
-  await expect(roleEntry).toContainText('林是夜班列车长。')
+  await expect(roleEntry).toContainText('测试角色是夜班列车长。')
   await captureWindow(app, test.info().outputPath('appearance-context-sidebar.png'))
 
   const cdp = await page.context().newCDPSession(page)
@@ -1578,7 +1583,7 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await cdp.detach()
 
   await portraitToggle.click()
-  await expect(loreRegion.getByText('林是夜班列车长。', { exact: true })).toBeVisible()
+  await expect(loreRegion.getByText('测试角色是夜班列车长。', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await expect(page.getByRole('complementary', { name: '会话上下文', exact: true })).toBeVisible()
   await expect(portraitPanel).toHaveCount(0)

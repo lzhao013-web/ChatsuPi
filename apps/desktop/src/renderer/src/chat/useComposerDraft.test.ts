@@ -15,11 +15,11 @@ describe('输入框草稿持久化', () => {
   it('保存并恢复非空草稿，忽略空白条目并在清空时删除存储项', () => {
     const storage = memoryStorage()
     saveStoredDrafts({
-      s1: { text: '未发送的草稿', images: ['img-1'], references: [{ kind: 'entity', id: 'e1', label: '林' }] },
+      s1: { text: '未发送的草稿', images: ['img-1'], references: [{ kind: 'entity', id: 'e1', label: '助手' }] },
       s2: { text: '', images: [], references: [] },
     }, storage)
     expect(loadStoredDrafts(storage)).toEqual({
-      s1: { text: '未发送的草稿', images: ['img-1'], references: [{ kind: 'entity', id: 'e1', label: '林' }] },
+      s1: { text: '未发送的草稿', images: ['img-1'], references: [{ kind: 'entity', id: 'e1', label: '助手' }] },
     })
     saveStoredDrafts({ s1: { text: '', images: [], references: [] } }, storage)
     expect(storage.size()).toBe(0)

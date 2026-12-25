@@ -9,7 +9,7 @@ import type { ChatCommand, Entity, ModuleEntry, RunIntent } from '@chatsupi/core
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
 import { openEntityModules } from './fixtures/entity-actions'
-import { configureModel, changeDefaultPersona } from './fixtures/global-config'
+import { configureModel, changeDefaultPersona, createDefaultPersona, configureRpOpening } from './fixtures/global-config'
 
 let profile: string, app: ElectronApplication, page: Page, endpoint: string
 let server: ReturnType<typeof createServer>, held: Set<ServerResponse>
@@ -37,7 +37,7 @@ async function createSession(entityId: string, title = 'RP 会话') {
   return result.id
 }
 async function setupRP() {
-  const created = await command({ type: 'entity.create', presetId: 'rp', name: '林' })
+  const created = await command({ type: 'entity.create', presetId: 'rp', name: '测试角色' })
   if (created.kind !== 'entity') throw new Error('没有实体')
   return { entity: await entity(created.id), id: await createSession(created.id) }
 }
@@ -62,6 +62,8 @@ test.beforeEach(async () => {
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('没有端口')
   endpoint = `http://127.0.0.1:${address.port}/v1`
   await launch()
+  await createDefaultPersona(page)
+  await configureRpOpening(page)
   await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 128, temperature: null })
 })
 test.afterEach(async () => {
@@ -76,7 +78,7 @@ test('RP 开场白不请求模型，只初始化一次，可编辑、排除、�
   const initial = await session(id), opening = initial.messages[0]
   expect(initial.messages).toHaveLength(1); expect(requests).toHaveLength(0)
   expect((await load(id)).runs).toHaveLength(0)
-  expect(opening).toMatchObject({ author: 'initial', runId: null, text: '林抬起头：“阿遥，你来了。”' })
+  expect(opening).toMatchObject({ author: 'initial', runId: null, text: '测试角色：你好，测试用户。' })
   await expect(edit(id, { type: 'regenerate', messageId: opening.id })).rejects.toThrow('末尾')
   await app.close(); await launch()
   expect((await session(id)).messages).toEqual(initial.messages)
@@ -90,7 +92,7 @@ test('RP 开场白不请求模型，只初始化一次，可编辑、排除、�
   await app.close(); await launch()
   expect((await session(id)).messages.some((message) => message.author === 'initial')).toBe(false)
   await run(id, { type: 'generate' })
-  expect(JSON.stringify(requests[2])).not.toContain('抬起头')
+  expect(JSON.stringify(requests[2])).not.toContain(opening.text)
   expect((await session(id)).entityId).toBe(entity.id)
 })
 
@@ -122,7 +124,7 @@ test('名称与人设按会话覆盖，实体改名及修改默认值不重写�
   const restoredEntry = (await session(a)).context.entries.find((item) => item.id === entry.id) as ModuleEntry
   expect(restoredEntry).toMatchObject({ override: '保留人设覆盖 {{user}}', template: false })
   const c = await createSession(original.id, '新会话')
-  expect((await session(c)).messages[0].text).toBe('新角色默认抬起头：“新人设默认，你来了。”')
+  expect((await session(c)).messages[0].text).toBe('新角色默认：你好，新人设默认。')
   await app.close(); await launch()
   expect((await session(a)).messages[0]).toEqual(openingA)
   expect((await session(a)).context.variableOverrides[original.instances[0].instanceId]).toEqual({ char: '岚' })
@@ -133,7 +135,7 @@ test('缺失变量、空名称和未知模板阻止请求，关闭模板或停�
   await edit(id, { type: 'variable.save', instanceId: entity.instances[1].instanceId, name: 'user', value: '' })
   await expect(run(id, { type: 'send', text: '不能落库' })).rejects.toThrow('有效名称为空')
   expect((await session(id)).messages).toEqual(before.messages); expect(requests).toHaveLength(0)
-  await edit(id, { type: 'variable.save', instanceId: entity.instances[1].instanceId, name: 'user', value: '阿遥' })
+  await edit(id, { type: 'variable.save', instanceId: entity.instances[1].instanceId, name: 'user', value: '测试用户' })
   await edit(id, { type: 'custom.create', name: '非法模板', text: '{{execute_script::参数}}', enabled: true, template: true, mode: { kind: 'system' } })
   const bad = (await session(id)).context.entries.at(-1)!
   await expect(run(id, { type: 'generate' })).rejects.toThrow('未知模板变量')
@@ -586,7 +588,7 @@ test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢�
   await page.getByRole('button', { name: '新建实体', exact: true }).click()
   await page.locator('[role="radio"][data-preset-id="rp"]').click()
   await expect(page.getByLabel('首个会话使用模型')).toHaveValue((await load()).global.defaultModelProfileId)
-  await page.getByLabel('实体名称').fill('林')
+  await page.getByLabel('实体名称').fill('测试角色')
   await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByTestId('chat-message')).toHaveCount(1)
@@ -610,10 +612,10 @@ test('RP 界面创建、实体表单、名称覆盖、模板预览与独立恢�
   await expect(page.getByRole('textbox', { name: '用户称呼', exact: true })).toHaveCount(0)
   const rolePanel = page.getByRole('region', { name: /^配置：/ })
   await rolePanel.getByText('模板预览', { exact: true }).click()
-  await expect(rolePanel.getByTestId('template-preview').last()).toContainText('岚抬起头：“小舟，你来了。”')
+  await expect(rolePanel.getByTestId('template-preview').last()).toContainText('岚：你好，小舟。')
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.getByTestId('chat-message')).toContainText('林抬起头：“阿遥，你来了。”')
+  await expect(page.getByTestId('chat-message')).toContainText('测试角色：你好，测试用户。')
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await page.getByText('名称绑定', { exact: true }).click()
   await page.getByRole('button', { name: '覆盖 {{user}} 名称', exact: true }).click()
@@ -659,7 +661,7 @@ test('角色设定就地入库，跟随更新后可复制到本地独立编辑',
   await expect(page.getByRole('button', { name: '复制到本地编辑' })).toBeVisible()
   const profile = (await load()).global.characterProfiles![0]
   expect(profile.config).toMatchObject({ name: '闻溪', alternateOpenings: ['{{char}}在记录风向。'] })
-  expect((await entity(original.id)).instances[0].config.name).toBe('林')
+  expect((await entity(original.id)).instances[0].config.name).toBe('测试角色')
   await captureWindow(app, test.info().outputPath('character-source.png'))
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -679,7 +681,7 @@ test('角色设定就地入库，跟随更新后可复制到本地独立编辑',
   await page.getByRole('button', { name: '保存全局设置' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   const global = (await load()).global
-  await expect(command({ type: 'global.save', config: { ...global, characterProfiles: [] } })).rejects.toThrow('实体「林」')
+  await expect(command({ type: 'global.save', config: { ...global, characterProfiles: [] } })).rejects.toThrow('实体「测试角色」')
   await expect(page.evaluate((character) => window.chatsupiChat.designStatusPanel(crypto.randomUUID(), { mode: 'create', prompt: '使用所选角色', character }), material.target)).rejects.toThrow('全局设置已更新')
   const updated = await run(id, { type: 'generate' })
   expect(requests.at(-1)!.messages[0].content).toContain('角色名称：远山')
@@ -753,7 +755,7 @@ test('随机源：导入选项并修改权重，预览和模型只收到抽中�
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(settings).toHaveCount(0)
   await app.close(); await launch()
-  await page.getByRole('navigation').getByRole('button', { name: /林/ }).first().click()
+  await page.getByRole('navigation').getByRole('button', { name: /测试角色/ }).first().click()
   await page.getByRole('button', { name: 'RP 会话', exact: true }).click()
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await page.getByRole('button', { name: '添加会话资料' }).click()
@@ -775,7 +777,7 @@ test('会话宏快捷面板捕获字数、提示缺值，保存后只改变本�
   const other = await createSession(entity.id, '另一场对话')
   const template = '你的正文应该输出{{正文字数}}以上。'
   await edit(other, { type: 'custom.create', name: '控制字数', text: template, template: true, enabled: true, mode: { kind: 'system' } })
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: /林/ }).first().click()
+  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: /测试角色/ }).first().click()
   await page.getByRole('button', { name: 'RP 会话', exact: true }).click()
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await page.getByRole('button', { name: '添加会话资料' }).click()
@@ -806,7 +808,7 @@ test('会话宏快捷面板捕获字数、提示缺值，保存后只改变本�
 
 test('自定义模板界面提示缺失变量，用户关闭模板后保留原文并恢复请求', async () => {
   const { id } = await setupRP()
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: /林/ }).first().click()
+  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: /测试角色/ }).first().click()
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await page.getByRole('button', { name: '添加会话资料' }).click()
   await page.getByLabel('条目名称').fill('模板资料'); await page.getByLabel('自定义正文').fill('{{unknown}}')
@@ -828,7 +830,7 @@ test('自定义模板界面提示缺失变量，用户关闭模板后保留原�
 test('上下文侧栏吸顶、分别恢复条、编辑对照、快捷变量插入、校验反馈与放大预览弹窗', async () => {
   await setupRP()
   await page.reload()
-  await page.getByRole('navigation').getByRole('button', { name: /林/ }).first().click()
+  await page.getByRole('navigation').getByRole('button', { name: /测试角色/ }).first().click()
   await page.getByRole('button', { name: '上下文', exact: true }).click()
 
   const panel = page.getByRole('complementary', { name: '会话上下文', exact: true })
@@ -895,7 +897,7 @@ test('上下文侧栏吸顶、分别恢复条、编辑对照、快捷变量插�
   await previewDialog.getByRole('button', { name: /^系统指令/ }).click()
   await expect(previewDialog.getByRole('region', { name: '系统指令明细' })).toBeVisible()
   await previewDialog.getByText('查看模型输入', { exact: true }).click()
-  await expect(previewDialog.getByTestId('compiled-input')).toContainText('请围绕 林')
+  await expect(previewDialog.getByTestId('compiled-input')).toContainText('请围绕 测试角色')
   await captureWindow(app, test.info().outputPath('context-preview-dialog.png'))
   await previewDialog.getByRole('button', { name: '关闭', exact: true }).click()
   await expect(previewTrigger).toBeFocused()
@@ -906,12 +908,12 @@ test('多开场白仅新会话可切换、就地编辑、续写、专注模式�
   await page.reload()
   await page.getByRole('button', { name: '新建实体', exact: true }).click()
   await page.locator('[role="radio"][data-preset-id="rp"]').click()
-  await page.getByLabel('实体名称', { exact: true }).fill('林')
+  await page.getByLabel('实体名称', { exact: true }).fill('测试角色')
   await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
   // 1. 通过通用 textarea-list 表单添加两条备选开场白并验证模板预览
-  await openEntityModules(page, '林')
+  await openEntityModules(page, '测试角色')
   await page.getByTestId('module-instance').first().getByRole('button', { name: /^配置/ }).click()
   await page.getByRole('button', { name: '添加备选开场白', exact: true }).click()
   await page.getByLabel('备选开场白 #1', { exact: true }).fill('{{char}}端起茶杯，望向{{user}}：“先喝口热的。”')
@@ -925,10 +927,10 @@ test('多开场白仅新会话可切换、就地编辑、续写、专注模式�
   const openingCard = page.getByTestId('chat-message').first()
   const switcher = openingCard.getByTestId('greeting-switcher')
   await expect(switcher).toHaveText('1 / 3')
-  await expect(openingCard.locator('> .markdown-body')).toContainText('林抬起头：“阿遥，你来了。”')
+  await expect(openingCard.locator('> .markdown-body')).toContainText('测试角色：你好，测试用户。')
   await switcher.getByRole('button', { name: '下一个开场白', exact: true }).click()
   await expect(switcher).toHaveText('2 / 3')
-  await expect(openingCard.locator('> .markdown-body')).toContainText('林端起茶杯，望向阿遥：“先喝口热的。”')
+  await expect(openingCard.locator('> .markdown-body')).toContainText('测试角色端起茶杯，望向测试用户：“先喝口热的。”')
 
   // 就地编辑第 2 条开场白并使用 Ctrl+Enter 保存
   await openingCard.hover()
@@ -936,20 +938,20 @@ test('多开场白仅新会话可切换、就地编辑、续写、专注模式�
   const inlineEditor = page.getByRole('region', { name: '编辑消息', exact: true })
   await expect(inlineEditor).toBeVisible()
   const editBox = inlineEditor.getByRole('textbox', { name: '消息正文', exact: true })
-  await editBox.fill('林端起茶杯，轻笑一声：“先喝口热的。”')
+  await editBox.fill('测试角色端起茶杯，轻笑一声：“先喝口热的。”')
   await editBox.press('Control+Enter')
   await expect(inlineEditor).toHaveCount(0)
-  await expect(openingCard.locator('> .markdown-body')).toContainText('林端起茶杯，轻笑一声：“先喝口热的。”')
+  await expect(openingCard.locator('> .markdown-body')).toContainText('测试角色端起茶杯，轻笑一声：“先喝口热的。”')
 
   // 切换到第 3 条再切回第 2 条，保留手动编辑
   await expect(switcher.getByRole('button', { name: '下一个开场白', exact: true })).toBeEnabled()
   await page.keyboard.press('Alt+]')
   await expect(switcher).toHaveText('3 / 3')
-  await expect(openingCard.locator('> .markdown-body')).toContainText('林靠在门框边轻声问：“阿遥，准备出发了吗？”')
+  await expect(openingCard.locator('> .markdown-body')).toContainText('测试角色靠在门框边轻声问：“测试用户，准备出发了吗？”')
   await expect(switcher.getByRole('button', { name: '上一个开场白', exact: true })).toBeEnabled()
   await page.keyboard.press('Alt+[')
   await expect(switcher).toHaveText('2 / 3')
-  await expect(openingCard.locator('> .markdown-body')).toContainText('林端起茶杯，轻笑一声：“先喝口热的。”')
+  await expect(openingCard.locator('> .markdown-body')).toContainText('测试角色端起茶杯，轻笑一声：“先喝口热的。”')
 
   await expect(page.getByRole('button', { name: '场景便签', exact: true })).toHaveCount(0)
 

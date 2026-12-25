@@ -141,7 +141,7 @@ it.each([
 it('必填参考图的预设可使用其他实体的已知素材 ID，不公开目录或复用自动绘图授权', async () => {
   const mod = illustration(vi.fn())
   const preset: ImagePreset = { id: crypto.randomUUID(), service: 'siliconflow', model: 'Qwen/Qwen-Image-Edit', name: '换装' }
-  const image = { id: crypto.randomUUID(), name: '冬装', entityId: crypto.randomUUID(), entityName: '林' }
+  const image = { id: crypto.randomUUID(), name: '冬装', entityId: crypto.randomUUID(), entityName: '测试角色' }
   const scope = { sessionId: crypto.randomUUID(), userPersona: null, workspaceDirectory: null, imagePresets: [preset], otherEntityImages: () => [image] }
   const [tool] = mod.contributeTools!({ ...mod.defaultConfig, presetId: preset.id }, scope)
   expect(tool.issue).toBeUndefined()
@@ -149,7 +149,7 @@ it('必填参考图的预设可使用其他实体的已知素材 ID，不公开�
   expect(tool.tool.description).not.toContain(image.id)
   expect(tool.tool.description).not.toContain(image.name)
   const input = { scene: '换成冬装', references: [image.id] }
-  expect(await tool.scope(input)).toMatch(/林.*冬装/u)
+  expect(await tool.scope(input)).toMatch(/测试角色.*冬装/u)
   expect('execute' in tool.tool && await tool.tool.approvalPolicy?.(input)).toMatchObject({ rules: [], confirmOnce: true })
   await expect(tool.scope({ ...input, references: [crypto.randomUUID()] })).rejects.toThrow('参考图不可用')
 })

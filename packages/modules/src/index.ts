@@ -1,7 +1,7 @@
 export { sessionSettingActions, type SettingsAccess, type SettingsEdit, type SettingsRead, type SettingsScope } from './settings-tools'
 import { configurationTools, type ConfigurationActions } from './configuration-tools'
 export { configurationToolDescriptor } from './configuration-tools'
-export { moduleTemplate } from './configuration-changes'
+export { capabilityModule, moduleTemplate } from './configuration-changes'
 import { sceneMemberManagement } from './scene-member-tools'
 import type { ModuleRegistry } from '@chatsupi/core/modules'
 import { illustration, type DrawTool } from './illustration'

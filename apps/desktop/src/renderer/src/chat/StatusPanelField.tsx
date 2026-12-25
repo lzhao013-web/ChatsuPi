@@ -10,9 +10,8 @@ import { panelActionNames } from './StatusActionList'
 import { StatusPanelContent, StatusValueControl, statusControlValue } from './StatusPanel'
 import travelSample from '../../../../../../examples/status-panels/旅行角色卡.json'
 import editingSample from '../../../../../../examples/status-panels/审稿工作台.json'
-import ticketSample from '../../../../../../examples/status-panels/零号候车票.json'
 
-const examples = [{ name: '零号候车票', design: ticketSample }, { name: '旅行角色卡', design: travelSample }, { name: '审稿工作台', design: editingSample }]
+const examples = [{ name: '旅行角色卡', design: travelSample }, { name: '审稿工作台', design: editingSample }]
 
 export function StatusPanelField({ name, setName, design, change, lockedFields, lockedBehavior, global, setBusy, initialSource }: {
   name: string; setName: (value: string) => void

@@ -6,13 +6,13 @@ import { join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, Entity } from '@chatsupi/core/chat-contracts'
 import type { ProcessingFlow } from '@chatsupi/core/processing'
+import { processingFile } from './fixtures/processing'
 import { configureModel } from './fixtures/global-config'
 import { openEntitySettings } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
 import { captureWindow } from './fixtures/capture-window'
 
 const flow = (entity: Entity) => entity.instances.find(i => i.moduleId === 'processing-flow')!.config.flow as ProcessingFlow
-const file = resolve('examples/entities/纸上编辑室.chatsupi.entity.json')
 type Kind = '前' | '主' | '核' | '改'
 let app: ElectronApplication, page: Page, profile: string, sessionId: string, server: ReturnType<typeof createServer>
 let requests: { kind: Kind; body: string }[], pause: Kind | '思考' | null, broken: Kind | null, revise: boolean, release: (() => void) | undefined
@@ -81,8 +81,8 @@ test.beforeEach(async () => {
   await page.reload()
   await page.getByRole('button', { name: '新建实体', exact: true }).click()
   await page.getByRole('radio', { name: /从文件导入/ }).click()
-  await page.getByLabel('导入实体 JSON 文件').setInputFiles(file)
-  await expect(page.getByLabel('实体名称')).toHaveValue('纸上编辑室')
+  await page.getByLabel('导入实体 JSON 文件').setInputFiles({ name: 'flow.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(processingFile())) })
+  await expect(page.getByLabel('实体名称')).toHaveValue('流程测试')
   await page.getByRole('button', { name: '创建实体与会话' }).click()
   await expect(page.getByRole('dialog', { name: '新建实体' })).toHaveCount(0)
   sessionId = await page.evaluate(async () => (await window.chatsupiChat.load(null)).sessions.at(-1)!.id)
@@ -126,7 +126,7 @@ test('视觉联动：独立选取处理模型，已公开字段随采用版本�
 })
 
 test('处理流程：预览与试运行隔离，调序提示失效引用，模板创建独立步骤', async () => {
-  await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
+  await openEntitySettings(page, '流程测试'); await page.getByRole('tab', { name: '模块装配' }).click()
   await page.getByRole('button', { name: '配置处理流程' }).press('Enter')
   const editor = page.locator('.processing-flow')
   const timeline = editor.getByRole('list', { name: '处理流程' })
@@ -196,7 +196,7 @@ test('处理流程：预览与试运行隔离，调序提示失效引用，模�
 test('处理流程：预算用尽保留已执行步骤，修改样本清除旧结果', async () => {
   const { global } = await state()
   await command({ type: 'global.save', config: { ...global, runBudget: { requests: 1 } } })
-  await page.reload(); await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
+  await page.reload(); await openEntitySettings(page, '流程测试'); await page.getByRole('tab', { name: '模块装配' }).click()
   await page.getByRole('button', { name: '配置处理流程' }).click()
   const editor = page.locator('.processing-flow'), timeline = editor.getByRole('list', { name: '处理流程' })
   await editor.getByRole('button', { name: '查看预算影响「编前提要」' }).press('Enter')
@@ -224,7 +224,7 @@ test('处理流程：预算用尽保留已执行步骤，修改样本清除旧�
 test('处理流程：从检查提示修复条件和材料，窄窗键盘增删参考标签', async () => {
   const { global } = await state()
   await command({ type: 'global.save', config: { ...global, runBudget: { requests: 3 } } })
-  await page.reload(); await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
+  await page.reload(); await openEntitySettings(page, '流程测试'); await page.getByRole('tab', { name: '模块装配' }).click()
   await page.getByRole('button', { name: '配置处理流程' }).click()
   const editor = page.locator('.processing-flow')
   await expect(editor.getByRole('status')).toContainText('可能超过上限 3 次')
@@ -274,7 +274,7 @@ test('空白流程选用精细创作，保留条件和步骤开关，兼容深�
   owner.config.flow = { before: [], after: [] }
   await saveEntity(entity)
   await useDarkBackground()
-  await page.reload(); await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
+  await page.reload(); await openEntitySettings(page, '流程测试'); await page.getByRole('tab', { name: '模块装配' }).click()
   await page.getByRole('button', { name: '配置处理流程' }).click()
   await page.getByRole('button', { name: '精细创作' }).press('Enter')
   await expect(page.getByRole('group', { name: '模拟条件：检查回复 / 需修订' })).toBeVisible()
@@ -420,7 +420,7 @@ test('正文优先把处理记录、附文和正则原文收在同一处，切�
 
 test('有定稿步骤时，重新生成和重试隐藏旧正文，取消或失败后恢复，续写保留原文', async () => {
   await send('请写一句报名通知。'); await idle()
-  const reply = page.getByRole('article', { name: '纸上编辑室的回复' })
+  const reply = page.getByRole('article', { name: '流程测试的回复' })
   const original = reply.getByText(final, { exact: true }), live = reply.getByTestId('streaming-message')
   const note = reply.getByRole('button', { name: '查看校对札记', exact: true })
   const copy = reply.getByRole('button', { name: '复制', exact: true })
@@ -563,7 +563,7 @@ test('正文优先在定稿后继续显示附加处理，失败时可直接补�
   entity.replyDisplayMode = 'body-first'; flow(entity).after.at(-1)!.enabled = false
   await saveEntity(entity)
   pause = '核'; broken = '核'; await send('整理校对札记')
-  const row = page.getByRole('article', { name: '纸上编辑室的回复' })
+  const row = page.getByRole('article', { name: '流程测试的回复' })
   const details = row.locator('.activity-toggle')
   await expect(row.getByText(raw, { exact: true })).toBeVisible()
   await expect(details).toContainText('校对台')
@@ -596,7 +596,7 @@ test('临时替换只对本轮生效，附文失败不挡正文，设置可单�
   proof.model = reviewModel.id; pre.outputs[0].to = 'user'; flow(entity).after.at(-1)!.enabled = false; await saveEntity(entity)
   pause = '核'; broken = '核'; const id = await send('请保留我的原话')
   await expectAnimatedPhase('attaching')
-  const reply = page.getByRole('article', { name: '纸上编辑室的回复' })
+  const reply = page.getByRole('article', { name: '流程测试的回复' })
   await expect(reply.getByText(raw, { exact: true })).toBeVisible()
   await expect(reply.getByTestId('generation-status')).toContainText('校对台')
   pause = null; release?.(); await idle(); let current = await state()
@@ -606,7 +606,7 @@ test('临时替换只对本轮生效，附文失败不挡正文，设置可单�
   broken = null; await page.getByRole('button', { name: '重试附加处理' }).click(); await idle(); current = await state()
   expect(current.executions.at(-1)?.processing?.attachments).toEqual([{ instanceId: expect.any(String), label: '校对札记', text: '日期已核对' }]); expect(kinds()).toEqual(['前', '主', '核', '核'])
   expect(current.session!.messages.at(-1)!.runId).toBe(id)
-  await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
+  await openEntitySettings(page, '流程测试'); await page.getByRole('tab', { name: '模块装配' }).click()
   await page.getByRole('button', { name: '配置处理流程' }).click()
   await page.getByRole('button', { name: '编辑步骤：编前提要' }).press('Enter')
   await page.getByText('试跑此步', { exact: true }).first().click()
@@ -626,7 +626,7 @@ test('重试附加处理只针对已采用的版本，切回旧版仍能补跑�
   await saveEntity(entity)
   broken = '核'
   const first = await send('生成两版公告。'); await idle()
-  const row = page.getByRole('article', { name: '纸上编辑室的回复' })
+  const row = page.getByRole('article', { name: '流程测试的回复' })
   const retry = row.getByRole('button', { name: '重试附加处理' })
   await expect(retry).toBeVisible()
   broken = null

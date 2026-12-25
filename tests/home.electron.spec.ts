@@ -48,19 +48,10 @@ test('主页快速上手跟随配置状态联动，支持收起持久化、起�
     await page.keyboard.press('Escape')
     await expect(settingsDialog).toHaveCount(0)
 
-    // 02 用户人设：初始默认人设显示称呼，删除后显示“设人设”，重新创建后自动更新称呼
-    await onboarding.getByRole('button', { name: '阿遥', exact: true }).click()
-    await expect(settingsDialog).toBeVisible()
-    await expect(settingsDialog.getByRole('button', { name: '用户人设', exact: true })).toHaveAttribute('aria-current', 'page')
-    await settingsDialog.getByRole('button', { name: /新会话默认/ }).click()
-    await settingsDialog.getByRole('button', { name: '删除用户人设', exact: true }).click()
-    await page.getByRole('alertdialog', { name: '删除用户人设？', exact: true }).getByRole('button', { name: '删除用户人设', exact: true }).click()
-    await settingsDialog.getByRole('button', { name: '保存全局设置', exact: true }).click()
-    await expect(settingsDialog).toHaveCount(0)
-
+    // 02 用户人设：首次使用不预填身份，设置后显示用户自己的称呼。
     await onboarding.getByRole('button', { name: '设人设', exact: true }).click()
-    await expect(settingsDialog).toBeVisible()
     await expect(settingsDialog.getByRole('button', { name: '用户人设', exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(settingsDialog.getByText('还没有用户人设', { exact: true })).toBeVisible()
     await settingsDialog.getByRole('button', { name: '添加用户人设', exact: true }).click()
     await settingsDialog.getByLabel('用户称呼', { exact: true }).fill('山野旅人')
     await settingsDialog.getByRole('button', { name: '设为新会话默认', exact: true }).click()

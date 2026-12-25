@@ -71,7 +71,7 @@ describe('实体分享包流式写出', () => {
   })
 
   it('清理导出文件名中的非法字符', () => {
-    expect(sanitizeExportName('林:角色/测试?*')).toBe('林角色测试')
+    expect(sanitizeExportName('甲:角色/测试?*')).toBe('甲角色测试')
     expect(sanitizeExportName('   ')).toBe('未命名')
   })
 })

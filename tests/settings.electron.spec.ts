@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { defaultWorldBookEntry } from '@chatsupi/core/world-books'
 import { tokenizerAsset } from '../apps/desktop/src/main/tokenizer-assets'
-import { configureModel } from './fixtures/global-config'
+import { configureModel, createDefaultPersona } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
 import { openEntityModules } from './fixtures/entity-actions'
@@ -676,6 +676,8 @@ test('从其他全局设置页保存时回到首个无效预算字段，并保�
 })
 
 test('删除未被引用的默认人设后可保存空人设库，并从空状态重新添加', async () => {
+  await createDefaultPersona(page)
+  await page.reload()
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   await settings.getByRole('button', { name: '用户人设', exact: true }).click()
@@ -728,6 +730,7 @@ test('会话内管理全局人设后返回仍保留会话草稿，新增人设�
 
 
 test('会话设置支持原生目录选择、缺凭据直达与人设预览，全局各子页支持参数摘要、独立服务凭据、人设快捷默认与预算清空校验', async () => {
+  await createDefaultPersona(page)
   const made = await command({ type: 'entity.create', name: '设置打磨助手', presetId: 'assistant' })
   if (made.kind !== 'entity') throw new Error('没有实体')
   const created = await command({ type: 'session.create', entityId: made.id, title: '打磨验证会话' })

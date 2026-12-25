@@ -9,19 +9,19 @@ describe('向导的设置字段修改', () => {
     expect(lines[0]).toContain('原值："原文"'); expect(lines[1]).toContain('（未设置）')
   })
   it('缺省资源列表可以追加，新增 ID 可在提议内引用但不能跨提议重用', () => {
-    const apply = () => patchSettings({}, [{ op: 'append', path: ['personas'], value: { id: '$new:林', name: '林' } }, { op: 'set', path: ['defaultUserPersonaId'], value: '$new:林' }], ['personas','defaultUserPersonaId'])
+    const apply = () => patchSettings({}, [{ op: 'append', path: ['personas'], value: { id: '$new:用户', name: '用户' } }, { op: 'set', path: ['defaultUserPersonaId'], value: '$new:用户' }], ['personas','defaultUserPersonaId'])
     const { next } = apply(); expect(next.defaultUserPersonaId).toMatch(/^[a-f0-9-]{36}$/)
-    expect(listing(next.personas)).toEqual([{ index: 0, id: next.defaultUserPersonaId, name: '林' }]); expect(apply().next.defaultUserPersonaId).not.toBe(next.defaultUserPersonaId)
+    expect(listing(next.personas)).toEqual([{ index: 0, id: next.defaultUserPersonaId, name: '用户' }]); expect(apply().next.defaultUserPersonaId).not.toBe(next.defaultUserPersonaId)
   })
   it('同一提议可以按别名继续修改新增成员，不改写原始参数', () => {
-    const value = { id: '$new:林', description: 'true', name: '林' }
+    const value = { id: '$new:用户', description: 'true', name: '用户' }
     const { next, lines } = patchSettings({}, [
       { op: 'append', path: ['personas'], value },
-      { op: 'set', path: ['personas', '$new:林', 'name'], value: '青林' },
+      { op: 'set', path: ['personas', '$new:用户', 'name'], value: '新称呼' },
     ], ['personas'])
-    expect(next.personas).toEqual([{ id: expect.stringMatching(/^[a-f0-9-]{36}$/), description: 'true', name: '青林' }])
-    expect(value).toEqual({ id: '$new:林', description: 'true', name: '林' })
-    expect(lines[0]).not.toContain('青林')
+    expect(next.personas).toEqual([{ id: expect.stringMatching(/^[a-f0-9-]{36}$/), description: 'true', name: '新称呼' }])
+    expect(value).toEqual({ id: '$new:用户', description: 'true', name: '用户' })
+    expect(lines[0]).not.toContain('新称呼')
   })
   it('不会按未找到的 ID、越界下标或保留字段写入', () => {
     const base = { rules: [{ id: 'one' }] }

@@ -13,7 +13,7 @@ import type { ModelSettings } from '@chatsupi/core/model'
 import { captureWindow } from './fixtures/capture-window'
 import { openSession } from './fixtures/session-navigation'
 import { openEntityMenu, openEntityModules } from './fixtures/entity-actions'
-import { configureModel, changeDefaultPersona } from './fixtures/global-config'
+import { configureModel, createDefaultPersona } from './fixtures/global-config'
 import { tokenizerAsset } from '../apps/desktop/src/main/tokenizer-assets'
 
 let profile: string, app: ElectronApplication, page: Page
@@ -129,7 +129,7 @@ test.afterEach(async () => {
 
 test('删除场景：列出全部所属会话，确认后只清除该场景及其历史', async () => {
   const { entity: a, session: direct } = await setupAssistant()
-  const b = await command({ type: 'entity.create', name: '林', presetId: null })
+  const b = await command({ type: 'entity.create', name: '岑', presetId: null })
   if (b.kind !== 'entity') throw new Error('未创建成员')
   const createScene = async (name: string) => {
     const created = await command({ type: 'scene.create', memberIds: [a.id, b.id], name, background: '' })
@@ -308,7 +308,7 @@ test('持续场景：成员视角、实际模型和离场消息隔离，不回�
   const instruction = { ...a.instances[0], instanceId: randomUUID(), config: { ...a.instances[0].config, text: '公共约定' } }
   const personal = { ...instruction, instanceId: randomUUID(), config: { ...instruction.config, text: '独立装配' } }
   const created = await command({ type: 'scene.create', name: '海边', background: '', memberIds: [a.id, b.id], options: {
-    instances: [instruction], history: 'present', modelProfileId: special.id, members: { [a.id]: { name: '阿林', role: '主持', instances: [personal], modelProfileId: original.id } },
+    instances: [instruction], history: 'present', modelProfileId: special.id, members: { [a.id]: { name: '阿岑', role: '主持', instances: [personal], modelProfileId: original.id } },
   } })
   if (created.kind !== 'session') throw new Error('没有会话')
   const id = created.id
@@ -317,7 +317,7 @@ test('持续场景：成员视角、实际模型和离场消息隔离，不回�
   expect((await session(id)).settings.modelProfileId).toBe(special.id)
   const preview = await view(a.id)
   expect(preview).toMatchObject({ ok: true, modelName: original.name })
-  expect(JSON.stringify(preview)).toContain('阿林：主持')
+  expect(JSON.stringify(preview)).toContain('阿岑：主持')
   expect(JSON.stringify(preview)).toContain('独立装配')
   expect(JSON.stringify(preview)).not.toContain('RULE_ONE')
   await sendAndWait(id, '大家都在')
@@ -561,7 +561,7 @@ test('实体库：场景专属实体不生成单聊、不跨场景，删除场�
 test('实体库：多人名册批量分组，按组开始会话与邀请，分组不进入模型输入', async () => {
   const { entity } = await setupAssistant()
   const members: string[] = []
-  for (const name of ['林', '乔', '游', '叶', '简', '阿晖', '闻溪', '舒宁', '小如', '黎桐', '阿亭', '子墨', '小星']) {
+  for (const name of ['岑', '乔', '游', '叶', '简', '阿晖', '闻溪', '舒宁', '小如', '黎桐', '阿亭', '子墨', '小星']) {
     const result = await command({ type: 'entity.create', name, presetId: null })
     if (result.kind === 'entity') members.push(result.id)
   }
@@ -579,7 +579,7 @@ test('实体库：多人名册批量分组，按组开始会话与邀请，分�
   await dialog.getByRole('tab', { name: '默认阵容' }).click()
   await dialog.getByRole('button', { name: '批量分组' }).click()
   await expect(dialog.getByRole('button', { name: '保存场景' })).toBeDisabled()
-  for (const name of ['林', '乔']) await dialog.getByRole('checkbox', { name, exact: true }).check()
+  for (const name of ['岑', '乔']) await dialog.getByRole('checkbox', { name, exact: true }).check()
   await dialog.getByLabel('目标分组').fill('后台收纳组')
   await dialog.getByRole('button', { name: '应用到 2 人' }).click()
   await dialog.getByRole('button', { name: '保存场景' }).click()
@@ -589,7 +589,7 @@ test('实体库：多人名册批量分组，按组开始会话与邀请，分�
   await home.getByRole('button', { name: '选人开聊' }).click()
   await home.getByRole('button', { name: '仅选筛选结果（2）' }).click()
   await home.getByRole('button', { name: '与选中的 2 人开始' }).click()
-  await expect(page.getByText('下一位：林', { exact: true })).toBeVisible()
+  await expect(page.getByText('下一位：岑', { exact: true })).toBeVisible()
   const state = await load(), latest = state.sessions.at(-1)!
   expect(latest.memberIds).toEqual(members.slice(0, 2))
   await sendAndWait(latest.id, '早安')
@@ -676,8 +676,9 @@ test('设置工作区只保存当前对象，重命名快捷键不提交父页�
 })
 
 test('工作区定位成员模型和模块，跨层返回保留会话与输入草稿', async () => {
+  await createDefaultPersona(page)
   const { entity } = await setupAssistant()
-  const guest = await command({ type: 'entity.create', name: '林', presetId: null })
+  const guest = await command({ type: 'entity.create', name: '岑', presetId: null })
   if (guest.kind !== 'entity') throw new Error('未创建成员')
   const result = await command({ type: 'scene.create', name: '读书会', background: '', memberIds: [entity.id, guest.id] })
   if (result.kind !== 'session') throw new Error('未创建场景')
@@ -716,12 +717,12 @@ test('工作区定位成员模型和模块，跨层返回保留会话与输入�
   await captureWindow(app, test.info().outputPath('workspace-models.png'))
   await dialog.getByRole('button', { name: '查看成员发言模型' }).click()
   await expect(dialog.getByRole('button', { name: '修改技术助手的发言模型' })).toContainText('场景指定')
-  await dialog.getByRole('button', { name: '修改林的发言模型' }).click()
+  await dialog.getByRole('button', { name: '修改岑的发言模型' }).click()
   await expect(model).toHaveValue('')
   await page.getByLabel('场景内名称').fill('副主持')
   await expect(page.locator('dialog[open]')).toHaveCount(1)
   await page.keyboard.press('Escape')
-  await expect(dialog.getByRole('button', { name: '修改林的发言模型' })).toBeFocused()
+  await expect(dialog.getByRole('button', { name: '修改岑的发言模型' })).toBeFocused()
   await dialog.getByRole('tab', { name: '基本设置' }).click()
   await expect(persona).toHaveValue(other)
   await page.keyboard.press('Control+s')
@@ -886,7 +887,7 @@ test('持续场景：从主页选择阵容，独立装配只影响场景中的�
 
 test('多人场景：直接选人建立场景，默认阵容与本场成员独立', async () => {
   const ids: string[] = []
-  for (const name of ['林', '乔', '游', '叶', '简']) {
+  for (const name of ['岑', '乔', '游', '叶', '简']) {
     const result = await command({ type: 'entity.create', name, presetId: null })
     if (result.kind === 'entity') ids.push(result.id)
   }
@@ -906,7 +907,7 @@ test('多人场景：直接选人建立场景，默认阵容与本场成员独�
   await expect(page.getByRole('region', { name: '发言与回复' })).toBeVisible()
   await captureWindow(app, test.info().outputPath('workspace-member-dark.png'))
   await page.getByRole('tab', { name: '默认阵容' }).click()
-  await page.getByRole('checkbox', { name: '林', exact: true }).check()
+  await page.getByRole('checkbox', { name: '岑', exact: true }).check()
   await expect(categories.getByRole('button', { name: '场景成员 · 2' })).toHaveAttribute('aria-expanded', 'true')
   await page.getByRole('tab', { name: '基本信息' }).click()
   await page.getByLabel('场景名称',{exact:true}).fill('编辑部')
@@ -919,7 +920,7 @@ test('多人场景：直接选人建立场景，默认阵容与本场成员独�
   await page.getByRole('button',{name:/^上下文预览/}).click()
   await page.getByLabel('发言视角').selectOption(ids[0])
   await page.getByText('查看模型输入',{exact:true}).click()
-  await expect(page.getByTestId('compiled-input')).toContainText('本轮由林发言')
+  await expect(page.getByTestId('compiled-input')).toContainText('本轮由岑发言')
   await expect(page.getByTestId('compiled-input')).toContainText('今日议题：核实河水水位。')
   expect((await session(first.id)).scene!.nextSpeakerId).toBe(ids[1])
   await page.getByRole('button',{name:'关闭上下文预览'}).click()
@@ -968,7 +969,7 @@ test('多人场景：直接选人建立场景，默认阵容与本场成员独�
 
 test('多人场景：点名只改变下一位，本场情况随会话而不随场景共享', async () => {
   const { entity: a } = await setupAssistant()
-  const b = await command({ type: 'entity.create', name: '林', presetId: null })
+  const b = await command({ type: 'entity.create', name: '岑', presetId: null })
   const c = await command({ type: 'entity.create', name: '乔', presetId: null })
   if (b.kind !== 'entity' || c.kind !== 'entity') throw new Error('未创建本场成员')
   const { global } = await load()
@@ -1015,9 +1016,9 @@ test('多人场景：点名只改变下一位，本场情况随会话而不随�
     await expect(page.getByRole('button', { name: `下一位：${name}`, exact: true })).toBeVisible()
   }
   const draft = page.getByRole('textbox', { name: '输入消息', exact: true })
-  await draft.fill('林，水位是多少？')
-  await pick('林')
-  await expect(draft).toHaveValue('林，水位是多少？')
+  await draft.fill('岑，水位是多少？')
+  await pick('岑')
+  await expect(draft).toHaveValue('岑，水位是多少？')
   expect(requests).toHaveLength(0)
   const selected = await session(first)
   expect(selected.settings.replyDisplayMode).toBe('compact')
@@ -1039,7 +1040,7 @@ test('多人场景：点名只改变下一位，本场情况随会话而不随�
   await draft.press('Enter')
   await expect(page.getByRole('button', { name: '下一位：乔' })).toBeVisible()
   const request = requests[0].body.messages.map(m => m.content).join('\n')
-  for (const part of ['本轮由林发言', situation, background, '林，水位是多少？']) expect(request).toContain(part)
+  for (const part of ['本轮由岑发言', situation, background, '岑，水位是多少？']) expect(request).toContain(part)
   expect(request).not.toContain('RULE_ONE')
   expect((await session(first)).messages.at(-1)?.speaker?.id).toBe(b.id)
 
@@ -1057,7 +1058,7 @@ test('多人场景：点名只改变下一位，本场情况随会话而不随�
   await pick('乔')
   mode = 'success'
   await page.getByRole('button', { name: '重试', exact: true }).click()
-  await expect(page.getByRole('button', { name: '下一位：林' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '下一位：岑' })).toBeVisible()
   const saved = await session(first)
   expect(saved.messages.map(m => m.speaker?.id ?? 'user')).toEqual(['user', b.id, a.id])
   expect(saved.scene?.memberIds).toEqual(ids)
@@ -1075,7 +1076,7 @@ test('多人场景：点名只改变下一位，本场情况随会话而不随�
   await expect(categories).toBeVisible()
   expect(await content.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await categories.click(); await reopened.getByRole('tab', { name: '成员与发言' }).click()
-  await expect(reopened.getByRole('button', { name: '让林离场' })).toBeInViewport()
+  await expect(reopened.getByRole('button', { name: '让岑离场' })).toBeInViewport()
   expect(await content.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
   await captureWindow(app, test.info().outputPath('session-members-480.png'))
   await categories.click(); await reopened.getByRole('tab', { name: '基本设置' }).click()
@@ -1094,8 +1095,8 @@ async function openTurnScene() {
       { id: randomUUID(), name: '排除内部标记', enabled: true, pattern: ' PRIVATE_MARKER', flags: 'g', replacement: '', target: 'context', minDepth: null, maxDepth: null },
     ] } })
   await command({ type: 'entity.save', ...first, confirmedRemovedIds: [], confirmedSessionIds: [] })
-  const second = await command({ type: 'entity.create', name: '林', presetId: null })
-  if (second.kind !== 'entity') throw new Error('没有林')
+  const second = await command({ type: 'entity.create', name: '岑', presetId: null })
+  if (second.kind !== 'entity') throw new Error('没有岑')
   const { global } = await load()
   await command({ type: 'global.save', config: { ...global, chatPreferences: { ...global.chatPreferences, autoSessionTitle: false, downloadTokenizers: false } } })
   const created = await command({ type: 'scene.create', name: '渡口值班', memberIds: [first.id, second.id], background: '轮流核对水位' })
@@ -1133,10 +1134,10 @@ test('多人场景接话：模型可选人，手动点名优先，自动接话�
   await captureWindow(app, test.info().outputPath('turn-ready.png'))
 
   speakerChoices.push('2')
-  const run = await sendAndWait(id, '先听听林怎么看。')
+  const run = await sendAndWait(id, '先听听岑怎么看。')
   expect(run.session?.messages.at(-1)?.speaker?.id).toBe(second)
   expect(requests.map(({ body }) => isSpeakerSelection(body))).toEqual([true, false])
-  expect(JSON.stringify(requests[0].body)).toContain('先听听林怎么看。')
+  expect(JSON.stringify(requests[0].body)).toContain('先听听岑怎么看。')
   expect(JSON.stringify(requests[0].body)).not.toContain('RULE_ONE')
   expect(JSON.stringify(requests[1].body)).not.toContain('RULE_ONE')
   expect(JSON.parse(run.runs[0].inputJson).speakerSelection.speakerId).toBe(second)
@@ -1218,7 +1219,7 @@ test('多人场景接话：选人无效或被停止时不发言、不消耗草�
 
 test('多人场景：邀请保留原历史，按作者编译、重试和轮流发言', async () => {
   const {entity:a,session:first}=await setupAssistant()
-  const b=await command({type:'entity.create',name:'林',presetId:null})
+  const b=await command({type:'entity.create',name:'岑',presetId:null})
   if(b.kind!=='entity') throw new Error('未创建第二位成员')
   const {global}=await load();global.chatPreferences.autoSessionTitle=false
   await command({type:'global.save',config:global})
@@ -1231,10 +1232,10 @@ test('多人场景：邀请保留原历史，按作者编译、重试和轮流�
   const singleHeight = (await header.boundingBox())!.height
   await page.getByRole('button',{name:'更多会话操作',exact:true}).click()
   await page.getByRole('button',{name:'邀请成员',exact:true}).click()
-  await page.getByRole('checkbox',{name:'林',exact:true}).check()
+  await page.getByRole('checkbox',{name:'岑',exact:true}).check()
   await captureWindow(app,test.info().outputPath('invite.png'))
   await page.getByRole('button',{name:'邀请加入'}).click()
-  await expect(page.getByText('下一位：林',{exact:true})).toBeVisible()
+  await expect(page.getByText('下一位：岑',{exact:true})).toBeVisible()
   const members = header.getByRole('button', { name: '成员与发言', exact: true })
   expect(await members.boundingBox()).toMatchObject(markSize)
   expect(await members.locator('.avatar').first().boundingBox()).toMatchObject({ width: 24, height: 24 })
@@ -1269,7 +1270,7 @@ test('多人场景：邀请保留原历史，按作者编译、重试和轮流�
   const group=after.scene!.id
   await app.close();await launch()
   const reopened=await session(first.id)
-  expect(reopened.scene).toMatchObject({id:group,memberIds:[a.id]});expect(reopened.messages.at(-1)?.speaker?.name).toBe('林')
+  expect(reopened.scene).toMatchObject({id:group,memberIds:[a.id]});expect(reopened.messages.at(-1)?.speaker?.name).toBe('岑')
   const fresh=await command({type:'scene.session',sceneId:group})
   if(fresh.kind!=='session') throw new Error('未创建场景会话')
   const another = await session(fresh.id)
@@ -1279,7 +1280,7 @@ test('多人场景：邀请保留原历史，按作者编译、重试和轮流�
   await command({ type: 'scene.save', ...definition, memberIds: [a.id] })
   await command({ type: 'entity.delete', id: b.id, revision: 1, confirmedSessionIds: [] })
   const retained = await session(first.id)
-  expect(retained.messages.at(-1)?.speaker?.name).toBe('林')
+  expect(retained.messages.at(-1)?.speaker?.name).toBe('岑')
   await command({ type: 'message.version', sessionId: first.id, version: retained.version, messageId, runId: after.messages.at(-1)!.runId! })
   expect((await session(first.id)).messages.at(-1)?.text).toBe('我们去上游找桥。')
 })
@@ -1962,9 +1963,9 @@ test('消息增删、角色与顺序持久化，历史快照不可变', async ()
 test('界面覆盖与恢复默认保留独立启停状态', async () => {
   const { session: a } = await setupAssistant()
   await page.reload()
-  await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await openSession(page, a.title)
   await page.getByRole('button', { name: '上下文', exact: true }).click()
-  const entry = page.getByTestId('context-entry').filter({ hasText: '项目约定 · 正文' })
+  const entry = page.getByTestId('context-entry').filter({ hasText: '参考资料 · 正文' })
   await entry.locator('.context-entry-heading').click()
   await entry.getByRole('button', { name: '编辑贡献' }).click()
   await page.getByLabel('覆盖正文（允许保存为空字符串）').check()
@@ -1973,7 +1974,7 @@ test('界面覆盖与恢复默认保留独立启停状态', async () => {
   await expect(entry).toContainText('本会话覆盖')
   await expect(entry).toContainText('UI_OVERRIDE_A')
   await page.getByText('模块参与', { exact: true }).click()
-  await page.getByLabel('项目约定的会话参与状态').selectOption('disabled')
+  await page.getByLabel('参考资料的会话参与状态').selectOption('disabled')
   await expect(entry).toContainText('实例已停用')
   await entry.getByRole('button', { name: '恢复正文默认' }).click()
   await expect(entry).toContainText('跟随实体')
@@ -2503,7 +2504,7 @@ test('输入区主按钮按正文和空白切换，点击与回车一致且生�
   expect((await session(a.id)).messages.map((message) => message.author)).toEqual(['model'])
   expect((await load(a.id)).runs[0]).toMatchObject({ trigger: 'generate', status: 'succeeded' })
   expect(requests[0].body.messages.map((message) => message.content)).toEqual([
-    'RULE_ONE', '[历史内注入：项目约定 · 正文]\nREFERENCE_A\n[/历史内注入]', '[历史内注入：术语说明 · 资料正文]\nREFERENCE_B\n[/历史内注入]',
+    'RULE_ONE', '[历史内注入：参考资料 · 正文]\nREFERENCE_A\n[/历史内注入]', '[历史内注入：术语说明 · 资料正文]\nREFERENCE_B\n[/历史内注入]',
   ])
 
   await draft.fill('合并按钮问题')
@@ -3043,7 +3044,7 @@ test('从历史消息分叉并打开独立会话，续聊只使用保留的前�
 
 test('持续场景：世界书与成员叠加，修改当前成员的选书不改变其他成员', async () => {
   const { entity: a } = await setupAssistant()
-  const b = await command({ type: 'entity.create', name: '林', presetId: null })
+  const b = await command({ type: 'entity.create', name: '岑', presetId: null })
   if (b.kind !== 'entity') throw new Error('未创建成员')
   const { global, modules } = await load(), m = modules.find(i => i.moduleId === 'world-books')!
   const books = ['公共知识', '私人知识'].map(name => ({ id: randomUUID(), name, entries: [{
@@ -3074,11 +3075,11 @@ test('持续场景：世界书与成员叠加，修改当前成员的选书不�
 
 test('多人分叉继承本场设置，成员的宏变量与世界书覆盖各自保留', async () => {
   const { entity: a, session: original } = await setupAssistant()
-  const created = await command({ type: 'entity.create', name: '林', presetId: null })
+  const created = await command({ type: 'entity.create', name: '岑', presetId: null })
   if (created.kind !== 'entity') throw new Error('未创建成员')
   const catalog = await load(), b = catalog.entities.find(({ id }) => id === created.id)!
   const bookId = randomUUID(), instanceId = randomUUID(), descriptor = catalog.modules.find(({ moduleId }) => moduleId === 'world-books')!
-  await command({ type: 'global.save', config: { ...catalog.global, worldBooks: [{ id: bookId, name: '林的世界书', entries: [{
+  await command({ type: 'global.save', config: { ...catalog.global, worldBooks: [{ id: bookId, name: '岑的世界书', entries: [{
     id: randomUUID(), name: '港口', content: 'DEFAULT_DOCK', enabled: true, constant: true, keys: [], secondaryKeys: [], logic: 'and-any',
     caseSensitive: false, wholeWords: false, scanDepth: null, order: 0, position: 'before-character', depth: 0, template: false,
   }] }] } })
@@ -3090,7 +3091,7 @@ test('多人分叉继承本场设置，成员的宏变量与世界书覆盖各�
   await command({ type: 'session.members', ...await target(), memberIds: [a.id, b.id], situation: '仅本场的情况' })
   const reference = (await session(sessionId)).context.entries.find((entry): entry is ModuleEntry => entry.source.kind === 'module' && entry.source.instanceId === instanceId)!
   await command({ type: 'entry.save', ...await target(), entryId: reference.id, override: 'B_DOCK_OVERRIDE', enabled: true, mode: reference.mode })
-  await command({ type: 'custom.create', ...await target(), name: '林的宏', text: 'B_COUNT={{incvar::回合}}', template: true, enabled: true, mode: { kind: 'system' } })
+  await command({ type: 'custom.create', ...await target(), name: '岑的宏', text: 'B_COUNT={{incvar::回合}}', template: true, enabled: true, mode: { kind: 'system' } })
   await command({ type: 'session.speaker', ...await target(), speakerId: a.id })
   await command({ type: 'custom.create', ...await target(), name: '助手的宏', text: 'A_COUNT={{incvar::回合}}', template: true, enabled: true, mode: { kind: 'system' } })
   replyText = '保留的首位发言'
@@ -3186,7 +3187,7 @@ test('系统区与同位置跨来源排序，恢复正文、位置、条目参�
   await command({ type: 'entry.move', sessionId: a.id, version: current.version, entryId: ownHistory.id, direction: 'up' })
   const sorted = await sendAndWait(a.id, '排序问题')
   expect(requests[0].body.messages[0].content).toBe('CUSTOM_RULE\n\nRULE_ONE')
-  expect(requests[0].body.messages.slice(1, 4).map((message) => message.content)).toEqual(['[历史内注入：项目约定 · 正文]\nREFERENCE_A\n[/历史内注入]', '[历史内注入：同位置资料]\nCUSTOM_REFERENCE\n[/历史内注入]', '[历史内注入：术语说明 · 资料正文]\nREFERENCE_B\n[/历史内注入]'])
+  expect(requests[0].body.messages.slice(1, 4).map((message) => message.content)).toEqual(['[历史内注入：参考资料 · 正文]\nREFERENCE_A\n[/历史内注入]', '[历史内注入：同位置资料]\nCUSTOM_REFERENCE\n[/历史内注入]', '[历史内注入：术语说明 · 资料正文]\nREFERENCE_B\n[/历史内注入]'])
   current = sorted.session!
   const aEntry = current.context.entries.find((entry) => entry.source.kind === 'module' && entry.source.instanceId === entity.instances[1].instanceId) as ModuleEntry
   await command({ type: 'entry.save', sessionId: a.id, version: current.version, entryId: aEntry.id, override: 'OVERRIDE', enabled: false, mode: { kind: 'system' } })
@@ -3211,7 +3212,7 @@ test('系统区与同位置跨来源排序，恢复正文、位置、条目参�
 
 test('界面添加自定义指令与深度资料、切换系统用途和角色并分别恢复模块默认', async () => {
   const { session: a } = await setupAssistant(); await sendAndWait(a.id, '已保存消息')
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await page.reload(); await openSession(page, a.title)
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await page.getByRole('button', { name: '添加会话资料', exact: true }).click()
   await page.getByLabel('条目名称').fill('界面注释'); await page.getByLabel('自定义正文').fill('UI_CONTEXT')
@@ -3227,14 +3228,14 @@ test('界面添加自定义指令与深度资料、切换系统用途和角色�
   await expect(page.getByLabel('回溯深度')).toHaveCount(0)
   await page.getByRole('button', { name: '保存自定义条目' }).click()
   await expect(note).not.toContainText('相对深度')
-  const contribution = page.getByTestId('context-entry').filter({ hasText: '项目约定 · 正文' })
+  const contribution = page.getByTestId('context-entry').filter({ hasText: '参考资料 · 正文' })
   await contribution.locator('.context-entry-heading').click()
   await contribution.getByRole('button', { name: '编辑贡献' }).click()
   await page.getByLabel('覆盖正文（允许保存为空字符串）').check(); await page.getByRole('textbox', { name: '贡献正文', exact: true }).fill('UI_OVERRIDE')
   await page.getByLabel('历史位置').selectOption('after')
   await page.getByLabel('锚点消息').selectOption((await session(a.id)).messages[0].id)
   await page.getByRole('button', { name: '保存贡献' }).click()
-  const activation = contribution.getByRole('switch', { name: '激活条目：项目约定 · 正文' })
+  const activation = contribution.getByRole('switch', { name: '激活条目：参考资料 · 正文' })
   await activation.click()
   await expect(activation).not.toBeChecked()
   await contribution.getByRole('button', { name: '恢复正文默认' }).click()
@@ -3342,7 +3343,9 @@ test('v4 数据库升级保留字面占位符，显式启用模板后才展开�
   expect(JSON.stringify(requests[0].body)).toContain('V4_CUSTOM_{{char}}')
   expect(JSON.stringify(requests[0].body)).toContain('V4_MESSAGE_{{user}}')
   const entity = migrated.currentEntity!
-  await changeDefaultPersona(page, '迁移用户', '')
+  const userPersonaId = await createDefaultPersona(page, '迁移用户', '')
+  const existing = await session(id)
+  await command({ type: 'session.settings', sessionId: id, version: existing.version, settings: { ...existing.settings, userPersonaId } })
   const persona = { instanceId: randomUUID(), moduleId: 'user-persona', name: '新用户人设', configVersion: 2, enabled: true, config: { relationship: '' } }
   entity.instances.push(persona)
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })

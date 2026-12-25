@@ -51,8 +51,8 @@ import { shareSummary, sceneExportRequestSchema, entityBatchExportSchema, entity
 import { entityShare, sanitizeExportName, sceneShare, writeNativeJsonFile } from './entity-file'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
-import { assistantPreset } from '../presets/assistant'
-import { rpPreset } from '../presets/rp'
+import { assistantExtensions, assistantPreset } from '../presets/assistant'
+import { rpExtensions, rpPreset } from '../presets/rp'
 import { externalHttpUrl } from '../shared/external-url'
 import { processRegex, stopRegexProcessing } from '@chatsupi/core/regex'
 import { flowTrialSchema, processingTrialSchema } from '@chatsupi/core/processing'
@@ -252,7 +252,7 @@ async function bootstrap(): Promise<void> {
       download: (input) => publicDownload({ ...input, proxyUrl: store.configs.global().webProxyUrl }),
       import: (bytes) => images.import(bytes),
     }, onProgress),
-    registry, guideModules, presets: [assistantPreset, rpPreset], configs: store.configs, catalog: modelCatalog,
+    registry, guideModules, presets: [assistantPreset, rpPreset, ...assistantExtensions, ...rpExtensions], configs: store.configs, catalog: modelCatalog,
     searchCredentials: { has: (provider) => credentials.hasSearch(provider), save: (provider, key) => credentials.saveSearch(provider, key) },
     credentials, validateModel: resolveChatModel, reportedImageInput: imageInputs.get,
     prepare: (settings, connection, sessionId) => {

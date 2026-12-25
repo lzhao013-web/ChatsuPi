@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import type { ChatCommand, FullChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset, PresetLibrary } from '@chatsupi/core/preset-contracts'
+import { createDefaultPersona, configureRpOpening } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import type { EntityFile, SceneFile } from '@chatsupi/core/exchange'
 import { openEntityMenu, openEntityModules, openEntitySettings } from './fixtures/entity-actions'
@@ -113,6 +114,8 @@ test('初始会话：场景中用键盘复制起点、调序和删除，主页�
 })
 
 test('初始会话：单聊和场景分享全部起点，继续聊天不改变导出内容', async () => {
+  await createDefaultPersona(page)
+  await configureRpOpening(page)
   const state = await start('rp'), entity = state.currentEntity!, session = state.session!
   const path = join(profile, '初始会话.json')
   await app.evaluate(({ dialog }, filePath) => {
@@ -171,7 +174,7 @@ test('初始会话：单聊和场景分享全部起点，继续聊天不改变�
 
 test('场景分享往返创建独立成员，素材损坏时回滚', async () => {
   const state = await start('rp'), entity = state.currentEntity!
-  const other = await command({ type: 'entity.create', name: '小林', presetId: null })
+  const other = await command({ type: 'entity.create', name: '访客', presetId: null })
   if (other.kind !== 'entity') throw new Error('未创建成员')
   const asset = await page.evaluate(() => {
     const canvas = document.createElement('canvas'); canvas.width = canvas.height = 8
@@ -368,11 +371,16 @@ test('旧文件缺资源只提示并跳过，保留可用选书、说话人和�
   const scene = after.scenes.find(s => s.id === imported.sceneId)!
   expect(scene.options?.memberFields).toBeUndefined()
   expect(scene.options?.instances?.[0].config.styleId).toBeNull()
-  const example: EntityFile = JSON.parse(await readFile(resolve('examples/entities/归零站.chatsupi.entity.json'), 'utf8'))
+  const styleId = randomUUID()
+  const example: EntityFile = { format: 'chatsupi.entity', version: 1, content: {
+    name: '测试成员', images: {}, modules: [template('status-panel', { styleId })],
+    statusPanels: [{ id: randomUUID(), fields: [{ id: 'day', label: '天数', kind: 'number', min: 0, max: 99, initial: 1, model: false }],
+      styles: [{ id: styleId, name: '随附样式', html: '<panel-field ref="day"></panel-field>', css: '' }] }],
+  } }
   const add = await command({ type: 'entity.scene', name: '主持人', sceneId: scene.id, revision: scene.revision, source: { file: example } })
   if (add.kind !== 'entity') throw new Error('未导入场景专属实体')
   const bundled = await load(), style = bundled.global.statusPanels![0].styles[0]
-  expect(style.name).toBe('归零站·轮回终端')
+  expect(style.name).toBe('随附样式')
   expect(bundled.entities.find(e => e.id === add.id)?.instances.at(-1)?.config.styleId).toBe(style.id)
 })
 
@@ -494,7 +502,7 @@ test('旧场景缺书时列出受影响的装配，取消无副作用，确认�
   const before = await load(), missing = randomUUID(), other = randomUUID()
   const file: SceneFile = { format: 'chatsupi.scene', version: 1, content: {
     name: '灯塔', background: '海上起雾了。', images: {}, options: { instances: [bookModule(missing, book.id)] },
-    members: [{ id: randomUUID(), name: '林', instances: [bookModule(other)], profile: { name: '守塔人', instances: [bookModule(book.id, missing)] } }],
+    members: [{ id: randomUUID(), name: '馆员', instances: [bookModule(other)], profile: { name: '守塔人', instances: [bookModule(book.id, missing)] } }],
   } }
   await expect(command({ type: 'scene.import', file })).rejects.toThrow('缺少')
   await expect(command({ type: 'scene.import', file, confirmedMissingBookIds: [missing] })).rejects.toThrow('重新确认')
@@ -561,6 +569,7 @@ test('原生导出往返保留共享角色正文与预设装配，导入创建�
 })
 
 test('实体文件从新建入口预览、取消与同名导入，还原图片而不复制聊天', async () => {
+  await createDefaultPersona(page)
   const state = await start('rp'), entity = state.currentEntity!, session = state.session!
   const character = { name: '岚', description: '向导', personality: '开朗', background: '', opening: '你好，{{user}}。' }
   const profileId = randomUUID()
@@ -627,9 +636,40 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
   expect(current.executions).toEqual([]); expect(current.toolGrants).toEqual([])
 })
 
+test('首次使用没有预填人设，默认 RP 可直接创建空会话', async () => {
+  const initial = await load()
+  expect(initial.global.personas).toEqual([])
+  expect(initial.global.defaultUserPersonaId).toBeNull()
+  await page.getByRole('button', { name: '1v1 角色扮演', exact: true }).press('Enter')
+  const dialog = page.getByRole('dialog', { name: '新建实体', exact: true })
+  await dialog.getByLabel('实体名称', { exact: true }).fill('自建角色')
+  await expect(dialog.getByLabel('首个会话用户人设')).toHaveValue('')
+  await dialog.getByRole('button', { name: '创建实体与会话' }).press('Enter')
+  await expect(dialog).toHaveCount(0)
+  const state = await load((await load()).sessions[0].id)
+  expect(state.currentEntity!.name).toBe('自建角色')
+  expect(state.session!.settings.userPersonaId).toBeNull()
+  expect(state.session!.messages).toEqual([])
+  expect(state.preview?.ok).toBe(true)
+})
+
+test('新建实体可直接选择预装的个人助理，长期偏好与会话待办分别装配', async () => {
+  await page.getByRole('button', { name: '新建实体', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '新建实体', exact: true })
+  await dialog.getByRole('searchbox', { name: '筛选预设' }).fill('个人助理')
+  await dialog.getByRole('radio', { name: /个人助理/ }).press('Enter')
+  await dialog.getByLabel('实体名称', { exact: true }).fill('计划助手')
+  await dialog.getByRole('button', { name: '创建实体与会话' }).press('Enter')
+  await expect(dialog).toHaveCount(0)
+  const state = await load((await load()).sessions[0].id)
+  expect(state.memoryBooks).toMatchObject([{ name: '长期偏好', scope: 'entity', entries: [] }, { name: '本次待办', scope: 'session', entries: [] }])
+  expect(state.preview?.ok && state.preview.value.messages[0].content).toMatch(/本地日期是 \d{4}-\d{2}-\d{2}/u)
+  expect(state.toolGrants).toEqual([])
+})
+
 test('预设库初始化一次，删除全部后重启不补回，仍能创建空白实体', async () => {
   const initial = await load()
-  expect(initial.presets.map((item) => item.id)).toEqual(['assistant', 'rp'])
+  expect(initial.presets.map(item => item.name)).toEqual(['基础助手', '1v1 RP', '个人助理', '工作助手', '写作助手', '长期陪伴', '互动叙事', '跑团主持'])
   expect((await readCatalog()).presets).toEqual(initial.presets)
   for (const preset of initial.presets) await command({ type: 'preset.delete', id: preset.id, revision: preset.revision })
   await app.close(); await launch()
@@ -670,6 +710,7 @@ test('酒馆预设先预览再保存，从新建实体的逻辑输入检查角�
   expect(JSON.stringify(imported.modules)).not.toMatch(/测试脚本/)
   expect(imported.modules.find((item) => item.moduleId === 'regex-processing')?.config.rules).toEqual([expect.objectContaining({ name: '擦除正文', pattern: '.+', enabled: true })])
   expect(JSON.stringify(imported.modules)).toContain('扩展文本')
+  await createDefaultPersona(page)
   const state = await start(imported.id)
   const session = state.session!
   const persona = state.global.personas.find((item) => item.id === session.settings.userPersonaId)!
@@ -782,6 +823,7 @@ test('预设并发修订、重复模块、失效配置与非法范围均被核�
   expect((await readCatalog()).presets.find((item) => item.id === current.id)).toEqual(current)
 })
 test('实体与首会话原子创建，失效人设或开场白不留下实体、会话或配置文件', async () => {
+  await configureRpOpening(page)
   const before = await load(), configEntries = await readdir(join(profile, 'config'))
   await expect(start('rp', null)).rejects.toThrow('缺少变量')
   await expect(start('rp', randomUUID())).rejects.toThrow('人设')
@@ -795,6 +837,7 @@ test('实体与首会话原子创建，失效人设或开场白不留下实体�
   expect(created.session!.messages).toEqual([]); expect(created.session!.settings.workspaceDirectory).toBeNull()
 })
 test('只有备选开场白引用用户称呼时，创建前提示选择人设', async () => {
+  await createDefaultPersona(page)
   const state = await load(), preset = state.presets.find((item) => item.id === 'rp')!
   const character = preset.modules.find((item) => item.moduleId === 'character')!
   character.config = { ...character.config, opening: '你好。', alternateOpenings: ['{{user}}，晚安。'] }
@@ -953,7 +996,7 @@ test('完整界面管理自建预设，列表搜索、多资料、排序、停�
 test('界面复制预设和实体另存可用，不依赖原生输入弹窗', async () => {
   await page.getByRole('button', { name: '预设库', exact: true }).click()
   await page.getByTestId('preset-item').first().getByRole('button', { name: /^复制预设：/ }).click()
-  await expect(page.getByTestId('preset-item')).toHaveCount(3)
+  await expect(page.getByTestId('preset-item')).toHaveCount(9)
   await page.getByRole('dialog', { name: '管理全局预设' }).press('Escape')
   await page.getByRole('button', { name: '新建实体', exact: true }).click()
   await page.locator('[role="radio"][data-preset-id="assistant"]').click()
@@ -1079,6 +1122,8 @@ test('实体设置共用模块列表和详情、独立模块选择器、基本�
 })
 
 test('预设库支持按模块搜索、空搜索态与确认删除，新建实体支持预设卡片、人设提示与全局快捷管理', async () => {
+  await configureRpOpening(page)
+  await page.reload()
   await page.getByRole('button', { name: '预设库', exact: true }).click()
   const library = page.getByRole('dialog', { name: '管理全局预设', exact: true })
   const search = library.getByRole('searchbox', { name: '搜索预设', exact: true })
@@ -1089,7 +1134,7 @@ test('预设库支持按模块搜索、空搜索态与确认删除，新建实�
   await expect(library.getByTestId('preset-item')).toHaveCount(0)
   await expect(library.getByRole('heading', { name: '没有匹配的预设', exact: true })).toBeVisible()
   await library.getByRole('button', { name: '清空搜索', exact: true }).last().click()
-  await expect(library.getByTestId('preset-item')).toHaveCount(2)
+  await expect(library.getByTestId('preset-item')).toHaveCount(8)
   await expect(library.getByRole('button', { name: '列表视图' })).toHaveAttribute('aria-pressed', 'true')
   await library.getByRole('button', { name: '卡片视图' }).click()
   const boxes = await Promise.all([0, 1].map((index) => library.getByTestId('preset-item').nth(index).boundingBox()))
@@ -1097,12 +1142,12 @@ test('预设库支持按模块搜索、空搜索态与确认删除，新建实�
   const assistantCard = library.getByTestId('preset-item').filter({ hasText: '基础助手' })
   await assistantCard.getByRole('button', { name: '删除预设：基础助手', exact: true }).click()
   await page.getByRole('alertdialog', { name: '删除预设？' }).press('Escape')
-  await expect(library.getByTestId('preset-item')).toHaveCount(2)
+  await expect(library.getByTestId('preset-item')).toHaveCount(8)
   await assistantCard.getByRole('button', { name: '复制预设：基础助手', exact: true }).click()
-  await expect(library.getByTestId('preset-item')).toHaveCount(3)
+  await expect(library.getByTestId('preset-item')).toHaveCount(9)
   await library.getByTestId('preset-item').filter({ hasText: '基础助手 副本' }).getByRole('button', { name: '删除预设：基础助手 副本', exact: true }).click()
   await page.getByRole('alertdialog', { name: '删除预设？', exact: true }).getByRole('button', { name: '删除预设', exact: true }).click()
-  await expect(library.getByTestId('preset-item')).toHaveCount(2)
+  await expect(library.getByTestId('preset-item')).toHaveCount(8)
   await library.press('Escape')
   await expect(library).toHaveCount(0)
 
@@ -1230,11 +1275,13 @@ test('多实体、多预设与多模块场景下保持防撑爆、无双滚、�
   const heavyCard = library.getByTestId('preset-item').filter({ hasText: '大型多模块预设' })
   await expect(heavyCard).toContainText('+10 个')
   await library.getByRole('button', { name: '含工具', exact: true }).click()
-  await expect(library.getByTestId('preset-item')).toHaveCount(1)
+  await expect(heavyCard).toBeVisible()
+  await expect(library.getByTestId('preset-item').filter({ hasText: '工作助手' })).toHaveCount(1)
+  await expect(library.getByTestId('preset-item').filter({ hasText: '基础助手' })).toHaveCount(0)
   await library.getByRole('button', { name: '全部', exact: true }).click()
   await library.getByRole('button', { name: '列表视图', exact: true }).click()
   await expect(library.locator('.preset-library-list')).toBeVisible()
-  await expect(library.getByTestId('preset-item')).toHaveCount(18)
+  await expect(library.getByTestId('preset-item')).toHaveCount(24)
   await captureWindow(app, test.info().outputPath('preset-library-list-view.png'))
   await library.press('Escape')
 
@@ -1273,7 +1320,7 @@ test('多实体、多预设与多模块场景下保持防撑爆、无双滚、�
   const position = await assembly.evaluate(el => el.scrollTop)
   expect(position).toBeGreaterThan(0)
   await last.press('Enter')
-  await expect(page.getByLabel('正文')).toHaveValue('内容 13')
+  await expect(page.getByRole('textbox', { name: '正文', exact: true })).toHaveValue('内容 13')
   const back = page.getByRole('button', { name: '返回模块列表' })
   await back.press('Enter')
   await expect(last).toBeFocused()
@@ -1299,7 +1346,7 @@ test('v7 升级初始化预设库与内置向导，旧实体、会话、配置�
   expect(after.entities.filter(item => item.id !== after.guideEntityId)).toEqual(before.entities)
   expect(after.entities.find(item => item.id === after.guideEntityId)?.name).toBe('ChatsuPi 向导')
   expect(after.sessions).toEqual(before.sessions); expect(after.session).toEqual(before.session); expect(after.global).toEqual(before.global)
-  expect(after.presets).toHaveLength(2)
+  expect(after.presets.map(item => item.id)).toEqual(before.presets.map(item => item.id))
 })
 test('配置发布中断后重启恢复预设，不重复初始化示例', async () => {
   const library = await readCatalog(); library.presets = []; library.revision++
@@ -1309,7 +1356,7 @@ test('配置发布中断后重启恢复预设，不重复初始化示例', async
   expect((await load()).presets).toEqual([]); expect(await readCatalog()).toEqual(library)
 })
 test('RP 预设分开提示开场白的创建条件和字段错误，正常预览按需展开', async () => {
-  await command({ type: 'global.save', config: { ...(await load()).global, defaultUserPersonaId: null } })
+  await configureRpOpening(page)
   await page.reload()
   await page.getByRole('button', { name: '预设库', exact: true }).click()
   await page.getByTestId('preset-item').filter({ hasText: '1v1 RP' }).click()
@@ -1319,13 +1366,13 @@ test('RP 预设分开提示开场白的创建条件和字段错误，正常预�
   await character.click()
   const opening = page.getByRole('textbox', { name: '开场白（可留空）', exact: true })
   await expect(opening).toHaveAccessibleDescription('创建时需要选择带名称的用户人设。 当前没有可用于预览的全局默认人设。')
-  await opening.fill('{{user}}，{{unknown}}，你来了。')
+  await opening.fill('{{user}}，{{unknown}}，早上好。')
   await expect(opening).toHaveAttribute('aria-invalid', 'true')
   await expect(page.getByTestId('template-error')).toContainText('未知模板变量 {{unknown}}')
   await page.getByRole('button', { name: '返回模块列表' }).click()
   await expect(character).toHaveAccessibleDescription(/模板有问题/)
   await character.click()
-  const validOpening = String.raw`{{char}}对\{{user}}说：“你来了。”` + '\n故事开始了。'.repeat(200)
+  const validOpening = String.raw`{{char}}对\{{user}}说：“早上好。”` + '\n故事开始了。'.repeat(200)
   await opening.fill(validOpening)
   await expect(page.getByTestId('template-error')).toHaveCount(0)
   await expect(opening).not.toHaveAttribute('aria-describedby')
@@ -1333,7 +1380,7 @@ test('RP 预设分开提示开场白的创建条件和字段错误，正常预�
   await expect(preview).toBeHidden()
   await page.getByText('模板预览', { exact: true }).click()
   await expect(preview).toBeVisible()
-  await expect(preview).toContainText('林对{{user}}说：“你来了。”')
+  await expect(preview).toContainText('测试角色对{{user}}说：“早上好。”')
   await page.getByRole('button', { name: '添加模块', exact: true }).click()
   await page.getByRole('button', { name: '添加文本资料', exact: true }).click()
   await page.getByRole('textbox', { name: '正文', exact: true }).fill('补充背景')
@@ -1476,7 +1523,7 @@ test('初始化后文件意外缺失明确报错，不静默重建模板', async
   await writeFile(catalogPath(), '{malformed')
   await expect(load()).rejects.toThrow()
   await writeFile(catalogPath(), original)
-  expect((await load()).presets).toHaveLength(2)
+  expect((await load()).presets).toEqual(JSON.parse(original).presets)
 })
 
 test('上下文文本从历史内指令起步，可在同一实例切换角色、深度和字面模式', async () => {
@@ -1525,7 +1572,7 @@ test('读取旧静态文本只转换配置，保存后原实例、模板与会�
   await writeFile(catalogPath(), JSON.stringify(library))
   const state = await start(preset.id), entity = state.currentEntity!, session = state.session!, entry = session.context.entries[1]
   const messages = state.preview?.ok && state.preview.value.messages
-  expect(messages).toEqual([{ role: 'system', content: '规则' }, { role: 'user', content: '[历史内注入：项目约定 · 资料正文]\n{{unknown}}\n[/历史内注入]' }, { role: 'assistant', content: '[历史内注入：提醒 · 指令正文]\n结语\n[/历史内注入]' }])
+  expect(messages).toEqual([{ role: 'system', content: '规则' }, { role: 'user', content: '[历史内注入：参考资料 · 资料正文]\n{{unknown}}\n[/历史内注入]' }, { role: 'assistant', content: '[历史内注入：提醒 · 指令正文]\n结语\n[/历史内注入]' }])
   await command({ type: 'entry.save', sessionId: session.id, version: session.version, entryId: entry.id, override: '', enabled: false, mode: { kind: 'system' }, template: true })
   const before = (await load(session.id)).session!.context
   await app.close()

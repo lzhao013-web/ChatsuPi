@@ -51,7 +51,7 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
       model.name = '新模型配置'
       const long = { ...model, id: crypto.randomUUID(), name: '长名称模型配置', modelId: 'organisation/assistant-model-with-a-long-deployment-name-and-version-2026-11-16' }
       config.models.push(long)
-      const firstPersona = { id: crypto.randomUUID(), name: '阿遥', description: '一起旅行' }
+      const firstPersona = { id: crypto.randomUUID(), name: '测试用户', description: '用户简介' }
       const secondPersona = { id: crypto.randomUUID(), name: '林间旅人', description: '喜欢散步' }
       config.personas.push(firstPersona, secondPersona)
       config.defaultUserPersonaId = firstPersona.id

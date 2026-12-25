@@ -43,18 +43,18 @@ describe('平台快捷键与快捷定位工具', () => {
   })
 
   it('侧栏搜索支持匹配会话标题并返回命中的会话集合', () => {
-    const item = { id: 'e1', name: '林', issue: '测试占位' } as Parameters<typeof matchNavigationItem>[0]
+    const item = { id: 'e1', name: '助手', issue: '测试占位' } as Parameters<typeof matchNavigationItem>[0]
     const sessions = [
       { id: 's1', title: '雨夜车站对话' },
       { id: 's2', title: '代码评审笔记' },
     ]
-    const names = new Map<string, string>([['e1', '林']])
+    const names = new Map<string, string>([['e1', '助手']])
     expect(matchNavigationItem(item, sessions, names, [])).toEqual({ matched: true, matchedSessionIds: null })
-    expect(matchNavigationItem(item, sessions, names, ['林'])).toEqual({ matched: true, matchedSessionIds: null })
+    expect(matchNavigationItem(item, sessions, names, ['助手'])).toEqual({ matched: true, matchedSessionIds: null })
     const byTitle = matchNavigationItem(item, sessions, names, ['车站'])
     expect(byTitle.matched).toBe(true)
     expect([...byTitle.matchedSessionIds ?? []]).toEqual(['s1'])
-    expect(matchNavigationItem(item, sessions, names, ['林', '评审']).matchedSessionIds).toEqual(new Set(['s2']))
+    expect(matchNavigationItem(item, sessions, names, ['助手', '评审']).matchedSessionIds).toEqual(new Set(['s2']))
     expect(matchNavigationItem(item, sessions, names, ['完全不存在']).matched).toBe(false)
   })
 

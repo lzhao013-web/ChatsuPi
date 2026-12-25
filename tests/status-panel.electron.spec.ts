@@ -1044,34 +1044,45 @@ test('自定义面板直接排版字段、资源和动作，长说明不改变�
   await expect(latest.locator('footer > button')).toHaveCount(0)
 })
 
-test('候车票用 CSS 切换单双栏，换肤不能改字段、扣票规则或执行权限', async () => {
+test('面板用 CSS 切换单双栏，换肤不能改字段、扣减规则或执行权限', async () => {
+  const original = statusPanelSchema.parse({
+    fields: [
+      { id: 'task', label: '任务', kind: 'text', initial: '练习', model: false },
+      { id: 'count', label: '次数', kind: 'number', min: 0, max: 2, initial: 2, model: false },
+    ],
+    actions: [{ id: 'practice', label: '练习', requirements: [{ when: { field: 'count', op: 'gte', value: 1 }, reason: '次数已用完' }],
+      effect: { kind: 'status.change', changes: [{ field: 'count', delta: -1 }], event: '练习一次', generateReply: true } }],
+    html: `<header panel-text="field.task"></header><panel-resources type="image" label="配图"></panel-resources>
+      <div panel-meter="count"><i></i></div><nav><template panel-each="actions.fixed"><button panel-action panel-text="action.label"></button><small panel-text="action.reason"></small></template></nav>`,
+    css: `[data-layout-root] { display: grid; grid-template-areas: 'task image' 'meter image' 'actions image'; }
+      header { grid-area: task; } section { grid-area: image; min-height: 40px; } [role=meter] { grid-area: meter; } nav { grid-area: actions; }
+      @container status-panel (max-width: 420px) { [data-layout-root] { grid-template-areas: 'task' 'image' 'meter' 'actions'; } }`,
+  })
   const settings = await openLibrary()
-  await settings.getByRole('button', { name: '新建状态面板' }).click()
+  await settings.getByLabel('选择状态面板 JSON 文件').setInputFiles({ name: '布局测试.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) })
   const dialog = page.getByRole('dialog', { name: '新建状态面板', exact: true })
-  await dialog.getByRole('button', { name: '试用零号候车票' }).click()
   const frame = dialog.frameLocator('iframe'), root = frame.locator('[data-layout-root]')
-  await expect(root).toHaveCSS('grid-template-areas', /"station footage"/u)
+  await expect(root).toHaveCSS('grid-template-areas', /"task image"/u)
   const narrow = dialog.getByRole('button', { name: '窄窗口' })
-  await narrow.click(); await expect(root).toHaveCSS('grid-template-areas', /"station" "footage"/u)
-  await expect(root.locator('[data-resource-type="image"]')).toBeVisible()
+  await narrow.click(); await expect(root).toHaveCSS('grid-template-areas', /"task" "image"/u)
+  await expect(root.getByRole('region', { name: '配图' })).toBeVisible()
   await narrow.click()
-  const original = statusPanelSchema.parse(JSON.parse(await readFile(resolve('examples/status-panels/零号候车票.json'), 'utf8')))
-  const css = `${original.css}\n@container status-panel (min-width: 421px) { [data-layout-root] { grid-template-areas: 'brand brand' 'footage gate' 'footage station' 'footage fare'; } }`
+  const css = `${original.css}\n@container status-panel (min-width: 421px) { [data-layout-root] { grid-template-areas: 'image actions' 'image task' 'image meter'; } }`
   drafts.push({ css, fields: [] }, { css })
-  await dialog.getByLabel('用 AI 设计面板').fill('保留字段与检票规则，把站台影像放到左侧，把检票按钮放在站点上方。')
+  await dialog.getByLabel('用 AI 设计面板').fill('保留字段与动作规则，把配图放到左侧，把练习按钮放在任务上方。')
   await dialog.getByRole('button', { name: '基于当前面板修改' }).click()
-  await expect(root).toHaveCSS('grid-template-areas', /"footage gate" "footage station"/u)
+  await expect(root).toHaveCSS('grid-template-areas', /"image actions" "image task"/u)
   expect(requests).toHaveLength(2)
   expect(JSON.parse(requests[1].messages.at(-1)!.content).error).toContain('fields')
-  const meter = frame.getByRole('meter'), inspect = frame.getByRole('button', { name: '检票', exact: true })
-  expect((await inspect.boundingBox())!.y).toBeLessThan((await root.locator('[data-field="station"]').boundingBox())!.y)
+  const meter = frame.getByRole('meter'), inspect = frame.getByRole('button', { name: '练习', exact: true })
+  expect((await inspect.boundingBox())!.y).toBeLessThan((await root.locator('header').boundingBox())!.y)
   await expect(inspect).toHaveAttribute('data-generate-reply', 'true')
   for (const value of ['1', '0']) { await inspect.click(); await expect(meter).toHaveAttribute('aria-valuenow', value) }
-  await expect(inspect).toBeDisabled(); await expect(frame.getByText('票券已用完')).toBeVisible()
+  await expect(inspect).toBeDisabled(); await expect(frame.getByText('次数已用完')).toBeVisible()
   expect(requests).toHaveLength(2)
   await dialog.getByRole('button', { name: '应用到库草稿' }).click()
   await settings.getByRole('button', { name: '保存全局设置' }).click()
-  const group = (await load()).global.statusPanels!.find(g => g.styles.some(s => s.name === '零号候车票'))!
+  const group = (await load()).global.statusPanels!.find(g => g.styles.some(s => s.name === '布局测试'))!
   expect(group.fields).toEqual(original.fields); expect(group.actions).toEqual(original.actions)
   expect(group.styles[0]).toMatchObject({ css, html: original.html })
 })
@@ -1399,17 +1410,36 @@ test('交互面板：试用不会写入会话，正式动作保存属性并参�
   expect((await load()).statusPanel?.values).toMatchObject({ supplies: 2, energy: 0, position: '山道' })
 })
 
-test('归零站：固定动作和本轮选项共用状态面板，选择直接提交并生成回复', async () => {
-  const file = await readFile(resolve('examples/status-panels/归零站·轮回终端.json'))
-  const terminal = '归零站·轮回终端'
-  const imported = statusPanelSchema.parse(JSON.parse(file.toString('utf8')))
-  expect(imported.actions).toHaveLength(8)
+test('固定动作和本轮选项共用状态面板，选择直接提交并生成回复', async () => {
+  const terminal = '交互测试'
+  const imported = statusPanelSchema.parse({
+    modelActions: ['chat.send'],
+    fields: [
+      { id: 'phase', kind: 'choice', label: '阶段', choices: ['准备', '进行中'], initial: '准备', model: false },
+      { id: 'place', kind: 'text', label: '地点', initial: '', model: true },
+      { id: 'clock', kind: 'number', label: '时间', min: 0, max: 6, initial: 6, model: true },
+      { id: 'vigor', kind: 'number', label: '体力', min: 0, max: 8, initial: 8, model: true },
+      { id: 'supplies', kind: 'number', label: '应急包', min: 0, max: 5, initial: 2, model: false },
+    ],
+    actions: [
+      { id: 'board', label: '开始训练', requirements: [{ when: { field: 'phase', op: 'eq', value: '准备' }, reason: '已入场' }],
+        effect: { kind: 'status.change', generateReply: true, event: '训练已开始', changes: [{ field: 'phase', value: '进行中' }] } },
+      { id: 'switch', label: '改走冒险路线', requirements: [{ when: { field: 'phase', op: 'eq', value: '进行中' }, reason: '请先入场' }],
+        effect: { kind: 'chat.draft', text: '改走冒险路线' } },
+      { id: 'patch', label: '使用应急包', requirements: [{ when: { field: 'vigor', op: 'lt', value: 8 }, reason: '体力已满' }],
+        effect: { kind: 'status.change', changes: [{ field: 'supplies', delta: -1 }, { field: 'vigor', delta: 3, clamp: true }] } },
+    ],
+    html: '<panel-field ref="vigor" view="meter"></panel-field><panel-actions source="fixed"></panel-actions><panel-actions source="reply"></panel-actions>',
+    css: `[data-layout-root] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); background: linear-gradient(135deg, transparent, #bbb) #f5ede1; }
+      html[data-theme="dark"] [data-layout-root] { background-color: #25211e; }
+      @container status-panel (max-width: 480px) { [data-layout-root] { grid-template-columns: minmax(0, 1fr); } }`,
+  })
   const css = `${imported.css}\n[data-kind="actions"] { padding-left: 18px; }\n[data-action="board"], [data-action="patch"], [data-action-source="reply"] { border-radius: 2px; }`
   const settings = await openLibrary()
   await settings.getByLabel('选择状态面板 JSON 文件').setInputFiles({ name: `${terminal}.json`, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...imported, css })) })
   const editor = page.getByRole('dialog', { name: '新建状态面板', exact: true })
   const previewFrame = editor.frameLocator('iframe')
-  const previewBoard = previewFrame.getByRole('button', { name: '验票入场' })
+  const previewBoard = previewFrame.getByRole('button', { name: '开始训练' })
   const previewButtons = previewFrame.locator('[data-kind="reply-actions"]').getByRole('group', { name: '本轮按钮' })
   await editor.getByText('允许模型声明按钮', { exact: true }).click()
   await expect(editor.getByRole('checkbox', { name: '发送文字' })).toBeChecked()
@@ -1417,7 +1447,7 @@ test('归零站：固定动作和本轮选项共用状态面板，选择直接�
   await expect(previewFrame.getByRole('status')).toHaveText('试用点击：查看详情。未执行。')
   await expect(previewBoard).toHaveCSS('border-radius', '2px')
   await editor.getByText('点击后生成回复', { exact: true }).click()
-  const autoReply = editor.getByRole('checkbox', { name: '验票入场', exact: true })
+  const autoReply = editor.getByRole('checkbox', { name: '开始训练', exact: true })
   await autoReply.uncheck()
   await expect(previewBoard).not.toHaveAttribute('data-generate-reply')
   await autoReply.check()
@@ -1432,33 +1462,33 @@ test('归零站：固定动作和本轮选项共用状态面板，选择直接�
   const entry = page.getByRole('region', { name: '初始状态面板' })
   const group = entry.frameLocator('iframe').getByRole('group', { name: '面板动作' })
   await expect(group.getByRole('button')).toHaveCount(1)
-  await expect(group.getByRole('button', { name: '验票入场' })).toBeVisible()
+  await expect(group.getByRole('button', { name: '开始训练' })).toBeVisible()
   await group.locator('summary').filter({ hasText: '暂不可用' }).click()
-  await expect(group.getByRole('button', { name: '兑换应急包（2 券）' })).toHaveAccessibleDescription('需要两张归零券')
+  await expect(group.getByRole('button', { name: '使用应急包' })).toHaveAccessibleDescription('体力已满')
   await group.locator('summary').filter({ hasText: '暂不可用' }).click()
   const draft = page.getByRole('textbox', { name: '输入消息' })
   await draft.fill('这份草稿不能被发送')
-  const board = group.getByRole('button', { name: '验票入场' })
+  const board = group.getByRole('button', { name: '开始训练' })
   await expect(board).toHaveAccessibleDescription('执行后生成回复')
-  reply = '你来到午夜换乘厅。第二声报时正在广播里酝酿。'
+  reply = '你来到训练场。'
   declaredActions = [
     { id: 'inspect_sign', label: '查告示牌', effect: { kind: 'chat.send', text: '我去查告示牌。' } },
     { id: 'ask', label: '和她搭话', effect: { kind: 'chat.send', text: '我先问她为什么在等。' } },
-    { id: 'check_carriages', label: '沿站台核对车厢', effect: { kind: 'chat.send', text: '我沿站台去核对车厢。' } },
+    { id: 'check_equipment', label: '查看器材', effect: { kind: 'chat.send', text: '我去查看器材。' } },
   ]
-  changes = [{ field: 'place', value: '午夜换乘厅' }]
+  changes = [{ field: 'place', value: '训练场' }]
   await board.press('Enter')
   await settle()
   await expect(draft).toHaveValue('这份草稿不能被发送')
   const afterEntry = await load()
   expect(afterEntry.session!.messages.map(({ author }) => author)).toEqual(['initial', 'model'])
-  expect(afterEntry.statusPanel?.values).toMatchObject({ phase: '副本中', place: '午夜换乘厅', clock: 6 })
-  expect(afterEntry.statusPanel?.replyActions?.map(({ id }) => id)).toEqual(['inspect_sign', 'ask', 'check_carriages'])
+  expect(afterEntry.statusPanel?.values).toMatchObject({ phase: '进行中', place: '训练场', clock: 6 })
+  expect(afterEntry.statusPanel?.replyActions?.map(({ id }) => id)).toEqual(['inspect_sign', 'ask', 'check_equipment'])
   expect(requests[0].tools?.map(({ function: tool }) => tool.name) ?? []).not.toContain('update_panel')
   expect(requests[1].tools?.map(({ function: tool }) => tool.name)).toEqual(['update_panel'])
-  expect(JSON.parse(requests[1].messages.at(-1)!.content)).toMatchObject({ reply, alreadyApplied: [{ label: '验票入场' }] })
+  expect(JSON.parse(requests[1].messages.at(-1)!.content)).toMatchObject({ reply, alreadyApplied: [{ label: '开始训练' }] })
   const mainRequest = JSON.stringify(requests[0].messages)
-  expect(mainRequest).toContain('本轮车票已验讫')
+  expect(mainRequest).toContain('训练已开始')
   expect(mainRequest).not.toContain('这份草稿不能被发送')
   expect(requests).toHaveLength(2)
   const initial = afterEntry.statusPanel!
@@ -1476,7 +1506,7 @@ test('归零站：固定动作和本轮选项共用状态面板，选择直接�
   await expect(current.getByRole('button', { name: '使用应急包' })).toHaveCount(0)
   await patch.scrollIntoViewIfNeeded()
   await expect(patch).toBeInViewport()
-  await captureWindow(app, test.info().outputPath('return-station-actions.png'))
+  await captureWindow(app, test.info().outputPath('panel-actions.png'))
   const { global } = await load()
   await command({ type: 'global.save', config: { ...global, appearance: { background: null, ...global.appearance, theme: 'dark' } } })
   await page.reload(); await openSession(page, '面板会话')
@@ -1487,7 +1517,7 @@ test('归零站：固定动作和本轮选项共用状态面板，选择直接�
   await expect(shell).toHaveCSS('grid-template-columns', /^\d+(?:\.\d+)?px$/u)
   await patch.scrollIntoViewIfNeeded()
   await expect(patch).toBeInViewport()
-  await captureWindow(app, test.info().outputPath('return-station-actions-dark-narrow.png'))
+  await captureWindow(app, test.info().outputPath('panel-actions-dark-narrow.png'))
   await patch.press('Enter')
   await expect(frame.getByRole('meter', { name: '体力' })).toHaveAttribute('aria-valuenow', '8')
   expect((await load()).statusPanel?.values.supplies).toBe(1)
@@ -1500,7 +1530,7 @@ test('归零站：固定动作和本轮选项共用状态面板，选择直接�
   const clickDeclared = async (actionId: string) => command({ type: 'status.action', ...await target(), instanceId: initial.instanceId, groupId: initial.groupId,
     runId: initial.current!.runId, actionId, entityRevision: initial.entityRevision, globalRevision: (await load()).global.revision })
   await expect(clickDeclared('receipt')).rejects.toThrow('此回复按钮已不可用')
-  reply = '告示牌背面刻着未到站的车次。'
+  reply = '告示牌上写着训练时间。'
   changes = []
   await draft.fill('先留着另一份草稿')
   await inspectNotice.press('Enter')

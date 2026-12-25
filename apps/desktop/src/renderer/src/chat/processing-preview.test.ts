@@ -1,17 +1,14 @@
 import { expect, test } from 'vitest'
-import { processingFlowSchema, type ProcessingFlow } from '@chatsupi/core/processing'
-import example from '../../../../../../examples/entities/纸上编辑室.chatsupi.entity.json'
+import type { ProcessingFlow } from '@chatsupi/core/processing'
+import { testFlow } from '../../../../../../tests/fixtures/processing'
 import { budgetWarning, inspectFlow, previewFlow, refId } from './processing-preview'
 
-function exampleFlow() {
-  return processingFlowSchema.parse(example.content.modules.find(m => m.moduleId === 'processing-flow')!.config.flow)
-}
 function inspect(flow: ProcessingFlow) {
   return inspectFlow(flow, [], [])
 }
 
 test('模拟条件按来源、字段和回合共享，跳过条件来源不等于跳过材料使用者', () => {
-  const flow = exampleFlow()
+  const flow = testFlow()
   const [review, final] = flow.after
   review.step.outputs[0].retain = true
   const condition = final.step.condition!
@@ -35,14 +32,14 @@ test('模拟条件按来源、字段和回合共享，跳过条件来源不等�
 })
 
 test('无新增用户消息时不计替换输入的请求，引用其输出作材料的步骤仍可运行', () => {
-  const flow = exampleFlow()
+  const flow = testFlow()
   flow.before[0].step.outputs[0].to = 'user'
   expect(previewFlow(flow, 'send', {}).active).toHaveLength(3)
   expect(previewFlow(flow, 'generate', {}).active.map(n => n.name)).toEqual(['校对台', '定稿'])
 })
 
 test('以前回合可引用后置步骤，保留、公开和被引用字段不误报闲置', () => {
-  const flow = exampleFlow()
+  const flow = testFlow()
   const [review] = flow.after
   expect(inspect(flow).issues).toEqual([])
   review.step.outputs.push({ key: '表情', type: 'text', to: 'field', publish: true, retain: false })
@@ -55,7 +52,7 @@ test('以前回合可引用后置步骤，保留、公开和被引用字段不�
 })
 
 test('覆盖前稿和闲置结果只提醒，改为读取当前稿或触发操作互斥后不误报覆盖', () => {
-  const flow = exampleFlow()
+  const flow = testFlow()
   const final = flow.after[1]
   const next = { ...structuredClone(final), id: crypto.randomUUID(), name: '二校' }
   next.step.raw = true; next.step.draft = false
@@ -72,7 +69,7 @@ test('覆盖前稿和闲置结果只提醒，改为读取当前稿或触发操�
 })
 
 test('预算包含一次主请求，模拟跳过不消耗预算，也不改变试运行的发送上界', () => {
-  const flow = exampleFlow(), condition = flow.after[1].step.condition!
+  const flow = testFlow(), condition = flow.after[1].step.condition!
   const base = previewFlow(flow, 'send', {}).active
   expect(budgetWarning(base)).toBeUndefined()
   expect(budgetWarning(base, 4)).toBeUndefined()

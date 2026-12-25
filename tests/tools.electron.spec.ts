@@ -275,7 +275,7 @@ test('配置向导：创建只读助手、拒绝与执行、作用范围和结�
   expect(second.call.changePreview?.text).toContain('不创建单聊')
   await page.getByRole('button', { name: '应用本次修改' }).click()
   const catalog = await finish(guide, second.run), entity = catalog.entities.find(e => e.name === '小说审稿')!
-  expect(entity.instances.map(i => i.name)).toContain('项目约定')
+  expect(entity.instances.map(i => i.name)).toContain('参考资料')
   expect(catalog.sessions.map(s => s.id)).toEqual([guide])
   expect(receipt(catalog)).toMatchObject({ status: 'applied', entityId: entity.id, instanceIds: entity.instances.map(i => i.instanceId) })
   expect(receipt(catalog)).not.toHaveProperty('sessionId')
@@ -2229,7 +2229,7 @@ test('配置向导：创建场景专属实体只加入指定名册，不创建�
   await create(scene.id)
   const saved = await decideSetting(guide.id, true)
   const created = saved.entities.find(e => e.name === '店长')!
-  expect(created.instances.map(i => i.name)).toContain('项目约定')
+  expect(created.instances.map(i => i.name)).toContain('参考资料')
   expect(created.instances.some(i => i.config.text === '负责值班。')).toBe(true)
   expect(created.instances.some(i => i.config.scope === 'entity')).toBe(true)
   expect(saved.entityLibrary[created.id].sceneId).toBe(scene.id)
@@ -3354,7 +3354,7 @@ test('文件写入：从只读实例开启两项能力，在聊天中逐次批�
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await runWithApproval(id, true)
-  const path = '林的旅行笔记.md', target = join(directory, path), content = '# 旅行笔记\n\n林将从南站启程。\n下一站：海边。\n'
+  const path = '我的旅行笔记.md', target = join(directory, path), content = '# 旅行笔记\n\n我将从南站启程。\n下一站：海边。\n'
   const changes = [{ oldText: '南站', newText: '北站' }, { oldText: '海边', newText: '灯塔' }]
   const pending = async (name: string, args: object, text: string) => {
     toolNames = [name]; toolArgs = () => args; responsePlan = ['tool', 'answer']; answerText = '本次操作已处理。'
@@ -3362,7 +3362,7 @@ test('文件写入：从只读实例开启两项能力，在聊天中逐次批�
     const call = await waiting(id)
     return { call, card: page.getByTestId('tool-call').and(page.locator(`[data-run-id="${call.runId}"][data-call-id="${call.callId}"]`)) }
   }
-  const creation = await pending('create_file', { path, content }, '把林的旅行计划保存到新笔记。')
+  const creation = await pending('create_file', { path, content }, '把我的旅行计划保存到新笔记。')
   await expect(creation.card.getByLabel('新文件内容')).toHaveText(content)
   await expect(creation.card.getByRole('checkbox')).toHaveCount(0)
   await expect(readFile(target)).rejects.toMatchObject({ code: 'ENOENT' })
@@ -3381,7 +3381,7 @@ test('文件写入：从只读实例开启两项能力，在聊天中逐次批�
   await page.getByRole('button', { name: '停止生成', exact: true }).click()
   const edited = await finish(id, proposal.call.runId); holdAfterTool = false
   expect(edited.runs.find(run => run.id === proposal.call.runId)?.status).toBe('cancelled')
-  expect(await readFile(target, 'utf8')).toBe('# 旅行笔记\n\n林将从北站启程。\n下一站：灯塔。\n')
+  expect(await readFile(target, 'utf8')).toBe('# 旅行笔记\n\n我将从北站启程。\n下一站：灯塔。\n')
   expect(edited.toolGrants).toHaveLength(1); expect(edited.toolCalls.at(-1)).toMatchObject({ status: 'succeeded', changePreview: proposal.call.changePreview })
   const denied = await pending('edit_file', { path, edits: [{ oldText: '灯塔', newText: '森林' }] }, '再考虑一下改去森林。')
   await denied.card.getByRole('button', { name: '拒绝调用' }).click()

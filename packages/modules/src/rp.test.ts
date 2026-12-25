@@ -12,10 +12,14 @@ import { outputCarrier } from './output-carrier'
 import { rpPreset } from '../../../apps/desktop/src/presets/rp'
 import { character, contextText, userPersona } from './index'
 
-function setup() {
-  const registry = new ModuleRegistry({ userPersona: { id: randomUUID(), name: '阿遥', description: '同行的伙伴。' }, workspaceDirectory: null })
+function setup(customize = true) {
+  const registry = new ModuleRegistry({ userPersona: customize ? { id: randomUUID(), name: '测试用户', description: '' } : null, workspaceDirectory: null })
   registry.register(character); registry.register(userPersona); registry.register(contextText)
   const entity: Entity = { id: randomUUID(), name: '实体显示名称', revision: 1, instances: instantiatePreset(rpPreset) }
+  if (customize) {
+    Object.assign(entity.instances[0].config, { name: '测试角色', opening: '{{char}}：你好，{{user}}。' })
+    entity.instances[2].config.text = '以 {{char}} 的身份与 {{user}} 对话。'
+  }
   const session: Session = { id: randomUUID(), entityId: entity.id, title: '会话', version: 1, settings: { modelProfileId: randomUUID(), userPersonaId: null, workspaceDirectory: null }, messages: [],
     context: { includedInstances: entity.instances.map((item) => item.instanceId), disabledTools: [], entries: entity.instances.flatMap((instance) => entriesFor(instance, registry)), instanceStates: {}, variableOverrides: {} } }
   const compile = () => compileContext(entity, session, registry)
@@ -44,7 +48,7 @@ describe('名称模板与通用宏兼容', () => {
     expect(carrier.config.messages).toEqual([{ content: '{{random.from::故事}}' }])
   })
   it('仅替换两个变量，替换值不递归，转义无需有效绑定', () => {
-    expect(renderTemplate('{{char}} 对 {{user}} 说话', [binding('char', '{{user}}'), binding('user', '阿遥')])).toBe('{{user}} 对 阿遥 说话')
+    expect(renderTemplate('{{char}} 对 {{user}} 说话', [binding('char', '{{user}}'), binding('user', '测试用户')])).toBe('{{user}} 对 测试用户 说话')
     expect(renderTemplate(String.raw`\{{char}} 与 \{{user}}`, [])).toBe('{{char}} 与 {{user}}')
   })
   it('不借助会话绑定即可识别未转义的引用并去重', () => {
@@ -55,18 +59,26 @@ describe('名称模板与通用宏兼容', () => {
     expect(() => renderTemplate(source, [])).toThrow('未知模板变量')
   })
   it('名称宏允许周围空格，任意转义宏按字面保留', () => {
-    expect(renderTemplate('{{ char }}', [binding('char', '林')])).toBe('林')
+    expect(renderTemplate('{{ char }}', [binding('char', '测试角色')])).toBe('测试角色')
     expect(renderTemplate(String.raw`\{{other}}`, [])).toBe('{{other}}')
   })
   it('缺失、空值和重复提供者明确报错，停用绑定不能参与', () => {
     expect(() => renderTemplate('{{char}}', [])).toThrow('缺少变量')
     expect(() => renderTemplate('{{user}}', [binding('user', '  ')])).toThrow('有效名称为空')
-    expect(() => renderTemplate('{{char}}', [{ ...binding('char', '林'), active: false }])).toThrow('缺少变量')
-    expect(() => renderTemplate('{{char}}', [binding('char', '林'), binding('char', '岚')])).toThrow('重复提供者')
+    expect(() => renderTemplate('{{char}}', [{ ...binding('char', '测试角色'), active: false }])).toThrow('缺少变量')
+    expect(() => renderTemplate('{{char}}', [binding('char', '测试角色'), binding('char', '岚')])).toThrow('重复提供者')
   })
 })
 
 describe('实际 RP 模块与初始化', () => {
+  it('默认预设不指定双方身份，不需要用户人设或开场白就能编译', async () => {
+    const { entity, session, initialize, compile } = setup(false)
+    expect(entity.instances[0].config).toMatchObject({ name: '', description: '', personality: '', background: '', opening: '' })
+    expect(entity.instances[1].config.relationship).toBe('')
+    initialize()
+    expect(session.messages).toEqual([])
+    expect((await compile()).messages).toEqual([{ role: 'system', content: entity.instances[2].config.text }])
+  })
   it('预设装配四个独立实例，角色和人设分别限制单实例', () => {
     const { entity, registry } = setup()
     expect(entity.instances.map((instance) => instance.moduleId)).toEqual(['character', 'user-persona', 'context-text', 'context-text'])
@@ -110,18 +122,18 @@ describe('实际 RP 模块与初始化', () => {
     initialize()
     const message = session.messages[0]
     expect(session.messages).toHaveLength(1)
-    expect(message).toMatchObject({ author: 'initial', runId: null, text: '林抬起头：“阿遥，你来了。”', status: 'complete' })
+    expect(message).toMatchObject({ author: 'initial', runId: null, text: '测试角色：你好，测试用户。', status: 'complete' })
     if (message.author !== 'initial') throw new Error('缺少来源')
-    expect(message.initialization).toMatchObject({ instanceId: entity.instances[0].instanceId, moduleId: 'character', initialMessageId: 'opening', template: '{{char}}抬起头：“{{user}}，你来了。”' })
+    expect(message.initialization).toMatchObject({ instanceId: entity.instances[0].instanceId, moduleId: 'character', initialMessageId: 'opening', template: '{{char}}：你好，{{user}}。' })
     expect(message.initialization.bindings.map((item) => item.name)).toEqual(['char', 'user'])
     expect((await compile()).messages.filter((item) => item.content === message.text)).toHaveLength(1)
-    expect((await compile()).messages[0].content).not.toContain('抬起头')
+    expect((await compile()).messages[0].content).not.toContain(message.text)
   })
   it('开场白从全局随机源抽取一次，换库后原开场白与会话变量不变', async () => {
     const { entity, session, registry } = setup()
     const id = randomUUID()
     const scoped = (text: string) => registry.forSession({ workspaceDirectory: null,
-      userPersona: { id: randomUUID(), name: '阿遥', description: '' }, randomSources: [{ id, name: '地点', entries: [{ text, weight: 1 }] }] })
+      userPersona: { id: randomUUID(), name: '测试用户', description: '' }, randomSources: [{ id, name: '地点', entries: [{ text, weight: 1 }] }] })
     const draw = '{{random.from::地点}}'
     entity.instances[0].config.opening = `{{setvar::起点::${draw}}}从{{getvar::起点}}出发。`
     initializeMessages(entity, session, scoped('灰港'))
@@ -156,9 +168,9 @@ describe('实际 RP 模块与初始化', () => {
     const { entity, compile } = setup()
     entity.instances[3].config.text = '资料中的 {{char}} 不默认展开'
     const compiled = await compile()
-    expect(compiled.messages[0].content).toContain('角色名称：林')
-    expect(compiled.messages[0].content).toContain('用户称呼：阿遥')
-    expect(compiled.messages[0].content).toContain('以 林 的身份与 阿遥')
+    expect(compiled.messages[0].content).toContain('角色名称：测试角色')
+    expect(compiled.messages[0].content).toContain('用户称呼：测试用户')
+    expect(compiled.messages[0].content).toContain('以 测试角色 的身份与 测试用户')
     expect(compiled.messages[1].content).toContain('{{char}}')
     expect(compiled.items.filter((item) => item.excluded === null)).toHaveLength(4)
     entity.instances.forEach((instance) => { instance.enabled = false })
@@ -172,7 +184,7 @@ describe('实际 RP 模块与初始化', () => {
     entry.override = '{{char}} 只回复 {{user}}。'
     const compiled = await compile()
     expect(compiled.items.find((item) => item.entryId === entry.id)).toMatchObject({ templateText: '{{char}} 只回复 {{user}}。', expandedText: '岚 只回复 小舟。', text: '岚 只回复 小舟。' })
-    expect(compiled.bindings[0]).toMatchObject({ defaultValue: '林', value: '岚', overridden: true })
+    expect(compiled.bindings[0]).toMatchObject({ defaultValue: '测试角色', value: '岚', overridden: true })
     entry.template = false
     await updateContext(session, entity, registry, { type: 'entry.reset', sessionId: session.id, version: session.version, entryId: entry.id, field: 'content' }, () => {})
     expect(entry.template).toBe(false); expect(session.context.variableOverrides[entity.instances[0].instanceId]).toEqual({ char: '岚' })
@@ -213,13 +225,13 @@ describe('实际 RP 模块与初始化', () => {
     session.messages[0].text = '普通消息 {{char}}'
     session.context.entries.find((entry) => entry.source.kind === 'message')!.mode = { kind: 'system' }
     expect((await compile()).messages[0].content).toContain('普通消息 {{char}}')
-    expect((await compile()).messages[1].content).toContain('资料 阿遥')
-    expect((await compile()).messages.at(-1)?.content).toContain('说明 林')
+    expect((await compile()).messages[1].content).toContain('资料 测试用户')
+    expect((await compile()).messages.at(-1)?.content).toContain('说明 测试角色')
   })
   it('关闭贡献正文不关闭实例名称，关闭实例才停用名称，空覆盖不恢复默认', async () => {
     const { entity, session, compile } = setup()
     session.context.entries[1].enabled = false
-    expect((await compile()).messages[0].content).toContain('与 阿遥')
+    expect((await compile()).messages[0].content).toContain('与 测试用户')
     session.context.variableOverrides[entity.instances[1].instanceId] = { user: '' }
     await expect(compile()).rejects.toThrow('有效名称为空')
     session.context.variableOverrides[entity.instances[1].instanceId] = { user: '小舟' }
@@ -253,11 +265,11 @@ describe('实际 RP 模块与初始化', () => {
     const msg = multi.session.messages[0]
     if (msg.author !== 'initial') throw new Error('缺少开场白')
     expect(msg.greetingIndex).toBe(0)
-    expect(msg.text).toBe('林抬起头：“阿遥，你来了。”')
+    expect(msg.text).toBe('测试角色：你好，测试用户。')
     expect(msg.initialization.alternatives?.map((item) => item.renderedText)).toEqual([
-      '林抬起头：“阿遥，你来了。”',
-      '林递过茶杯：“阿遥，喝点热的。”',
-      '林在窗边向阿遥挥手。',
+      '测试角色：你好，测试用户。',
+      '测试角色递过茶杯：“测试用户，喝点热的。”',
+      '测试角色在窗边向测试用户挥手。',
     ])
 
     const broken = setup()
@@ -278,7 +290,7 @@ describe('实际 RP 模块与初始化', () => {
     session.context.entries = session.context.entries.map((entry) => entry.id === note.id ? legacy : entry)
     const compiled = await compile()
     expect(compiled.messages[0].content).not.toContain('雨夜氛围')
-    expect(compiled.messages.some((item) => item.role === 'user' && item.content.includes('提醒：保持 林 与 阿遥 的雨夜氛围。'))).toBe(true)
+    expect(compiled.messages.some((item) => item.role === 'user' && item.content.includes('提醒：保持 测试角色 与 测试用户 的雨夜氛围。'))).toBe(true)
     await updateContext(session, entity, registry, {
       type: 'custom.save', sessionId: session.id, version: session.version, entryId: note.id,
       name: note.name, text: '更新自定义资料', enabled: true, mode: note.mode, template: true,
