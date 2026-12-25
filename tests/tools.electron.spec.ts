@@ -886,6 +886,52 @@ function darkBackground() {
   })
 }
 
+test('历史回复的柔晕越过消息边缘，窄窗展开思考和工具不产生横向滚动', async () => {
+  const { id } = await setup(null)
+  const { global } = await load(id), background = await darkBackground()
+  await command({ type: 'global.save', config: { ...global, appearance: { background, backgroundWash: 0 } } })
+  toolThinking = '先核实手边的资料。'
+  answerText = '风停了一拍。她合上笔记，把手里的地图摊在长椅上。'.repeat(3)
+  await edit(id, { type: 'send', text: '查看资料' })
+  const call = await waiting(id)
+  await command({ type: 'tool.approve', sessionId: id, runId: call.runId, callId: call.callId, approvalId: call.approval!.id, decision: 'deny' })
+  await finish(id, call.runId)
+  // 把含工具记录的回复推入延迟渲染区，末条保留同样宽的正文。
+  for (const text of ['继续', '然后呢？', answerText]) await edit(id, { type: 'message.insert', role: 'assistant', text })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1500, 900))
+  await page.reload(); await openSession(page, '工具验收会话')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-bg-tone', 'dark')
+  const row = page.locator('.message-card.from-assistant').first()
+  const toggle = row.getByRole('button', { name: /思考 ×1.*已拒绝/ })
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  const body = row.locator('.message-text')
+  await body.scrollIntoViewIfNeeded()
+  await expect(body).toBeInViewport({ ratio: 1 })
+  await captureWindow(app, test.info().outputPath('history-scrim.png'))
+  // 两端都在消息框外。只检查伪元素的样式无法发现父元素裁剪。
+  const strip = await body.evaluate(el => {
+    const { left, top, height } = el.getBoundingClientRect()
+    return { x: Math.round(left) - 30, y: Math.round(top + height / 2), width: 22, height: 2 }
+  })
+  const contrast = await app.evaluate(async ({ BrowserWindow }, strip) => {
+    const image = await BrowserWindow.getAllWindows()[0].webContents.capturePage(strip, { stayHidden: true })
+    const pixels = image.toBitmap()
+    const brightness = (i: number) => pixels[i] + pixels[i + 1] + pixels[i + 2]
+    return brightness(0) - brightness(pixels.length - 4)
+  }, strip)
+  expect(contrast, '纯色暗图上，消息左侧应向正文逐渐变暗').toBeGreaterThan(10)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(480, 720))
+  await toggle.scrollIntoViewIfNeeded()
+  await toggle.press('Enter')
+  await row.getByRole('button', { name: '思考内容' }).press('Space')
+  await row.locator('.tool-heading').press('Enter')
+  await expect(row.getByText('调用参数', { exact: true })).toBeVisible()
+  await row.getByText(toolThinking).scrollIntoViewIfNeeded()
+  await expect(row.getByText(toolThinking)).toBeInViewport()
+  await captureWindow(app, test.info().outputPath('history-scrim-narrow.png'))
+  expect(await page.locator('.message-list').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+})
+
 async function setupReplyMedia(automatic = false) {
   const { id } = await setup(null)
   await setupDrawing(id, false)
