@@ -1,16 +1,23 @@
 import { useId } from 'react'
 import { CircleAlert, Info } from 'lucide-react'
-import type { ChatState } from '@chatsupi/core/chat-contracts'
+import type { SessionChatState } from '@chatsupi/core/chat-contracts'
+import { moduleOwner, moduleSources, type SettingsTarget } from './settings-targets'
 import { Button } from '../components/ui/button'
 
-export function ComposerNotices({ modelBlocked, chatGptSubscription, thinkingIssue, canResetThinking, blockerId, tools, openModelSettings, resetThinking }: {
+export function ComposerNotices({ modelBlocked, chatGptSubscription, thinkingIssue, canResetThinking, blockerId, state, openSettings, openModelSettings, resetThinking }: {
   modelBlocked: boolean; chatGptSubscription: boolean; thinkingIssue: string | null; canResetThinking: boolean
-  blockerId: string; tools: ChatState['tools']; openModelSettings: () => void; resetThinking: () => void
+  blockerId: string; state: SessionChatState; openSettings: (target: SettingsTarget) => void; openModelSettings: () => void; resetThinking: () => void
 }) {
   const popoverId = useId()
-  const toolIssues = tools.filter((tool) => tool.enabled && tool.issue)
+  const toolIssues = state.tools.filter(tool => tool.enabled && tool.issue)
   const blocked = modelBlocked || !!thinkingIssue
   if (!blocked && !toolIssues.length) return null
+  const sources = moduleSources(state, state.scenes.find(s => s.id === state.session.scene?.id))
+  const issues = new Map<string, typeof toolIssues>()
+  for (const tool of toolIssues) {
+    const key = `${tool.instanceId}:${tool.issueAction}:${tool.issue}`
+    issues.set(key, [...issues.get(key) ?? [], tool])
+  }
   const Icon = blocked ? CircleAlert : Info
   const blockerLabel = modelBlocked ? (chatGptSubscription ? '未登录 ChatGPT' : '缺少模型凭据') : '思考设置冲突'
   return <>
@@ -44,7 +51,18 @@ export function ComposerNotices({ modelBlocked, chatGptSubscription, thinkingIss
       </div>}
       {toolIssues.length > 0 && <div className="composer-notice-tools">
         <h4>未配置的工具不会提供给模型</h4>
-        <ul>{toolIssues.map((tool) => <li key={tool.key}><strong>{tool.label}</strong><p>{tool.issue}</p></li>)}</ul>
+        <ul>{[...issues.values()].map(group => {
+          const [tool] = group
+          const source = sources.get(tool.instanceId)
+          const target: SettingsTarget | undefined = tool.issueAction === 'session-settings' ? { kind: 'session-settings', page: 'context', focus: 'directory' }
+            : tool.issueAction === 'module-settings' ? { kind: 'global', initialPage: `module:${tool.moduleId}` } : source
+          return <li key={tool.key}><strong>{group.map(t => t.label).join('、')}</strong><p>{tool.issue}</p>
+            {target && <button type="button" className="text-button" onClick={event => {
+              event.currentTarget.closest<HTMLElement>('[popover]')!.hidePopover()
+              openSettings(target)
+            }}>{target.kind === 'session-settings' ? '前往会话设置' : target.kind === 'global' ? '前往全局设置' : `配置${moduleOwner(source)}模块`}</button>}
+          </li>
+        })}</ul>
       </div>}
     </div>
   </>

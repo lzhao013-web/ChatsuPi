@@ -40,7 +40,8 @@ const memberImages = [
   { key: 'background', label: '氛围背景' },
 ] as const
 
-export function SceneMemberProfile({ entity, state, options, change, edit, focus }: {
+export function SceneMemberProfile({ entity, state, options, change, edit, focus, configure }: {
+  configure: (connectionId: string) => void
   focus?: 'model' | 'avatar' | 'background'
   entity: Entity; state: ChatState; options: SceneOptions; change: (profile: MemberProfile) => void; edit: () => void
 }) {
@@ -48,6 +49,8 @@ export function SceneMemberProfile({ entity, state, options, change, edit, focus
   const [reset, setReset] = useState(false)
   const profile = options.members?.[entity.id] ?? {}
   const member = sceneMember(entity, options)
+  const model = state.global.models.find(m => m.id === profile.modelProfileId)
+  const connection = state.global.connections.find(c => c.id === model?.connectionId)
   const patch = (p: MemberProfile) => change({ ...profile, ...p })
   const overrides = memberImages.filter(({ key }) => profile[key] !== undefined).map(({ label }) => label)
   const groups = new Set(Object.values(options.members ?? {}).map(item => item.group).filter(Boolean))
@@ -76,6 +79,10 @@ export function SceneMemberProfile({ entity, state, options, change, edit, focus
             <option value="">跟随会话模型</option><ModelOptions config={state.global} />
           </select></label>
           {profile.modelProfileId && <p className="hint mt-2">该模型会接收成员发言时的上下文。选人仍使用会话模型。</p>}
+          {connection && connection.authMode !== 'none' && connection.vertex?.mode !== 'adc' && !state.connectionCredentials[connection.id] && <div className="settings-inline-alert" role="status">
+            <span className="settings-inline-alert-copy">「{connection.name}」{connection.kind === 'chatgpt-subscription' ? '尚未登录 ChatGPT' : '尚未配置 API Key'}。</span>
+            <Button type="button" size="sm" variant="secondary" onClick={() => configure(connection.id)}>去配置凭据</Button>
+          </div>}
         </div>
         <ReplyDisplayField value={profile.replyDisplayMode} entityDefault={resolveReplyDisplayMode(entity.replyDisplayMode)}
           change={(replyDisplayMode: ReplyDisplayMode | undefined) => patch({ replyDisplayMode })} />

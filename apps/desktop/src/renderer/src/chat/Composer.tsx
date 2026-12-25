@@ -202,9 +202,10 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
           preview={inputPreview} />}
         <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} chatGptSubscription={state.sessionModel?.provider.kind === 'chatgpt-subscription'} thinkingIssue={thinkingIssue}
           canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
-          blockerId={modelBlockerId} tools={state.tools}
+          blockerId={modelBlockerId} state={state} openSettings={setEditor}
           resetThinking={() => updateSessionThinking(undefined, memberModel ?? session.settings.modelProfileId)}
-          openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true })} />
+          openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true,
+            initialConnectionId: state.global.models.find(m => m.id === (memberModel ?? session.settings.modelProfileId))?.connectionId })} />
       </div>
       {session.scene && <SceneSpeakerPicker key={session.id} scene={session.scene} entities={state.entities} activeId={active?.speakerId} activity={sceneTurn} modelChooses={modelChoosesSpeaker} disabled={busy || generationBlocked} choose={speakerId => {
         const current = modelChoosesSpeaker && !session.scene!.speakerPinned ? null : session.scene!.nextSpeakerId

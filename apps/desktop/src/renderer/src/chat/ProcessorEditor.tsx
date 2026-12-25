@@ -52,9 +52,9 @@ export function ProcessorEditor({ step, stage, peers, currentId, global, change,
       firstOutput.current?.scrollIntoView({ block: 'center' })
     }}>{step.outputs.length} 个字段 · 编辑输出与去向</button></div>}
     <label className="flow-inline">处理模型<SettingSelect data-section="model" value={step.model ?? ''} onChange={e => patch({ model: e.target.value || null })}>
-      <option value="">跟随会话模型和连接</option>{step.model && !model && <option value={step.model}>已删除的模型配置</option>}{models}
+      <option value="">跟随发言模型和连接</option>{step.model && !model && <option value={step.model}>已删除的模型配置</option>}{models}
     </SettingSelect></label>
-    {step.model && !model ? <p className="error-box">请重新选择处理模型。此步不会改用会话模型。</p> : <p className="hint">所选材料将发给{model ? `「${connection(model.connectionId)}」的 ${model.modelId}` : '本次会话选择的模型'}。</p>}
+    {step.model && !model ? <p className="error-box">请重新选择处理模型。此步不会改用发言模型。</p> : <p className="hint">所选材料将发给{model ? `「${connection(model.connectionId)}」的 ${model.modelId}` : '本次发言模型（成员单独指定时优先）'}。</p>}
     <label className="flow-inline">执行条件<SettingSelect data-section="condition" value={condition} onChange={e => patch({ condition: conditions.find(r => refId(r.ref) === e.target.value)?.ref ?? null })}>
       <option value="">每次符合所选操作时</option>
       {step.condition && !conditions.some(r => refId(r.ref) === condition) && <option value={condition}>来源不可用 · {step.condition.key}</option>}

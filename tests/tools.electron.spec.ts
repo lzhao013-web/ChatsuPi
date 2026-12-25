@@ -2574,6 +2574,27 @@ test('通用设置：编辑实体实例、预设副本、场景与会话，按�
   expect(local.presets.find(p => p.id === preset.id)).toMatchObject({ description: '独立的模板描述' }); expect(local.presets.find(p => p.id === preset.id)!.modules[0].enabled).toBe(false)
 })
 
+test('切换发言者后，授权仍显示场景成员独立装配的实例', async () => {
+  const { entity } = await setup()
+  const other = await command({ type: 'entity.create', name: '旅人', presetId: null })
+  if (other.kind !== 'entity') throw new Error('未创建成员')
+  const file = { ...entity.instances.find(i => i.moduleId === 'file-tools')!, instanceId: randomUUID(), name: '核对资料' }
+  const room = await command({ type: 'scene.create', name: '旅行社', background: '', memberIds: [other.id, entity.id], options: {
+    members: { [other.id]: { name: '导游', instances: [file] } },
+  } })
+  if (room.kind !== 'session') throw new Error('未创建会话')
+  await command({ type: 'session.rename', sessionId: room.id, title: '结伴旅行' })
+  const { settings } = (await load(room.id)).session!
+  await edit(room.id, { type: 'session.settings', settings: { ...settings, workspaceDirectory: directory } })
+  const recorded = await runWithApproval(room.id, true)
+  expect(recorded.toolGrants).toMatchObject([{ actorId: other.id, instanceId: file.instanceId }])
+  if (recorded.session!.entityId !== entity.id) await edit(room.id, { type: 'session.speaker', speakerId: entity.id })
+  await page.reload(); await openSession(page, '结伴旅行'); await openContextTools()
+  const row = page.getByTestId('tool-grant')
+  await expect(row).toContainText('导游 · 成员独立 · 核对资料')
+  await expect(row).toContainText('其他成员')
+})
+
 test('多人配置：读写非当前发言者的工具，成员授权和发言顺序互不影响', async () => {
   const { entity: a } = await setup(), b = await command({ type: 'entity.create', name: '乙', presetId: null })
   const guide = await command({ type: 'guide.open' })
@@ -5116,13 +5137,13 @@ test('工具与授权弹窗支持明细展示、单条撤销、待授权直审�
   const globalDialog = page.getByRole('dialog', { name: '全局设置', exact: true })
   await expect(globalDialog).toBeVisible()
   await expect(globalDialog.getByLabel('Tavily API Key', { exact: true })).toBeVisible()
-  await globalDialog.getByRole('button', { name: '关闭', exact: true }).click()
+  await globalDialog.getByRole('button', { name: '关闭全局设置', exact: true }).click()
+  await expect(globalDialog).toBeHidden()
 
   // 撤销单条授权后，下一次读取确实会重新弹出实时审批卡，并且可在「会话工具与记录」顶部待授权区直接审批
   responsePlan = ['tool', 'answer']
-  const rerun = await edit(id, { type: 'generate' })
-  if (rerun.kind !== 'run') throw new Error('没有运行')
-  await waiting(id)
+  await page.getByRole('button', { name: '生成回复', exact: true }).click()
+  const pending = await waiting(id)
   await expect(contextTools().getByText('待授权', { exact: true })).toBeVisible()
   await contextTools().click()
   const approvalDialog = page.getByRole('dialog', { name: '会话工具与记录', exact: true })
@@ -5131,7 +5152,7 @@ test('工具与授权弹窗支持明细展示、单条撤销、待授权直审�
   await expect(pendingSection).toContainText('需要你授权执行：读取文本文件')
   await captureWindow(app, test.info().outputPath('tools-pending-approval.png'))
   await pendingSection.getByRole('button', { name: '允许这次调用', exact: true }).click()
-  await finish(id, rerun.id)
+  await finish(id, pending.runId)
   await expect(approvalDialog.getByRole('region', { name: '等待授权的工具请求', exact: true })).toHaveCount(0)
   await approvalDialog.getByRole('button', { name: '关闭', exact: true }).click()
 })

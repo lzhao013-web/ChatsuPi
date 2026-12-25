@@ -98,7 +98,7 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
     {editor.kind === 'custom' && <CustomEditor randomSources={state.global.randomSources} session={editor.session} entry={editor.entry} initialMode={editor.initialMode} bindings={bindings} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'include' && <IncludeEditor session={editor.session} instance={editor.instance} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'variable' && <VariableEditor session={editor.session} binding={editor.binding} save={perform} close={() => setEditor(null)} />}
-    {editor.kind === 'tools' && state.selection === 'session' && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings', page: 'context', focus: 'directory' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
+    {editor.kind === 'tools' && state.selection === 'session' && <ToolsEditor openSettings={setEditor} state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings', page: 'context', focus: 'directory' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
     {editor.kind === 'snapshots' && state.selection === 'session' && <RequestHistory key={state.session.id} state={state} close={() => setEditor(null)} />}
   </ComposerImages.Provider>
 }

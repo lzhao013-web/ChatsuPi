@@ -200,7 +200,8 @@ export function SceneEditor({ editor, state, save, deleteScene, scope: actions }
       <section {...panelProps('appearance')} className="module-editor-basic module-editor-tab-panel entity-appearance-page">
         {tab === 'appearance' && <SceneAppearance options={options} change={patch} global={state.global} />}
       </section>
-      {member && !editing && <section key={member.id} className="settings-content"><SceneMemberProfile entity={member} state={state} options={options} focus={target?.focus} change={updateMember} edit={() => openMember(member.id, true)} /></section>}
+      {member && !editing && <section key={member.id} className="settings-content"><SceneMemberProfile entity={member} state={state} options={options} focus={target?.focus} change={updateMember}
+        configure={initialConnectionId => navigate({ kind: 'global', initialPage: 'models', showModelConnection: true, initialConnectionId }, true)} edit={() => openMember(member.id, true)} /></section>}
       {catalog && <ModulePicker scene={!editing} items={instances} modules={modules} hideExperimentalModules={state.global.hideExperimentalModules} add={(m, start) => {
         const instanceId = crypto.randomUUID()
         change([...instances, { instanceId, moduleId: m.moduleId, configVersion: m.configVersion, name: start?.name ?? m.name, enabled: true, config: structuredClone(start?.config ?? m.defaultConfig) }])

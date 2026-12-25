@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { AlertTriangle, ExternalLink, ShieldAlert, ShieldCheck, ShieldOff, Trash2, Wrench } from 'lucide-react'
 import { toolGroupIndex, type ChatCommand, type SessionChatState, type ToolGroupIndex } from '@chatsupi/core/chat-contracts'
 import { ModuleParticipation } from './ModuleParticipation'
-import { moduleSources } from './settings-targets'
+import { moduleSources, moduleOwner, type SettingsTarget } from './settings-targets'
 import { ToolMessages } from './ToolDetails'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
@@ -23,12 +23,13 @@ function summarizeToolGroup(group: ToolGroupIndex, labels: Map<string, string>):
   return [...counts.entries()].map(([label, count]) => count > 1 ? `${label} ×${count}` : label).join(' · ')
 }
 
-export function ToolsEditor({ state, send, busy, close, openSessionSettings, openGlobalSettings }: {
+export function ToolsEditor({ state, send, busy, close, openSettings, openSessionSettings, openGlobalSettings }: {
   state: SessionChatState; send: (command: ChatCommand) => void; busy: boolean; close: () => void
-  openSessionSettings: () => void; openGlobalSettings: (page: SettingsPage) => void
+  openSettings: (target: SettingsTarget) => void; openSessionSettings: () => void; openGlobalSettings: (page: SettingsPage) => void
 }) {
   const { session, currentEntity: entity } = state
-  const sources = moduleSources(state, state.scenes.find(scene => scene.id === session.scene?.id))
+  const scene = state.scenes.find(scene => scene.id === session.scene?.id)
+  const sources = moduleSources(state, scene)
   const active = state.active.some((run) => run.sessionId === session.id)
   const { ask, confirmDialog } = useConfirm()
   const ordinary = session.messages.filter((message) => session.context.entries.some((entry) => entry.source.kind === 'message' && entry.source.messageId === message.id && entry.mode.kind === 'message'))
@@ -48,11 +49,16 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
   const hasSessionGrants = state.toolGrants.some(grant => grant.duration === 'session')
   const describeGrant = (grant: SessionChatState['toolGrants'][number]) => {
     const owner = state.entities.find(member => member.id === grant.actorId)
-    const instance = owner?.instances.find(item => item.instanceId === grant.instanceId)
+    const profile = scene?.options?.members?.[grant.actorId]
+    const shared = scene?.options?.instances?.find(item => item.instanceId === grant.instanceId)
+    const instance = shared ?? (profile?.instances ?? owner?.instances)?.find(item => item.instanceId === grant.instanceId)
     const tool = state.tools.find(t => t.key === grant.toolKey || t.operationKeys?.includes(grant.toolKey))
     const status = grant.duration === 'run' ? '本轮' : grant.connectionKey !== state.toolConnectionKey ? '其他连接'
       : grant.actorId !== entity.id ? '其他成员' : !tool ? '配置已变更或停用' : tool.issue || !tool.enabled ? '当前不可用' : '按范围生效'
-    return { status, instanceName: instance && owner ? session.scene ? `${owner.name} · ${instance.name}` : instance.name : '已移除的模块实例' }
+    const actor = profile?.name || owner?.name || session.scene?.names[grant.actorId]
+    const instanceName = !instance ? '已移除的模块实例' : !scene ? instance.name
+      : [actor, shared ? '场景公共' : profile?.instances ? '成员独立' : '原实体', instance.name].filter(Boolean).join(' · ')
+    return { status, instanceName }
   }
 
   const removeGroup = async (groupId: string) => {
@@ -93,7 +99,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
 
     {tab === 'tools' && <div className="inspector-stack" role="tabpanel" aria-label="工具与授权">
       {state.global.autoApproveAllTools && <p className="warning-box">全局已开启「自动通过所有工具授权」。撤销下方规则不会关闭自动批准。<Button type="button" variant="quiet" onClick={() => openGlobalSettings('experimental')}>管理实验性设置</Button></p>}
-      <p className="hint">模块在对应实体的“⋯ → 实体设置”中添加。这里的启停只影响本会话后续运行。本轮规则在回复结束时清除。</p>
+      <p className="hint">{scene ? '公共模块在场景设置中添加。成员模块可独立装配或跟随原实体。' : '模块在对应实体的“⋯ → 实体设置”中添加。'}这里的启停只影响本会话后续运行。本轮规则在回复结束时清除。</p>
 
       {pendingApprovals.length > 0 && <section className="inspector-alert-section" aria-label="等待授权的工具请求">
         <div className="inspector-section-head">
@@ -143,7 +149,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
           <h3 className="flex items-center gap-1.5"><Wrench size={15} aria-hidden="true" />工具模块与能力</h3>
         </div>
         <p className="tools-effective-summary">有效工具：{effectiveTools.map((tool) => tool.label).join('、') || '无'}</p>
-        {toolInstances.length === 0 && <p className="inspector-empty">当前实体尚未装配工具模块，可在「实体设置」中添加。</p>}
+        {toolInstances.length === 0 && <p className="inspector-empty">{scene ? '当前成员没有可用的工具模块，请检查场景和成员装配。' : '当前实体尚未装配工具模块，可在「实体设置」中添加。'}</p>}
         {state.tools.filter((tool) => tool.shared).map((tool) => <div key={tool.key} className={`tool-toggle-row ${tool.enabled ? '' : 'is-disabled'}`}>
           <label className="check-label tool-toggle-check">
             <input type="checkbox" className="settings-switch" disabled={busy} checked={tool.enabled} onChange={(event) => send({ type: 'tool.state', sessionId: session.id, version: session.version, key: tool.key, enabled: event.target.checked })} />
@@ -155,7 +161,8 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
           const descriptor = state.modules.find((module) => module.moduleId === instance.moduleId)
           const included = session.context.includedInstances.includes(instance.instanceId)
           const instanceTools = state.tools.filter((tool) => tool.instanceId === instance.instanceId)
-          const uniqueIssues = [...new Set(instanceTools.map((tool) => tool.issue).filter((issue): issue is string => !!issue))]
+          const source = sources.get(instance.instanceId)
+          const uniqueIssues = [...new Set([state.moduleIssues[instance.instanceId], ...instanceTools.map(tool => tool.issue)].filter(Boolean))]
           return <section key={instance.instanceId} className={`tool-module-card ${included ? '' : 'is-unincluded'}`}>
             <div className="tool-module-header">
               <div className="tool-module-title">
@@ -172,6 +179,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
                 <AlertTriangle size={14} aria-hidden="true" />
                 <span>{uniqueIssues.join('；')}</span>
               </div>
+              {source && (state.moduleIssues[instance.instanceId] || instanceTools.some(t => t.issue && !t.issueAction)) && <Button type="button" variant="secondary" size="sm" onClick={() => openSettings(source)}>配置{moduleOwner(source)}模块</Button>}
               {descriptor?.globalSettings && instanceTools.some((tool) => tool.issueAction === 'module-settings') && <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={() => openGlobalSettings(`module:${descriptor.moduleId}`)}>
                   前往{descriptor.globalSettings.label}设置<ExternalLink size={12} aria-hidden="true" />
                 </Button>}
@@ -181,7 +189,7 @@ export function ToolsEditor({ state, send, busy, close, openSessionSettings, ope
             </div>}
 
             {!included ? <p className="hint">此实例尚未纳入当前会话；纳入后可按需启用工具并单独控制授权。</p>
-              : state.memoryBooks.some((book) => book.instanceId === instance.instanceId) ? <p className="hint">通过统一记忆工具访问。可在上下文侧栏查看条目并限制本会话写入。</p> : instanceTools.length === 0 ? <p className="hint">当前实例未提供可调用工具（本会话或实体默认已停用，或模块内所有工具均关闭）。</p>
+              : state.memoryBooks.some((book) => book.instanceId === instance.instanceId) ? <p className="hint">通过统一记忆工具访问。可在上下文侧栏查看条目并限制本会话写入。</p> : instanceTools.length === 0 ? <p className="hint">当前实例未提供可调用工具（本会话或模块默认已停用，或模块内所有工具均关闭）。</p>
                 : <div className="tool-toggle-list">
                   {instanceTools.map((tool) => {
                     const Heading = tool.moduleManaged ? 'div' : 'label'

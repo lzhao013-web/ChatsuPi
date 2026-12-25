@@ -207,7 +207,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
         const source = sources.get(instance.instanceId)
         return issue && <p key={instance.instanceId} className="context-issue">{instance.name}：{issue} {source && <button type="button" className="text-button" onClick={() => openSettings(source)}>修复模块配置</button>}</p>
       })}>
-        {entity.instances.length === 0 && <p className="context-empty-hint">实体尚未装配模块，可在实体设置中添加。</p>}
+        {entity.instances.length === 0 && <p className="context-empty-hint">{scene ? '尚未装配模块。可在场景设置中添加公共模块或调整成员装配。' : '实体尚未装配模块，可在实体设置中添加。'}</p>}
         {entity.instances.map((instance) => {
           const included = session.context.includedInstances.includes(instance.instanceId)
           const descriptor = state.modules.find((module) => module.moduleId === instance.moduleId)
