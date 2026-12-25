@@ -623,6 +623,8 @@ test('正文优先在同一条回复播放语音、查看插画并集中展开�
   await play.scrollIntoViewIfNeeded()
   await expect(play).toHaveText('0:12')
   await captureWindow(app, test.info().outputPath('body-first-light.png'))
+  await details.press('Tab')
+  await expect(play).toBeFocused()
   await play.press('Enter')
   await row.getByRole('button', { name: '暂停语音' }).press('Space')
   await row.getByRole('button', { name: '更多播放控件' }).click()

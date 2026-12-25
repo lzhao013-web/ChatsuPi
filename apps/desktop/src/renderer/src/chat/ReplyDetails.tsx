@@ -136,12 +136,12 @@ export function ReplyDetails({ row, steps, segments, live, stepName, label, stat
     {!hasDetails && status}
     {(hasDetails || media.length > 0) && <section className="reply-activity reply-details" data-expanded={expanded} data-single={only ? '' : undefined}>
       <div className="activity-header">
-        {media.map(({ id, content, label }) => <ResourceValue key={id} result={content} label={label} playback compact />)}
         {hasDetails && <ActivityToggle expanded={expanded} controls={id} toggle={() => setExpanded(!expanded)}
           aria-label={progress ? progressName : undefined}>
           {status || <span>{title}</span>}
           {stage && <span className="activity-status">{stage}</span>}
         </ActivityToggle>}
+        {media.map(({ id, content, label }) => <ResourceValue key={id} result={content} label={label} playback compact />)}
       </div>
       <div id={id} className="activity-content" hidden={!expanded}>
         {expanded && <>
