@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { drawingPresetUsers } from '../../../../shared/drawing-references'
+import { useState, useMemo } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { drawingLimits, imageModelChoices, imageModels, frameOf, type DrawingFrame, imageServices, extraParameters, sceneDraftPromptLimit, type ImagePreset } from '@chatsupi/core/illustration'
 import { DrawingModelDiscovery } from './MediaModelDiscovery'
@@ -28,11 +29,12 @@ const groups = [
   ['聚合与兼容接口', ['openrouter', 'fal', 'replicate', 'compatible']],
 ] as const
 
-export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSettingsProps) {
+export function ImagePresetSettings({ state, config, change, act, markDirty, createDrawingPreset }: ModuleSettingsProps) {
   const presets = config.imagePresets ?? []
-  const [selected, select] = useState(''), [creating, setCreating] = useState(false), [key, setKey] = useState('')
+  const [selected, select] = useState(''), [creating, setCreating] = useState(!!createDrawingPreset && !presets.length), [key, setKey] = useState('')
   const updateKey = (value: string) => { setKey(value); markDirty(!!value) }
   const preset = presets.find(p => p.id === selected)
+  const users = useMemo(() => selected ? drawingPresetUsers(state, selected) : [], [selected, state])
   const models = preset && imageModelChoices(preset.service, preset.service === 'comfy' ? undefined : preset.model)
   let limits, problem = ''
   if (preset) try {
@@ -106,8 +108,10 @@ export function ImagePresetSettings({ config, change, act, markDirty }: ModuleSe
         </details>
         {preset.service !== 'comfy' && <DrawingCapabilities preset={preset} save={save} />}
         <div className="settings-danger-zone">
-          <span className="hint">移除后不影响已保存的聊天插画，保存全局设置后生效。</span>
-          <ResourceRemove disabled={!!key} onClick={() => {
+          {users.length ? <span className="hint break-all">请先更换或取消引用：{users.join('、')}。</span>
+            : state.unavailableEntities.length ? <span className="hint">有实体配置无法读取，暂时无法核实引用。</span>
+            : <span className="hint">移除后不影响已保存的聊天插画，保存全局设置后生效。</span>}
+          <ResourceRemove disabled={!!key || !!users.length || !!state.unavailableEntities.length} onClick={() => {
             const remaining = presets.filter(p => p.id !== selected)
             change({ ...config, imagePresets: remaining }); select('')
           }}>移除预设</ResourceRemove>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ChatState, Entity, ModuleInstance, Session } from '@chatsupi/core/chat-contracts'
-import { drawingLimits, resolvePixels, illustrationConfig, hasFrame, resolveDrawingOptions, type DrawingFrame, imageServices, promptText, selectedPreset, sceneDraftHasText, sceneDraftSystemPrompt, type DrawingParams, type ImageTarget, type Illustration, type SceneDraft, type SceneDraftSources } from '@chatsupi/core/illustration'
+import { moduleOwner, type EntityTarget, type SceneTarget, type SettingsTarget } from './settings-targets'
+import { drawingFields, drawingLimits, resolvePixels, illustrationConfig, hasFrame, resolveDrawingOptions, type DrawingFrame, imageServices, promptText, selectedPreset, sceneDraftHasText, sceneDraftSystemPrompt, type DrawingParams, type ImageTarget, type Illustration, type SceneDraft, type SceneDraftSources } from '@chatsupi/core/illustration'
 import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { Button } from '../components/ui/button'
@@ -45,24 +46,49 @@ export function PictureDetails({ picture, onAttach, nested = false, direct = fal
     </div>
   </ActivityFold>
 }
-function parseCanvas(text: string, defaultRatio?: string) {
+function parseCanvas(text: string) {
   const value = text.trim()
   const pixels = /^(\d+)\s*[xX×*]\s*(\d+)$/.exec(value)
   try {
     const size = pixels ? resolvePixels({ width: Number(pixels[1]), height: Number(pixels[2]) })
-      : resolvePixels({ ratio: value ? value.replace(/\s*[:：]\s*/, ':') : defaultRatio })
+      : resolvePixels({ ratio: value ? value.replace(/\s*[:：]\s*/, ':') : undefined })
     return { size, error: '' }
   } catch (cause) { return { size: undefined, error: (cause as Error).message } }
 }
 
-export function IllustrationDialog({ state, entity, instance, messageId, close }: { state: ChatState; entity: Entity; instance: ModuleInstance; messageId: string; close: () => void }) {
-  const [config] = useState(() => illustrationConfig.parse(instance.config))
+type IllustrationProps = {
+  source?: EntityTarget | SceneTarget; openSettings: (target: SettingsTarget) => void
+  state: ChatState; entity: Entity; instance: ModuleInstance; messageId: string; close: () => void
+}
+
+export function IllustrationDialog({ state, entity, instance, messageId, close, source, openSettings }: IllustrationProps) {
+  const owner = moduleOwner(source)
+  const [setup] = useState(() => {
+    const parsed = illustrationConfig.safeParse(instance.config)
+    const descriptor = state.modules.find(m => m.moduleId === instance.moduleId)
+    if (!parsed.success || descriptor?.configVersion !== instance.configVersion) return { issue: '对话插画模块的配置无效，请检查模块设置。' }
+    try {
+      const preset = selectedPreset(parsed.data, state.global.imagePresets ?? [])
+      return { config: parsed.data, preset, limits: drawingLimits(preset) }
+    } catch (cause) { return { issue: (cause as Error).message } }
+  })
+  if (!setup.preset) return <Dialog title="画一张" onClose={close}>
+    <p role="alert" className="error-box">{setup.issue}</p>
+    <div className="settings-inline-actions mt-2">
+      {source && <Button onClick={() => openSettings(source)}>配置{owner}模块</Button>}
+      <Button variant="secondary" onClick={() => openSettings({ kind: 'global', initialPage: 'module:illustration', createDrawingPreset: !state.global.imagePresets?.length })}>
+        {state.global.imagePresets?.length ? '管理绘图预设' : '新建绘图预设'}
+      </Button>
+    </div>
+  </Dialog>
+  return <DrawingEditor {...{ state, entity, instance, messageId, close, owner }} config={setup.config} preset={setup.preset} initialLimits={setup.limits} />
+}
+
+function DrawingEditor({ state, entity, instance, messageId, close, owner, config, preset, initialLimits }: Omit<IllustrationProps, 'source' | 'openSettings'> & {
+  owner: string; config: ReturnType<typeof illustrationConfig.parse>; preset: ReturnType<typeof selectedPreset>; initialLimits: ReturnType<typeof drawingLimits>
+}) {
   const [references, setReferences] = useState<SceneDraft['references']>([])
   const [target] = useState<ImageTarget>(() => ({ messageId, sessionId: state.session!.id, version: state.session!.version, instanceId: instance.instanceId, entityRevision: entity.revision, globalRevision: state.global.revision }))
-  const [{ preset, limits: initialLimits, issue }] = useState(() => {
-    try { const preset = selectedPreset(config, state.global.imagePresets ?? []); return { preset, limits: drawingLimits(preset), issue: '' } }
-    catch (cause) { return { preset: null, limits: null, issue: (cause as Error).message } }
-  })
   const [draftModelOverride, setDraftModelOverride] = useState('')
   const defaultDraftModel = state.global.models.find(p => p.id === (preset?.draftModelProfileId ?? state.session!.settings.modelProfileId))
   const draftModel = draftModelOverride ? state.global.models.find(p => p.id === draftModelOverride) : defaultDraftModel
@@ -72,7 +98,6 @@ export function IllustrationDialog({ state, entity, instance, messageId, close }
   const [earlierIds, setEarlierIds] = useState<string[]>([])
   const [material, setMaterial] = useState('')
   useEffect(() => {
-    if (!preset) return
     let active = true
     void window.drawing.draftSources(target).then(sources => {
       if (active) setDraftSources(sources)
@@ -80,12 +105,12 @@ export function IllustrationDialog({ state, entity, instance, messageId, close }
       if (active) setDraftSourceError(cause instanceof Error ? cause.message : '无法读取拟写上下文')
     })
     return () => { active = false }
-  }, [preset, target])
+  }, [target])
   const [frame, setFrame] = useState<DrawingFrame>({})
-  const limits = preset && references.length && preset.service !== 'comfy' && preset.capabilities?.followInput ? drawingLimits(preset, references.length) : initialLimits
+  const limits = references.length && preset.service !== 'comfy' && preset.capabilities?.followInput ? drawingLimits(preset, references.length) : initialLimits
   const [params, setParams] = useState<DrawingParams>({})
   const [canvasText, setCanvasText] = useState('')
-  const canvas = limits?.flexibleSize ? parseCanvas(canvasText, preset?.ratio) : null
+  const canvas = limits?.flexibleSize ? parseCanvas(canvasText) : null
   const [permanent, setPermanent] = useState(config.permanent), [extras, setExtras] = useState(config.extras), [chosen, choose] = useState<number[]>([])
   const [hint, setHint] = useState(''), [scene, setScene] = useState(''), [negative, setNegative] = useState('')
   const [sendReferenceImages, setSendReferenceImages] = useState(false)
@@ -111,8 +136,9 @@ export function IllustrationDialog({ state, entity, instance, messageId, close }
     (hint.trim() || material.trim()) && '补充内容', references.length > 0 && (sendReferenceImages ? '参考图名称和图片预览' : '参考图名称（不含图片）')].filter(Boolean).join('、')
   const options = { ...(canvas ? { size: canvas.size } : frame), negative, ...(Object.keys(params).length && { params }) }
   let invalid = ''
-  if (preset && !canvas?.error) try { resolveDrawingOptions(preset, options, references.length, 'manual') } catch (e) { invalid = (e as Error).message }
-  const canDraw = !!preset && !canvas?.error && !invalid && (scene.trim() || canDraft)
+  let effective: ReturnType<typeof resolveDrawingOptions> | undefined
+  if (!canvas?.error) try { effective = resolveDrawingOptions(preset, options, references.length, 'manual') } catch (e) { invalid = (e as Error).message }
+  const canDraw = !canvas?.error && !invalid && (scene.trim() || canDraft)
   const previewDraft = async () => {
     if (!draft || !canDraft) return
     setError(''); setBusy('draft')
@@ -134,13 +160,16 @@ export function IllustrationDialog({ state, entity, instance, messageId, close }
       close()
     } catch (cause) { setError((cause as Error).message) } finally { setBusy('') }
   }
-  if (!preset || !limits) return <Dialog title="画一张" onClose={close}>
-    <p role="alert" className="error-box">{issue}</p>
-    {!state.global.imagePresets?.length && <p className="hint mt-2">还没有绘图预设。请先在「全局设置 → 绘图预设」新建一份。</p>}
-  </Dialog>
   const destination = preset.service === 'comfy' || preset.service === 'webui' ? `127.0.0.1:${preset.port}`
     : preset.service === 'compatible' ? preset.baseUrl : imageServices[preset.service]
-  const model = preset.service === 'comfy' ? '' : preset.model
+  const model = preset.service === 'comfy' ? '工作流模型' : preset.model || '当前 Checkpoint'
+  const output = effective?.frame
+  const dimensions = output?.size ? `${output.size.width} × ${output.size.height}` : output?.tier || output?.ratio || '默认画幅'
+  const fields = effective ? drawingFields(preset, references.length) : []
+  const paramSummary = Object.entries(effective?.params ?? {}).map(([key, value]) => {
+    const layer = Object.hasOwn(params, key) ? '本次' : Object.hasOwn(config.params ?? {}, key) ? owner : '预设'
+    return `${fields.find(f => f.key === key)?.label ?? key}：${value}（${layer}）`
+  })
   const frameProps = { layer: '本次' as const, preset, limits, value: frame, set: setFrame }
   return <><Dialog title="画一张" onClose={() => void cancel()} footer={<>
     {(error || invalid) && <p role="alert" className="error-box">{error || invalid}</p>}
@@ -155,7 +184,11 @@ export function IllustrationDialog({ state, entity, instance, messageId, close }
     </div>
   </>}>
     <fieldset disabled={!!busy} className="grid gap-2 min-w-0">
-    <p className="hint break-all">{[preset.name, model, destination !== preset.name && destination].filter(Boolean).join(' · ')}</p>
+    <div className="hint break-all">
+      <p>{[preset.name, imageServices[preset.service], destination].filter((v, i, a) => a.indexOf(v) === i).join(' · ')}</p>
+      <p>{model}（{config.model ? `${owner}覆盖` : '预设'}）{effective && ` · ${dimensions}（${hasFrame(options) ? '本次覆盖' : hasFrame(config) ? `${owner}覆盖` : '预设'}）`}</p>
+      {!!paramSummary.length && <details><summary>生效参数 · {paramSummary.length} 项</summary>{paramSummary.map(item => <p key={item}>{item}</p>)}</details>}
+    </div>
     <label>画面描述<textarea value={scene} onChange={e => { setScene(e.target.value); setOriginal('') }} placeholder="留空时根据当前对话拟写" onKeyDown={e => {
       if (original && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.nativeEvent.isComposing && e.key.toLowerCase() === 'z') {
         e.preventDefault(); undoDraft()

@@ -322,7 +322,7 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
           <p className="warning-box">高风险：模型可修改文件和设置、联网或调用付费服务。命令行能以当前系统用户的权限执行任意命令，不限于工作目录。</p>
         </SettingsSection>}
         {page === 'local-data' && <LocalDataSettings draftImages={config.appearance?.background ? [...draftImages, config.appearance.background] : draftImages} />}
-        {modulePage && <ModuleSettings key={credentialReset} definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
+        {modulePage && <ModuleSettings key={credentialReset} createDrawingPreset={target.createDrawingPreset} definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
       </div>
       <footer className="settings-footer">
         <p className="settings-save-state">{busy ? '正在处理…' : configuringConnection ? '保存所有全局修改，留在此页继续配置' : page === 'local-data' ? dirty ? '其他页面有未保存的修改' : '' : moduleDirty ? '凭据尚未保存' : independent ? dirty ? '其他页面仍有未保存的修改，可直接保存全局设置' : '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}</p>

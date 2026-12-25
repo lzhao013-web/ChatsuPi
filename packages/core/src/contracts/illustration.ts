@@ -104,9 +104,9 @@ export function withDrawingModel(p: ImagePreset, model: string, catalog?: Illust
 }
 export function selectedPreset(config: IllustrationConfig, presets: ImagePreset[]) {
   const p = presets.find(x => x.id === config.presetId)
-  if (!p) throw new Error('请在「实体设置 → 模块装配 → 对话插画」选择有效的全局绘图预设。')
-  if (config.model && p.service === 'webui') throw new Error('WebUI 的 Checkpoint 由预设指定，请清空实体云端模型覆盖。')
-  if (config.model && p.service === 'comfy') throw new Error('ComfyUI 使用工作流指定的模型，请清空实体模型覆盖。')
+  if (!p) throw new Error('请在「对话插画」模块中选择有效的全局绘图预设。')
+  if (config.model && p.service === 'webui') throw new Error('WebUI 的 Checkpoint 由预设指定，请清空模块的云端模型覆盖。')
+  if (config.model && p.service === 'comfy') throw new Error('ComfyUI 使用工作流指定的模型，请清空模块的模型覆盖。')
   const preset = withDrawingModel(p, config.model, config.catalog)
   const effective = { ...preset, ...(hasFrame(config) && frameOf(config)), ...(config.params && { params: { ...preset.params, ...config.params } }) }
   resolveParams(effective)

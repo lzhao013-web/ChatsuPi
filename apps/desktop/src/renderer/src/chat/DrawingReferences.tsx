@@ -22,7 +22,8 @@ function candidates(state: ChatState, entity: Entity) {
   const session = state.session!
   const context = state.memberViews?.[entity.id]?.context ?? session.context
   const hidden = new Set(context.hiddenMessages)
-  const enabled = new Set(context.entries.flatMap(entry => entry.enabled && entry.source.kind === 'message' ? [entry.source.messageId] : []))
+  // 公共消息的参与开关在会话中，离场期间不可见的消息按原作者过滤。
+  const enabled = new Set(session.context.entries.flatMap(entry => entry.enabled && entry.source.kind === 'message' ? [entry.source.messageId] : []))
   const messages = new Map(session.messages.map((message, i) => [message.id, { message, number: i + 1, count: 0 }]))
   const pictures = (state.illustrations ?? []).flatMap(picture => {
     const row = messages.get(picture.messageId)
@@ -50,7 +51,8 @@ export function DrawingReferences({ state, entity, limits, selected, change }: {
       setQuery(''); setImports([image, ...imports]); change([...selected, image])
     } catch (cause) { setError((cause as Error).message) } finally { setImporting(false) }
   }
-  const groups: [string, ImageLibrary][] = [['本次导入', imports], ['实体素材', assets], ['会话插画', pictures]]
+  const member = state.scenes.find(s => s.id === state.session?.scene?.id)?.memberIds.includes(entity.id)
+  const groups: [string, ImageLibrary][] = [['本次导入', imports], [member ? '成员素材' : '实体素材', assets], ['会话插画', pictures]]
   const matches = open ? groups.map(([name, items]) => ({ name, items: filterImages(items, query) })).filter(group => group.items.length) : []
   return <div className="grid gap-2 min-w-0">
     <div className="settings-inline-actions">
@@ -75,7 +77,7 @@ export function DrawingReferences({ state, entity, limits, selected, change }: {
           <FileInputButton label="导入参考图" buttonLabel={importing ? '正在导入…' : '导入参考图'} accept="image/png,image/jpeg" disabled={full || importing} onFile={file => void importFile(file)} />
         </div>
         {error && <p className="error-box" role="alert">{error}</p>}
-        {(restricted || !assets.length) && <p className="hint">{restricted && '部分素材未开放「绘图参考」。'}在「实体设置 → 外观 → 图片素材」展开素材用途，勾选「绘图参考」后即可选用。</p>}
+        {(restricted || !assets.length) && <p className="hint">{restricted && '部分素材未开放「绘图参考」。'}在「{member ? `场景设置 → ${entity.name} → 成员图片素材` : '实体设置 → 外观 → 图片素材'}」展开素材用途，勾选「绘图参考」后即可选用。</p>}
         {!matches.length && <p className="hint">{query.trim() ? '没有匹配的参考图。' : '暂无可用参考图。'}</p>}
         {matches.map(group => <SettingsSection key={group.name} title={group.name}>
           {group.items.map(({ id, name }) => {

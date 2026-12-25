@@ -85,7 +85,7 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
       source={sources?.get(editor.target.instanceId)} openSettings={setEditor}
       replacing={replySpeech.clips.some((clip) => clip.messageId === editor.target.messageId && session.messages.some((message) => message.id === clip.messageId && speechVersion(message) === clip.versionKey))}
       close={() => setEditor(null)} />}
-    {editor.kind === 'illustration' && session?.id === editor.sessionId && drawing && author && <IllustrationDialog
+    {editor.kind === 'illustration' && session?.id === editor.sessionId && drawing && author && <IllustrationDialog source={sources?.get(drawing.instanceId)} openSettings={setEditor}
       messageId={editor.messageId} instance={drawing} entity={author} state={state} close={() => setEditor(null)} />}
     {editor.kind === 'invite' && <InviteMembers session={editor.session} state={state} save={perform} close={() => setEditor(null)} />}
     {(editor.kind === 'entity' || editor.kind === 'global' || editor.kind === 'session-settings' || editor.kind === 'scene-settings' || editor.kind === 'new-scene') && <SettingsWorkspace initial={editor} state={state} save={perform}

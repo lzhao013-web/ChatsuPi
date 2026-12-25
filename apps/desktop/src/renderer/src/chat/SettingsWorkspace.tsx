@@ -6,6 +6,7 @@ import { useConfirm } from '../components/ui/confirm-dialog'
 import { Dialog } from '../components/ui/dialog'
 import { PaneContext, SettingsDialog, type PaneControls, type PaneStatus } from '../components/ui/settings-dialog'
 import { EntityAvatar } from './Appearance'
+import { ManageDrawingPresets } from './IllustrationFields'
 import { EntityEditor } from './EntityEditor'
 import { GlobalSettings } from './GlobalSettings'
 import { SceneEditor } from './SceneEditor'
@@ -205,6 +206,9 @@ function Workspace({ initial, state, save, close, returnLabel, remove, deleteSce
         const entity = entities.get(route.entity.id)!
         body = <EntityEditor {...props} target={route} entity={entity} remove={remove && (() => setDeleting({ kind: 'entity', entity, sessions: state.sessions.filter(s => s.sceneId === entity.id) }))} />
       } else if (route.kind === 'scene-settings' || route.kind === 'new-scene') body = <SceneEditor {...props} editor={route} deleteScene={deleteScene} />
+      if (route.kind === 'entity' || route.kind === 'scene-settings' || route.kind === 'new-scene') {
+        body = <ManageDrawingPresets.Provider value={createDrawingPreset => void navigate({ kind: 'global', initialPage: 'module:illustration', createDrawingPreset }, true)}>{body}</ManageDrawingPresets.Provider>
+      }
       return <PaneContext.Provider key={key} value={{ active: active === key, controls, close: scope.close, report: value => setStatuses(prev => ({ ...prev, [key]: value })) }}>{body}</PaneContext.Provider>
     })}
   </SettingsDialog>

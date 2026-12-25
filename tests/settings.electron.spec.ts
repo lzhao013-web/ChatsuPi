@@ -425,6 +425,93 @@ test('清理过期图片保护设置草稿、近期导入和未知文件，回�
   expect((await load()).global.appearance?.background + '.png').toBe(draft)
 })
 
+test('成员独立装配的插画错误与凭据提示直达实际配置，使用中的预设不能删除', async () => {
+  const first = await command({ type: 'entity.create', name: '画师', presetId: null })
+  const other = await command({ type: 'entity.create', name: '旅人', presetId: null })
+  if (first.kind !== 'entity' || other.kind !== 'entity') throw new Error('未创建实体')
+  const { global, modules } = await load()
+  const connection = { id: randomUUID(), name: '画师专用连接', kind: 'openai-compatible' as const, baseUrl: 'http://127.0.0.1:12346/v1' }
+  const model = { id: randomUUID(), name: '画师专用模型', connectionId: connection.id, modelId: 'special', temperature: null, maxTokens: 256 }
+  await command({ type: 'global.save', config: { ...global, connections: [...global.connections, connection], models: [...global.models, model] } })
+  const mod = modules.find(m => m.moduleId === 'illustration')!
+  const drawing = { instanceId: randomUUID(), moduleId: mod.moduleId, name: '画师插画', configVersion: mod.configVersion, enabled: true, config: mod.defaultConfig }
+  const made = await command({ type: 'scene.create', name: '画廊', background: '', memberIds: [first.id, other.id], options: { members: { [first.id]: { modelProfileId: model.id, instances: [drawing] } } } })
+  if (made.kind !== 'session') throw new Error('未创建场景')
+  await command({ type: 'session.rename', sessionId: made.id, title: '画室会话' })
+  await command({ type: 'message.insert', sessionId: made.id, version: (await load(made.id)).session!.version, role: 'assistant', speakerId: first.id, text: '雨后街道' })
+  await page.reload(); await openSession(page, '画室会话')
+  await page.getByRole('button', { name: '消息操作', exact: true }).press('Enter')
+  await page.getByRole('button', { name: '画一张', exact: true }).click()
+  await page.getByRole('dialog', { name: '画一张' }).getByRole('button', { name: '配置成员模块' }).click()
+  await expect(page.getByRole('region', { name: '配置：画师插画' })).toBeVisible()
+  await page.getByRole('button', { name: '返回成员设置' }).click()
+  await page.getByRole('button', { name: '去配置凭据' }).click()
+  await expect(page.getByRole('heading', { name: connection.name, exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('combobox', { name: '成员发言模型' })).toHaveValue(model.id)
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '缺少模型凭据' }).click()
+  await page.getByRole('button', { name: '配置模型连接' }).click()
+  await expect(page.getByRole('heading', { name: connection.name, exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '缺少模型凭据' }).click()
+  await page.getByRole('button', { name: '配置成员模块' }).press('Enter')
+  const prompt = page.getByRole('textbox', { name: '常驻提示词', exact: true })
+  await prompt.fill('保留水彩草稿')
+  await page.getByRole('button', { name: '新建绘图预设' }).click()
+  await page.getByRole('dialog', { name: '选择绘图服务' }).getByRole('button', { name: /WebUI/ }).click()
+  await page.getByLabel('预设名称').fill('本机画室')
+  await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(prompt).toHaveValue('保留水彩草稿')
+  await page.getByRole('combobox', { name: '绘图预设', exact: true }).selectOption({ label: '本机画室' })
+  await page.keyboard.press('Control+s')
+  await expect.poll(async () => (await load(made.id)).scenes.find(s => s.name === '画廊')?.options?.members?.[first.id]?.instances?.[0].config.permanent).toBe('保留水彩草稿')
+  await page.getByRole('button', { name: '管理绘图预设' }).click()
+  await expect(page.getByRole('textbox', { name: '预设名称' })).toHaveValue('本机画室')
+  await expect(page.getByRole('button', { name: '移除预设' })).toBeDisabled()
+  await expect(page.getByText(/场景「画廊」.*画师/)).toBeVisible()
+  const config = (await load()).global
+  await expect(command({ type: 'global.save', config: { ...config, imagePresets: [] } })).rejects.toThrow('画师')
+})
+
+test('切换发言成员后，按原作者的独立装配绘图并从公共消息选择插画', async () => {
+  const first = await command({ type: 'entity.create', name: '画师', presetId: null })
+  const second = await command({ type: 'entity.create', name: '访客', presetId: null })
+  if (first.kind !== 'entity' || second.kind !== 'entity') throw new Error('未创建实体')
+  const { global, modules } = await load(), presetId = randomUUID()
+  await command({ type: 'global.save', config: { ...global, imagePresets: [{ id: presetId, name: '云画室', service: 'seedream', model: 'doubao-seedream-5-5-261028', tier: '1.5K' }] } })
+  await page.evaluate(() => window.drawing.saveKey('seedream', 'synthetic-key'))
+  await app.evaluate(({ nativeImage }) => {
+    const png = nativeImage.createFromBitmap(Buffer.alloc(64, 255), { width: 4, height: 4 }).toPNG()
+    globalThis.fetch = async url => {
+      if (String(url) !== 'https://ark.cn-beijing.volces.com/api/v3/images/generations') throw new Error('非预期的接口')
+      return Response.json({ data: [{ b64_json: png.toString('base64') }] })
+    }
+  })
+  const mod = modules.find(m => m.moduleId === 'illustration')!
+  const drawing = { instanceId: randomUUID(), moduleId: mod.moduleId, name: '绘图', configVersion: mod.configVersion, enabled: true, config: { ...mod.defaultConfig, presetId, ratio: '3:2' } }
+  const room = await command({ type: 'scene.create', name: '画廊', background: '', memberIds: [first.id, second.id], options: { members: { [first.id]: { instances: [drawing] } } } })
+  if (room.kind !== 'session') throw new Error('未创建会话')
+  const sessionId = room.id, version = async () => (await load(sessionId)).session!.version
+  await command({ type: 'session.rename', sessionId, title: '画室' })
+  await command({ type: 'message.insert', sessionId, version: await version(), role: 'assistant', speakerId: first.id, text: '山谷' })
+  await command({ type: 'session.speaker', sessionId, version: await version(), speakerId: second.id })
+  await page.reload(); await openSession(page, '画室')
+  const draw = async () => {
+    await page.getByRole('button', { name: '消息操作', exact: true }).press('Enter')
+    await page.getByRole('button', { name: '画一张', exact: true }).click()
+  }
+  await draw()
+  const panel = page.getByRole('dialog', { name: '画一张' })
+  await expect(panel).toContainText('3:2（成员覆盖）')
+  await panel.getByLabel('画面描述', { exact: true }).fill('山谷')
+  await panel.getByRole('button', { name: '生成插画' }).click()
+  await expect(page.getByRole('img', { name: '本次对话生成的插画' })).toBeVisible()
+  await draw()
+  await panel.getByRole('button', { name: '选择参考图' }).click()
+  await expect(page.getByRole('checkbox', { name: '第 1 条消息 · 图 1' })).toBeVisible()
+})
+
 test('实验性模块默认不在添加列表，保存偏好后可添加，再隐藏仍可编辑', async () => {
   const entity = '实验模块测试实体'
   await command({ type: 'entity.create', name: entity, presetId: 'assistant' })

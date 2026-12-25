@@ -1,3 +1,4 @@
+import { drawingPresetIds, drawingPresetUsers } from '../shared/drawing-references'
 import { waveDuration } from './speech/audio'
 import type { ChatCommand } from '@chatsupi/core/chat-contracts'
 import type { ChatStore } from '@chatsupi/core/chat-store'
@@ -12,6 +13,8 @@ export function validateMediaReferences(command: ChatCommand, chat: ChatStore, i
     for (const id of appearanceImageIds(options?.appearance)) images.assertExists(id)
     for (const asset of options?.imageLibrary ?? []) images.assertExists(asset.id)
     const global = chat.configs.global(), voices = global.voiceLibrary ?? []
+    const drawingModules = [...options?.instances ?? [], ...Object.values(options?.members ?? {}).flatMap(m => m.instances ?? [])]
+    if (drawingPresetIds(drawingModules).some(id => !global.imagePresets?.some(p => p.id === id))) throw new Error('场景或成员使用的绘图预设已不存在，请重新选择。')
     for (const profile of Object.values(options?.members ?? {})) {
       if (profile.avatar) images.assertExists(profile.avatar)
       if (profile.portrait) images.assertExists(profile.portrait)
@@ -35,14 +38,23 @@ export function validateMediaReferences(command: ChatCommand, chat: ChatStore, i
       waveDuration(wav, true)
     }
   }
-  const voiceModules = command.type === 'entity.save' ? command.instances : command.type === 'preset.save' ? command.content.modules : undefined
-  if (voiceModules) {
+  const modules = command.type === 'entity.save' ? command.instances : command.type === 'preset.save' ? command.content.modules : undefined
+  if (modules) {
     const global = chat.configs.global(), voices = new Set(global.voiceLibrary?.map(({ id }) => id))
-    if (speechPresetBindings(voiceModules).some(id => !global.speechPresets?.some(p => p.id === id))) throw new Error('所选语音预设已不存在，请重新选择。')
-    if (speechVoiceBindings(voiceModules, '').some(({ voiceId }) => !voices.has(voiceId))) throw new Error('所选音色已不存在，请重新选择。')
+    if (drawingPresetIds(modules).some(id => !global.imagePresets?.some(p => p.id === id))) throw new Error('所选绘图预设已不存在，请重新选择。')
+    if (speechPresetBindings(modules).some(id => !global.speechPresets?.some(p => p.id === id))) throw new Error('所选语音预设已不存在，请重新选择。')
+    if (speechVoiceBindings(modules, '').some(({ voiceId }) => !voices.has(voiceId))) throw new Error('所选音色已不存在，请重新选择。')
   }
   if (command.type === 'global.save') {
     const global = chat.configs.global(), previous = global.voiceLibrary ?? [], next = command.config.voiceLibrary ?? []
+    const removedDrawings = global.imagePresets?.filter(p => !command.config.imagePresets?.some(n => n.id === p.id)) ?? []
+    if (removedDrawings.length) {
+      const catalog = { entities: chat.entities(), scenes: chat.scenes.groups(), presets: chat.configs.presets().presets }
+      for (const preset of removedDrawings) {
+        const owners = drawingPresetUsers(catalog, preset.id)
+        if (owners.length) throw new Error(`绘图预设「${preset.name}」仍被使用，请先更换或取消引用：${owners.join('、')}`)
+      }
+    }
     const removed = global.speechPresets?.filter(p => !command.config.speechPresets?.some(n => n.id === p.id)) ?? []
     const removedVoices = new Set(previous.filter(({ id }) => !next.some((voice) => voice.id === id)).map(({ id }) => id))
     if (removed.length || removedVoices.size) {
