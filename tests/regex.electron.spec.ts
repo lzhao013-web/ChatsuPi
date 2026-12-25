@@ -10,6 +10,7 @@ import type { RegexRule } from '@chatsupi/core/regex-contracts'
 import { configureModel } from './fixtures/global-config'
 import { openEntityModules } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
+import { captureWindow } from './fixtures/capture-window'
 
 let app: ElectronApplication, page: Page, profile: string, sessionId: string, instanceId: string
 let server: ReturnType<typeof createServer>, release: (() => void) | undefined, hold: boolean
@@ -198,6 +199,59 @@ test('可从通用表单编辑排序并测试捕获组，测试不写入会话',
   await page.getByRole('button', { name: '保存实体', exact: true }).click()
   const state = await load(), instance = state.entities.find((item) => item.id === state.session!.entityId)!.instances.find((item) => item.instanceId === instanceId)!
   expect((instance.config.rules as RegexRule[])[3].name).toBe('组替换')
+})
+
+test('百条正则按原序号筛选，收起不丢草稿，测试仍应用完整处理链', async () => {
+  await editRules(rules => [...rules, ...Array.from({ length: 94 }, (_, i) => rule(`批量 ${i}`, `匹配${i}`, '无', 'context')),
+    { ...rule('错误样例', '[', '', 'both'), enabled: false }, rule('改写正文', '正文', '完成', 'display')])
+  await openEntityModules(page, '正则实体')
+  await page.getByRole('button', { name: '配置正则处理' }).click()
+  const list = page.getByRole('region', { name: '正则规则', exact: true })
+  const row = (n: number) => list.getByRole('region', { name: `规则 #${n}`, exact: true })
+  const search = list.getByRole('searchbox')
+  await expect(list.getByLabel('表达式', { exact: true })).toHaveCount(0)
+  await expect(list.getByRole('button', { name: '添加规则' })).toBeDisabled()
+  await expect(row(99)).toContainText('表达式或标志无效')
+  await captureWindow(app, test.info().outputPath('regex-list.png'))
+  await row(100).getByRole('button', { name: '规则操作' }).press('Enter')
+  await expect(list.getByRole('button', { name: '复制规则' })).toBeDisabled()
+  await list.getByRole('button', { name: '删除规则' }).press('Escape')
+  await list.getByRole('combobox', { name: '筛选作用范围' }).selectOption('display')
+  await search.fill('完成')
+  await expect(row(100)).toBeVisible()
+  await expect(row(3)).toHaveCount(0)
+  await expect(list.getByRole('button', { name: /上移规则/ })).toHaveCount(0)
+  await row(100).getByRole('button', { name: /编辑规则/ }).press('Enter')
+  await row(100).getByLabel('替换文本').fill('已改')
+  await expect(row(100).getByLabel('替换文本')).toBeFocused()
+  await row(100).getByRole('button', { name: /编辑规则/ }).press('Enter')
+  await expect(row(100)).toHaveCount(0)
+  await search.fill('已改')
+  await expect(row(100)).toContainText('正文 → 已改')
+  await page.getByText('测试规则 · 处理前后预览', { exact: true }).click()
+  await page.getByLabel('测试原文').fill('<content>极其正文</content>')
+  await page.getByRole('button', { name: '测试规则', exact: true }).click()
+  await expect(page.getByLabel('处理后文本')).toHaveValue('已改')
+  await list.getByRole('button', { name: '清除筛选' }).click()
+  await list.getByRole('button', { name: '异常 1' }).click()
+  await row(99).getByRole('button', { name: '规则操作' }).click()
+  await list.getByRole('button', { name: '删除规则' }).click()
+  await list.getByRole('button', { name: '清除筛选' }).click()
+  await search.fill('正文')
+  await row(99).getByRole('button', { name: '规则操作' }).click()
+  await list.getByRole('button', { name: '复制规则' }).click()
+  await expect(row(100).getByLabel('规则名称')).toBeFocused()
+  await expect(row(100).getByLabel('启用规则')).not.toBeChecked()
+  await page.setViewportSize({ width: 480, height: 720 })
+  await row(100).getByLabel('替换文本').fill('仅副本')
+  await expect(row(100).getByLabel('替换文本')).toBeInViewport()
+  expect(await list.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('regex-edit.png'))
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  await expect(page.getByRole('button', { name: '保存实体', exact: true })).toHaveCount(0)
+  const saved = (await load()).currentEntity!.instances.find(i => i.instanceId === instanceId)!.config.rules as RegexRule[]
+  expect(saved.slice(-2).map(r => [r.replacement, r.enabled])).toEqual([['已改', true], ['仅副本', false]])
+  expect(new Set(saved.map(r => r.id)).size).toBe(100)
 })
 
 test('错误规则显示原文和错误，发送规则错误会阻止请求而不改写记录', async () => {

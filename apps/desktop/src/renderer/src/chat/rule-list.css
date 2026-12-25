@@ -1,0 +1,32 @@
+.rule-list, .rule-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-controls); min-width: 0; }
+.rule-list .module-list-field-head { flex-wrap: wrap; }
+.rule-filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+.rule-filters .ui-search { min-width: 0; flex: 1 1 14rem; }
+.rule-filters > select { width: auto; max-width: 100%; font-size: var(--ui-small); }
+.rule-row + .rule-row { border-top: 1px solid var(--border-subtle); }
+.rule-head, .rule-toggle { display: flex; align-items: center; gap: 8px; }
+.rule-toggle { flex: 1; min-width: 0; padding: 9px 6px; border-radius: var(--radius-control); text-align: start; }
+.rule-toggle:hover { background: var(--surface-muted); }
+.rule-toggle[aria-expanded=true] { color: var(--primary-soft-foreground); background: var(--primary-soft); }
+.rule-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.rule-toggle > svg { flex: none; }
+.rule-toggle[aria-expanded=true] > svg { transform: rotate(90deg); }
+.rule-summary { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 2px; line-height: 1.45; }
+.rule-summary :is(small, strong) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rule-summary strong { font-size: var(--ui-body); font-weight: 600; }
+.rule-summary small, .rule-summary strong span { color: var(--muted-foreground); font-size: var(--ui-meta); font-variant-numeric: tabular-nums; }
+.rule-issue { color: var(--warning); font-size: var(--ui-meta); overflow-wrap: anywhere; }
+.rule-head { scroll-margin-top: 60px; }
+.rule-head .settings-switch { margin-inline: 6px; }
+.rule-order button[aria-disabled=true] { opacity: .45; background: transparent; cursor: default; }
+.rule-actions > button { width: 100%; }
+.rule-actions > button:not(.danger-button):is(:hover, :focus-visible) { background: var(--surface-muted); }
+.rule-editor { padding: 12px 6px 16px 28px; }
+.rule-editor > label, .regex-options label { display: grid; gap: 4px; min-width: 0; }
+.rule-editor :is(input, select, textarea) { min-width: 0; }
+@container (max-width: 430px) {
+  .rule-head { flex-wrap: wrap; gap: 0; padding-bottom: 6px; }
+  .rule-toggle { flex-basis: 100%; }
+  .rule-head .module-list-item-actions { margin-left: auto; }
+  .rule-editor { padding-inline: 2px; }
+}

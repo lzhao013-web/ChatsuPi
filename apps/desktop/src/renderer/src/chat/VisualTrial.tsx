@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { contentRefKey, type ContentItem, type ContentResult } from '@chatsupi/core/entity-content'
-import { evaluateVisuals, operatorLabels, visualKeys, visualLabels, visualOptions, visualReferences, type VisualLook, type VisualTrialData } from '@chatsupi/core/visuals'
+import { evaluateVisuals, visualLabels, visualReferences, type VisualDesign, type VisualTrialData } from '@chatsupi/core/visuals'
 import { LookSample } from './VisualLook'
+import { visualSummary } from './visual-summary'
 
 function sample(item: ContentItem, text: string): ContentResult {
   switch (item.kind) {
@@ -12,18 +13,39 @@ function sample(item: ContentItem, text: string): ContentResult {
   }
   return { issue: '请提供模拟值' }
 }
-function describe(look: VisualLook, library: VisualTrialData['library']) {
-  return visualKeys.flatMap(key => {
-    if (look[key] === undefined) return []
-    const value = key === 'background' || key === 'portrait' ? library.find(a => a.id === look[key]?.$image)?.name ?? '素材不可用'
-      : key === 'palette' ? Object.values(look.palette ?? {}).join(' / ')
-      : Object.entries(visualOptions[key]).find(([id]) => id === look[key])?.[1]
-    return [`${visualLabels[key]}：${value}`]
-  }).join(' · ')
+
+export function trialValues(rule: VisualDesign['rules'][number]) {
+  const next: Record<string, string> = {}
+  for (const { ref, op, value } of rule.when) {
+    const key = contentRefKey(ref), negative = op === 'ne' || op === 'notContains'
+    next[key] = typeof value === 'number' ? String(value + (op === 'lt' ? -1 : op === 'gt' || negative ? 1 : 0))
+      : typeof value === 'boolean' ? String(negative ? !value : value) : negative ? (value ? '' : '其他') : value
+  }
+  return next
 }
 
-export function VisualTrial({ design, fields, library, appearance, notices }: VisualTrialData) {
+export function VisualTrial(data: VisualTrialData) {
+  const { design, fields, library, notices } = data
   const [values, set] = useState<Record<string, string>>({})
+  const describe = visualSummary(design, fields, library)
+  return <VisualSimulation {...data} values={values} set={set}>
+    <strong>试演视觉联动</strong>
+    {notices?.map((text, i) => <p key={i} className="warning-box">{text}</p>)}
+    {design.rules.map((rule, i) => {
+      const { summary, detail } = describe.rule(rule)
+      return <div key={i} className="visual-rule-summary">
+        <strong>{i + 1}. {rule.name}{rule.enabled === false && '（已停用）'}</strong>
+        <span>{summary}</span>
+        <span className="hint">{detail}</span>
+        {rule.enabled !== false && !!rule.when.length && <button type="button" className="text-button justify-self-start" onClick={() => set(trialValues(rule))}>试演「{rule.name}」</button>}
+      </div>
+    })}
+  </VisualSimulation>
+}
+
+export function VisualSimulation({ design, fields, library, appearance, values, set, children }: VisualTrialData & {
+  values: Record<string, string>; set: (values: Record<string, string>) => void; children?: ReactNode
+}) {
   const refs = new Set(visualReferences(design).map(contentRefKey))
   const inputs = new Map(fields.filter(item => refs.has(contentRefKey(item.ref))).map(item => [contentRefKey(item.ref), item]))
   const result = evaluateVisuals(design, library, ref => {
@@ -32,27 +54,8 @@ export function VisualTrial({ design, fields, library, appearance, notices }: Vi
     return values[key] === undefined ? { issue: '尚未模拟' } : sample(field, values[key])
   })
   return <section className="visual-trial" aria-label="试演视觉联动">
-    <strong>试演视觉联动</strong>
-    {notices?.map((text, i) => <p key={i} className="warning-box">{text}</p>)}
-    {notices && design.rules.map((rule, i) => {
-      const conditions = rule.when.map(({ ref, op, value }) => `${inputs.get(contentRefKey(ref))?.label ?? ref.key} ${operatorLabels[op]} ${typeof value === 'boolean' ? value ? '是' : '否' : value}`)
-      const scene = design.scenes.find(s => s.name === rule.scene)
-      return <div key={i} className="visual-rule-summary">
-        <strong>{i + 1}. {rule.name}{rule.enabled === false && '（已停用）'}</strong>
-        <span>{conditions.join('，且 ') || '始终生效'}{scene && ` → ${scene.name}`}</span>
-        <span className="hint">{describe({ ...scene?.set, ...rule.set }, library)}</span>
-      </div>
-    })}
-    <p className="hint">仅模拟，不改会话、不请求模型。实际立绘位置和可见性取决于实体外观与窗口宽度。</p>
-    <div className="flex flex-wrap gap-2">{design.rules.map((rule, i) => rule.enabled !== false && !!rule.when.length && <button key={i} type="button" className="text-button" onClick={() => {
-      const next: Record<string, string> = {}
-      for (const { ref, op, value } of rule.when) {
-        const key = contentRefKey(ref), negative = op === 'ne' || op === 'notContains'
-        next[key] = typeof value === 'number' ? String(value + (op === 'lt' ? -1 : op === 'gt' || negative ? 1 : 0))
-          : typeof value === 'boolean' ? String(negative ? !value : value) : negative ? (value ? '' : '其他') : value
-      }
-      set(next)
-    }}>试演「{rule.name}」</button>)}</div>
+    {children}
+    <p className="hint">按完整规则顺序模拟，不改会话、不请求模型。实际立绘位置和可见性取决于实体外观与窗口宽度。</p>
     <div className="look-fields">{Array.from(inputs, ([key, item]) => {
       const update = (value: string) => set({ ...values, [key]: value })
       return <label key={key}>{item.label}{item.kind === 'boolean' ? <select value={values[key] ?? ''} onChange={e => update(e.target.value)}>

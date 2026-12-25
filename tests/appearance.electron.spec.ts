@@ -56,6 +56,15 @@ async function importFile(path: string) {
   return page.evaluate((bytes) => window.chatsupiImages.importImage(new Uint8Array(bytes)), [...await readFile(path)])
 }
 
+async function importDarkWallpaper() {
+  return page.evaluate(async () => {
+    const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 64
+    const ctx = canvas.getContext('2d')!; ctx.fillStyle = '#141828'; ctx.fillRect(0, 0, 64, 64)
+    const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (char) => char.charCodeAt(0))
+    return window.chatsupiImages.importImage(bytes)
+  })
+}
+
 test.beforeEach(async () => {
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-appearance-')); sources = join(profile, 'originals'); await mkdir(sources)
   requests = []
@@ -199,12 +208,7 @@ test('外观调色独立于明暗，浅深色实时预览，保存后覆盖工�
   await expect(pin).toHaveCSS('color', interfaceAccent)
   await page.keyboard.press('Escape')
   expect((await load()).global.appearance?.palette).toEqual({ accent: '#8b4e90', base: '#cfe0da' })
-  const darkWallpaper = await page.evaluate(async () => {
-    const canvas = document.createElement('canvas'); canvas.width = 64; canvas.height = 64
-    const ctx = canvas.getContext('2d')!; ctx.fillStyle = '#141828'; ctx.fillRect(0, 0, 64, 64)
-    const bytes = Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (char) => char.charCodeAt(0))
-    return window.chatsupiImages.importImage(bytes)
-  })
+  const darkWallpaper = await importDarkWallpaper()
   const { global } = await load()
   await command({ type: 'global.save', config: { ...global, appearance: { ...global.appearance, background: darkWallpaper } } })
   await page.reload()
@@ -367,6 +371,71 @@ test('视觉联动：批量管理素材，手动替换与固定独立于模块�
   const other = await command({ type: 'session.create', entityId: entity.id }); if (other.kind !== 'session') throw new Error('未创建单聊')
   expect((await load(other.id)).session!.settings.visualPins).toBeUndefined()
   expect((await load(sessionId)).session!.settings.visualPins).toEqual(pins)
+})
+
+test('视觉联动：多方案改名不串引用，筛选复制规则后按全表优先级试演', async () => {
+  const initial = await load(), entity = projectEntity(initial)
+  const background = await importDarkWallpaper()
+  await command({ type: 'global.save', config: { ...initial.global, appearance: { theme: 'light', background } } })
+  const design = {
+    scenes: [{ name: '雨', set: { effect: 'rain' } }, { name: '黄昏', set: { effect: 'lights' } }],
+    rules: [{ name: '优先', when: [], scene: '雨', set: {} }, ...Array.from({ length: 35 }, (_, i) => ({
+      name: `夜间 ${i}`, scene: '黄昏', set: { transition: 'slow' }, enabled: i === 34,
+      when: i === 0 ? [{ ref: { source: 'entity', key: '旧字段' }, op: 'eq', value: '晴' }] : [],
+    }))],
+  }
+  entity.instances.push({ instanceId: randomUUID(), moduleId: 'visual-link', name: '视觉联动', configVersion: 1, enabled: true, config: { design } })
+  await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  await page.reload(); await openSession(page, initial.sessions.find(s => s.entityId === entity.id)!.title)
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await openEntitySettings(page); await page.getByRole('tab', { name: '模块装配' }).click()
+  await button('配置视觉联动').click()
+  const scene = page.getByRole('region', { name: '方案 #2' })
+  const rule = page.getByRole('region', { name: '规则 #36', exact: true })
+  await expect(page.getByRole('dialog')).toHaveAttribute('data-theme', 'dark')
+  await expect(scene).toContainText('35 条引用')
+  await button('异常 1').click()
+  await expect(page.getByRole('region', { name: '规则 #2', exact: true })).toContainText('旧字段需重新绑定')
+  await page.getByText('旧字段需重新绑定', { exact: true }).scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('visual-issues.png'))
+  await button('清除筛选').click()
+  await expect(page.getByLabel('方案名称', { exact: true })).toHaveCount(0)
+  await scene.getByRole('button', { name: /编辑方案/ }).press('Enter')
+  await scene.getByLabel('方案名称').fill('雨')
+  await expect(scene).toContainText('重名')
+  await scene.getByLabel('方案名称').fill('雨夜')
+  await scene.getByRole('button', { name: '方案操作' }).click()
+  await expect(button('删除方案')).toBeDisabled()
+  await button('复制方案').press('Enter')
+  await expect(page.getByLabel('方案名称', { exact: true })).toBeFocused()
+  await page.getByRole('combobox', { name: '特效', exact: true }).selectOption('snow')
+  await page.getByRole('searchbox', { name: '筛选联动规则' }).fill('雨夜')
+  await button('启用 2').click()
+  await expect(rule).toContainText('浮光')
+  await expect(page.getByRole('region', { name: '规则 #1', exact: true })).toHaveCount(0)
+  await button('试演「夜间 34」').click()
+  const trial = page.getByRole('region', { name: '试演视觉联动' })
+  await expect(trial).toBeInViewport()
+  await expect(trial).toContainText('特效：优先')
+  await expect(trial).toContainText('过渡：夜间 34')
+  await page.setViewportSize({ width: 480, height: 720 })
+  await rule.getByRole('button', { name: '规则操作' }).click()
+  await button('复制规则').press('Enter')
+  const copy = page.getByRole('region', { name: '规则 #37', exact: true })
+  await expect(copy.getByLabel('规则名称', { exact: true })).toBeFocused()
+  await expect(copy.getByLabel('启用规则')).not.toBeChecked()
+  await copy.getByLabel('规则名称', { exact: true }).fill('深夜')
+  await copy.getByRole('button', { name: '上移规则 #37' }).press('Enter')
+  await expect(rule.getByLabel('规则名称', { exact: true })).toHaveValue('深夜')
+  await expect(rule.getByRole('button', { name: '上移规则 #36' })).toBeFocused()
+  expect(await rule.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('visual-rules-narrow.png'))
+  await button('保存实体').click(); await expect(button('保存实体')).toHaveCount(0)
+  const saved = projectEntity(await load()).instances.find(i => i.moduleId === 'visual-link')!.config.design as typeof design
+  expect(saved.rules[0].scene).toBe('雨')
+  expect(saved.rules.slice(1).every(r => r.scene === '雨夜')).toBe(true)
+  expect(saved.scenes.map(s => s.set.effect)).toEqual(['rain', 'lights', 'snow'])
+  expect(saved.rules[35]).toMatchObject({ name: '深夜', enabled: false })
 })
 
 test('视觉联动：手动装配、试演、单聊纳入、停用与多人隔离', async () => {

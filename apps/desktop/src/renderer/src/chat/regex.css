@@ -2,5 +2,5 @@
 .regex-original-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .regex-reply { min-width: 0; }
 .regex-reply > .reply-activity { margin-top: 8px; margin-bottom: 0; }
-.module-list-item[aria-label^='规则'] { display: grid; gap: 8px; min-width: 0; }
-.module-list-item[aria-label^='规则'] label { min-width: 0; }
+.regex-options { display: grid; gap: var(--gap-controls); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.regex-options select { width: 100%; }
