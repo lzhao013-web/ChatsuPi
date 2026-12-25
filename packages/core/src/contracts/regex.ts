@@ -9,9 +9,12 @@ export type RegexRule = z.infer<typeof regexRuleSchema>
 export const regexRulesSchema = z.array(regexRuleSchema).max(100).refine((rules) => new Set(rules.map((rule) => rule.id)).size === rules.length, '正则规则 ID 重复')
 export const runtimeRegexRuleSchema = regexRuleSchema.safeExtend({ origin: z.string().max(240) })
 export type RuntimeRegexRule = z.infer<typeof runtimeRegexRuleSchema>
+export const regexInputLimit = 262144
+export const regexOutputLimit = 1048576
+export const regexBatchLimit = 4194304
 export const regexRequestSchema = z.object({
   rules: z.array(runtimeRegexRuleSchema).max(100), scope: z.enum(['display', 'context']), trace: z.boolean().optional(),
-  items: z.array(z.object({ id: z.string().min(1).max(100), text: z.string().max(262144), depth: z.number().int().nonnegative() }).strict()).max(2000),
+  items: z.array(z.object({ id: z.string().min(1).max(100), text: z.string().max(regexInputLimit), depth: z.number().int().nonnegative() }).strict()).max(2000),
 }).strict()
 export type RegexRequest = z.infer<typeof regexRequestSchema>
 export interface RegexResult {

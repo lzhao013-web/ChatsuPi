@@ -1,16 +1,16 @@
 import { Worker } from 'node:worker_threads'
-import { regexRequestSchema, type RegexResult, type RuntimeRegexRule } from '../contracts/regex'
+import { regexBatchLimit, regexOutputLimit, regexRequestSchema, type RegexResult, type RuntimeRegexRule } from '../contracts/regex'
 
 // 只执行固定程序，外部数据经 JSON 传入，不允许动态代码生成。
 const program = String.raw`
 (() => {
   const request = JSON.parse(input);
-  const maxOutput = 1048576;
+  const maxOutput = ${regexOutputLimit};
   let traceSize = 0, outputSize = 0;
   const fail = (message) => { throw new Error(message); };
   function substitution(replacement, match, source) {
     const parts = []; let length = 0;
-    const add = (text) => { length += text.length; if (length > maxOutput) fail('替换结果超过 1048576 字符'); parts.push(text); };
+    const add = (text) => { length += text.length; if (length > maxOutput) fail('替换结果超过 ${regexOutputLimit} 字符'); parts.push(text); };
     for (let i = 0; i < replacement.length; i++) {
       const current = replacement[i], next = replacement[i + 1];
       if (current !== '$' || next === undefined) { add(current); continue; }
@@ -34,7 +34,7 @@ const program = String.raw`
   function replace(source, rule) {
     const regex = new RegExp(rule.pattern, rule.flags);
     const parts = []; let length = 0, previous = 0, matches = 0, match;
-    const add = (text) => { length += text.length; if (length > maxOutput) fail('替换结果超过 1048576 字符'); parts.push(text); };
+    const add = (text) => { length += text.length; if (length > maxOutput) fail('替换结果超过 ${regexOutputLimit} 字符'); parts.push(text); };
     while ((match = regex.exec(source)) !== null) {
       if (++matches > 100000) fail('单条规则匹配超过 100000 次');
       add(source.slice(previous, match.index)); add(substitution(rule.replacement, match, source));
@@ -67,7 +67,7 @@ const program = String.raw`
       }
     }
     outputSize += text.length;
-    if (outputSize > 4194304) fail('正则输出总长度超过 4194304 字符');
+    if (outputSize > ${regexBatchLimit}) fail('正则输出总长度超过 ${regexBatchLimit} 字符');
     return { id: item.id, text, steps };
   }));
 })()
@@ -121,7 +121,7 @@ export function stopRegexProcessing(): void {
 export async function processRegex(input: unknown, milliseconds?: number): Promise<RegexResult[]> {
   const request = regexRequestSchema.parse(input)
   const failure = (error: string): RegexResult[] => request.items.map((item) => ({ id: item.id, text: item.text, steps: [], error }))
-  if (request.items.reduce((size, item) => size + item.text.length, 0) > 4194304) return failure('正则输入总长度超过 4194304 字符')
+  if (request.items.reduce((size, item) => size + item.text.length, 0) > regexBatchLimit) return failure(`正则输入总长度超过 ${regexBatchLimit} 字符`)
   return new Promise<RegexResult[]>((resolve) => {
     let worker: Worker | undefined, started = false
     const finish = (results: RegexResult[]) => {
