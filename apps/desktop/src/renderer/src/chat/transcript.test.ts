@@ -165,12 +165,25 @@ describe('工具活动时间线', () => {
     const ordinary: ToolCallRecord[] = [call('done', 1), { ...call('active', 1), status: 'executing' }]
     const summarize = (calls: ToolCallRecord[]) => bodyFirstActivity([{ key: 'a', thinking: '', sequence: 1, calls }], live)
     const result = summarize([...direct, ...ordinary])
-    expect(result.attention).toEqual(direct)
+    expect(result.attention).toEqual(direct.map(item => [item]))
     expect(result.history[0].calls).toEqual(ordinary)
     expect(result.toolProgress).toBe('正在读取文本文件')
     expect(result.waitingAfterTools).toBe(false)
     expect(summarize([call('done', 1), ...direct.slice(0, 3)]).waitingAfterTools).toBe(true)
     expect(summarize([call('older', 0)]).waitingAfterTools).toBe(false)
+  })
+  it('正文优先只合并相邻的同一工具失败提示，保留其他实例、需核实和单独报错的记录', () => {
+    const failed = (id: string): ToolCallRecord => ({ ...call(id, 1), status: 'failed' })
+    const first = failed('first'), second = failed('second'), last = failed('last')
+    const other = { ...failed('other'), tool: { ...tool, instanceId: 'another', key: 'another-read' } }
+    const unknown: ToolCallRecord = { ...call('unknown', 1), status: 'unknown' }
+    const local = { ...failed('local'), localError: '预览失败' }
+    const success = call('ok', 1)
+    const { attention, history } = bodyFirstActivity([
+      { key: 'a', sequence: 1, thinking: '', calls: [first, success, second, other, unknown, local, last] },
+    ])
+    expect(attention).toEqual([[first, second], [other], [unknown], [local], [last]])
+    expect(history[0].calls).toEqual([success])
   })
   it('正文优先把活动放在连续正文之后，保存或编辑后不重放工具前的文字', () => {
     const steps: RunStep[] = [

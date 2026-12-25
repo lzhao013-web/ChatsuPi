@@ -55,7 +55,8 @@ export function MessageFooter({ message, row, state, send, busy, primary, menu, 
   </div> : isInitialUntouched ? <span className="greeting-badge" data-testid="greeting-badge">开场白</span> : null
   return <footer className="reply-footer">{links}
     {processed && <button type="button" className="text-button inline-flex max-w-full items-center gap-1.5 text-left" aria-haspopup="dialog" onClick={() => { setOnlyAdopted(true); setRecordsOpen(true) }}>
-      <History size={13} className="shrink-0" aria-hidden="true" /><span className="shrink-0">处理记录</span><span className="hint">{processingImpact(processed)}</span>
+      <History size={13} className="shrink-0" aria-hidden="true" /><span className="shrink-0">处理记录</span>
+      {!bodyFirst && <span className="hint">{processingImpact(processed) || '查看本轮步骤'}</span>}
     </button>}
     <MessageInfo timestamp={timestamp} edited={message.edited} tokens={output?.tokens} perSecond={output?.perSecond} />
     <MessageActions primary={primary} versions={versions}

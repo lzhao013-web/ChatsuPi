@@ -465,6 +465,15 @@ test('正文优先单段思考生成中和保存后都只展开一次，输出�
   await saved.press('Enter'); await expect(text).toBeVisible()
   await expect(text).toHaveCSS('border-inline-start-width', '0px')
   await captureWindow(app, test.info().outputPath('one-saved.png'))
+  await narrowWithBackground()
+  await expect(saved).toHaveAttribute('aria-expanded', 'false')
+  await saved.press('Enter'); await expect(text).toBeVisible()
+  await text.press('End'); await expect.poll(() => text.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  expect(await page.locator('.message-list').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await captureWindow(app, test.info().outputPath('one-narrow.png'))
+})
+
+async function narrowWithBackground() {
   const background = await page.evaluate(() => {
     const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
     ctx.fillStyle = '#182434'; ctx.fillRect(0, 0, 300, 150)
@@ -476,12 +485,7 @@ test('正文优先单段思考生成中和保存后都只展开一次，输出�
   await page.reload(); await selectSession()
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(480, 680))
   await expect(page.locator('.workspace-body')).toHaveAttribute('data-theme', 'dark')
-  await expect(saved).toHaveAttribute('aria-expanded', 'false')
-  await saved.press('Enter'); await expect(text).toBeVisible()
-  await text.press('End'); await expect.poll(() => text.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
-  expect(await page.locator('.message-list').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
-  await captureWindow(app, test.info().outputPath('one-narrow.png'))
-})
+}
 
 test('正文优先连续显示工具前后的文字，授权与失败不需要展开详情', async () => {
   toolRounds = 1; toolText = '我先核对这份资料。'
@@ -511,19 +515,37 @@ test('正文优先连续显示工具前后的文字，授权与失败不需要�
   await expect(row.getByText('已核对的资料', { exact: false })).toBeVisible()
   await details.press('Enter')
   await writeFile(join(profile, 'workspace', 'note.txt'), Buffer.from([0]))
-  toolRounds = 3; batchSize = 2
+  toolRounds = 4; batchSize = 2
   await page.getByRole('button', { name: '生成回复', exact: true }).click()
   await release('thinking-3'); await release('tool-text-3')
   await row.getByRole('button', { name: '本会话允许读取此文件', exact: true }).click()
-  await release('thinking-4'); await release('output-4')
+  const group = row.getByRole('button', { name: /读取文本文件\s*失败 ×/ })
+  await expect(group).toHaveAccessibleName('读取文本文件 失败 ×2')
+  await group.press('Enter')
+  await release('thinking-4'); await release('tool-text-4')
+  await expect(group).toHaveAccessibleName('读取文本文件 失败 ×4')
+  await expect(group).toHaveAttribute('aria-expanded', 'true')
+  await group.press('Space')
+  await release('thinking-5'); await release('output-5')
   await expect(row).toHaveAttribute('data-testid', 'chat-message')
   await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await expect(group).toHaveAttribute('aria-expanded', 'false')
   const failures = row.getByTestId('tool-call')
-  await expect(failures.getByText('失败', { exact: true }).filter({ visible: true })).toHaveCount(2)
-  await expect(failures.nth(1)).toHaveCSS('border-top-width', '0px')
-  const gap = await failures.evaluateAll(([first, second]) => second.getBoundingClientRect().top - first.getBoundingClientRect().bottom)
-  expect(gap).toBe(4)
+  await expect(failures.filter({ visible: true })).toHaveCount(0)
   await captureWindow(app, test.info().outputPath('body-first-failure.png'))
+  await group.press('Enter')
+  await expect(failures.locator('.tool-heading')).toHaveText([1, 2, 3, 4].map(i => new RegExp(`第 ${i} 次.*不支持二进制文件`)))
+  expect(await failures.evaluateAll(items => items.map(item => item.dataset.callId))).toEqual(['read-3-0', 'read-3-1', 'read-4-0', 'read-4-1'])
+  await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await captureWindow(app, test.info().outputPath('body-first-failure-open.png'))
+  await narrowWithBackground()
+  await expect(group).toHaveAccessibleName('读取文本文件 失败 ×4')
+  await group.press('Space')
+  await failures.last().locator('.tool-heading').press('Enter')
+  await expect(failures.last().getByText('执行结果', { exact: true })).toBeVisible()
+  await failures.last().scrollIntoViewIfNeeded()
+  expect(await page.locator('.message-list').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await captureWindow(app, test.info().outputPath('body-first-failure-narrow.png'))
 })
 
 test('正文优先流式输出时对完整正文做显示替换，原文随工具轮更新且只显示一次', async () => {

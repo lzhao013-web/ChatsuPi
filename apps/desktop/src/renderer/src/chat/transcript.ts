@@ -101,12 +101,21 @@ export function replyTimeline(run: RunSummary, steps: RunStep[], calls: ToolCall
   return bodyFirst ? blocks.concat(activities) : blocks
 }
 
+function failureKey(call: ToolCallView) {
+  // 本机错误和变更失败有独立的错误正文，不能随摘要一起收起。
+  if (call.status !== 'failed' || call.localError || call.changePreview || call.approval || call.imageDownload) return
+  return call.tool?.key ?? call.name
+}
+
 export function bodyFirstActivity(segments: ActivitySegment[], live?: RunProgress) {
-  const attention: ToolCallView[] = [], executing: ToolCallView[] = [], preparing: ToolCallView[] = []
+  const attention: ToolCallView[][] = [], executing: ToolCallView[] = [], preparing: ToolCallView[] = []
   const history = segments.flatMap(segment => {
     const calls = segment.calls.filter(call => {
       if (call.localError || call.approval || call.imageDownload || !['succeeded', 'executing', 'preparing'].includes(call.status)) {
-        attention.push(call)
+        const previous = attention.at(-1)
+        const key = failureKey(call)
+        if (key && previous && key === failureKey(previous[0])) previous.push(call)
+        else attention.push([call])
         return false
       }
       if (call.status === 'executing') executing.push(call)
@@ -116,7 +125,7 @@ export function bodyFirstActivity(segments: ActivitySegment[], live?: RunProgres
     const active = live?.phase === 'thinking' && segment.sequence === live.sequence
     return active || segment.thinking || calls.length ? [{ ...segment, active, calls }] : []
   })
-  const awaiting = attention.some(call => call.status === 'awaiting' || call.approval || call.imageDownload)
+  const awaiting = attention.some(([call]) => call.status === 'awaiting' || call.approval || call.imageDownload)
   const toolProgress = [
     executing.length && `正在${toolCallSummary(executing, 'progress')}`,
     preparing.length && (awaiting && preparing.every(call => call.authorization)

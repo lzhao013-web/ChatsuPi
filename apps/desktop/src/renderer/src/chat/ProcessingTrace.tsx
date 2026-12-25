@@ -10,7 +10,7 @@ import { GenerationStatus, phaseLabels } from './GenerationStatus'
 import './processing.css'
 
 export function processingImpact(s: ProcessingSummary) {
-  return [s.inputChanged && '输入有调整', s.adoptedRaw ? '已采用原答' : s.revised ? '正文已修订' : s.checked && '正文未改', s.attachments.length > 0 && `附文 ${s.attachments.length} 项`].filter(Boolean).join(' · ') || '查看本轮步骤'
+  return [s.inputChanged && '输入有调整', s.adoptedRaw ? '已采用原答' : s.revised ? '正文已修订' : s.checked && '正文未改', s.attachments.length > 0 && `附文 ${s.attachments.length} 项`].filter(Boolean).join(' · ')
 }
 function Difference({ before, after }: { before: string; after: string }) {
   const a = before.split('\n'), b = after.split('\n'); let start = 0, end = 0
@@ -66,7 +66,7 @@ function stepNote(a: ProcessingAttempt) {
   return a.routes.map(f => `${f.key} · ${f.retain ? '随版本保存' : f.to === 'display' ? '仅展示' : '本轮字段'}`).join('、')
 }
 
-export function ProcessingTrace({ run, phase }: { run: RunSummary; phase?: Phase }) {
+export function ProcessingTrace({ run, phase, showImpact = false }: { run: RunSummary; phase?: Phase; showImpact?: boolean }) {
   const [record,setRecord] = useState<ProcessingDetail | null>(null), [error,setError] = useState('')
   useEffect(() => { let current = true, revision = 0
     const read = () => { const n = ++revision; void window.chatsupiChat.processingDetail(run.sessionId,run.id).then(d => { if (current && n === revision) setRecord(d) }, e => { if (current && n === revision) setError(String(e)) }) }
@@ -82,7 +82,9 @@ export function ProcessingTrace({ run, phase }: { run: RunSummary; phase?: Phase
     </TraceRow>)
   const pending = phase === 'preparing' && !record.mainRequests.length
   const adopted = record.adoptedRaw ? '明确采用原答' : run.result.kind === 'extend' ? '当时采用的新增正文' : '当时采用的正文'
+  const impact = showImpact && !phase && run.status === 'succeeded' && run.processing && processingImpact(run.processing)
   return <section className="processor-trace" aria-label="本轮处理记录">
+    {impact && <p className="processor-metrics">{impact}</p>}
     <ol>{steps('before')}
       <TraceRow name="主模型应答" state={pending ? 'pending' : 'main'} status={pending ? '待开始' : record.mainRequests.length ? `${record.mainRequests.length} 次请求` : '无请求记录'}>
         {record.main && <p className="processor-metrics">{record.main.connection} / {record.main.profile}</p>}

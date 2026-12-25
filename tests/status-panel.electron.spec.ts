@@ -196,6 +196,7 @@ test('多面板：同款独立装配，一次调用更新两块，切换只改�
   const messageId = saved.statusPanels![0].current!.messageId
   const history = page.locator(`[data-message-id="${messageId}"]`)
   await history.getByRole('button', { name: /状态变化.*2 项/ }).click()
+  await expect(history.getByRole('button', { name: '变化明细', exact: true })).toBeVisible()
   await expect(history.locator('.status-snapshot')).toHaveText([/旅人属性.*72.*68/, /随行伙伴.*35.*40/])
   await history.getByRole('button', { name: '随行伙伴快照' }).click()
   await expect(history.frameLocator('iframe').getByRole('meter')).toHaveAttribute('aria-valuenow', '40')
@@ -581,7 +582,8 @@ test('正文优先只有状态变化时直接展开明细，仍可切换当轮�
   await command({ type: 'send', ...await target(), text: '到了港口，消耗 4 点体力。' })
   await settle()
   const row = page.locator(`[data-message-id="${(await load()).statusPanel!.current!.messageId}"]`)
-  await row.getByRole('button', { name: /状态变化/ }).press('Space')
+  await row.getByRole('button', { name: '状态变化', exact: true }).press('Space')
+  await expect(row.getByRole('button', { name: '变化明细 · 1 项', exact: true })).toBeVisible()
   await expect(row.getByRole('button', { name: /本轮详情/ })).toHaveCount(0)
   await expect(row.locator('.status-change-list')).toContainText('68')
   await row.getByRole('button', { name: '港口面板快照' }).press('Enter')

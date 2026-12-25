@@ -261,14 +261,19 @@ test('处理流程：从检查提示修复条件和材料，窄窗键盘增删�
   expect(requests).toHaveLength(0)
 })
 
-test('空白流程选用精细创作，保留条件和步骤开关，兼容深色背景', async () => {
-  const { currentEntity, global } = await state(), entity = currentEntity!
-  const owner = entity.instances.find(i => i.moduleId === 'processing-flow')!
-  owner.config.flow = { before: [], after: [] }
-  await saveEntity(entity)
+async function useDarkBackground() {
+  const { global } = await state()
   const bytes = await app.evaluate(({ nativeImage }) => Array.from(nativeImage.createFromBitmap(Buffer.alloc(200 * 200 * 4, Buffer.from([110,70,40,255])), { width: 200, height: 200 }).toPNG()))
   const background = await page.evaluate(data => window.chatsupiImages.importImage(new Uint8Array(data)), bytes)
   await command({ type: 'global.save', config: { ...global, appearance: { theme: 'dark', background } } })
+}
+
+test('空白流程选用精细创作，保留条件和步骤开关，兼容深色背景', async () => {
+  const entity = (await state()).currentEntity!
+  const owner = entity.instances.find(i => i.moduleId === 'processing-flow')!
+  owner.config.flow = { before: [], after: [] }
+  await saveEntity(entity)
+  await useDarkBackground()
   await page.reload(); await openEntitySettings(page, '纸上编辑室'); await page.getByRole('tab', { name: '模块装配' }).click()
   await page.getByRole('button', { name: '配置处理流程' }).click()
   await page.getByRole('button', { name: '精细创作' }).press('Enter')
@@ -311,6 +316,7 @@ test('导入成品，候选稿按需查看，定稿、字段与记录跟随版�
   await expect(card.getByText('日期已核对', { exact: true })).not.toBeVisible()
   const attachment = card.getByRole('button', { name: '查看校对札记', exact: true })
   const recordLink = card.getByRole('button', { name: /处理记录.*正文已修订/ })
+  await expect(recordLink).toContainText('输入有调整 · 正文已修订 · 附文 1 项')
   await expect(recordLink).toHaveAttribute('aria-haspopup', 'dialog')
   await captureWindow(app, test.info().outputPath('reply.png'))
   await attachment.press('Enter'); await expect(card.getByText('日期已核对', { exact: true })).toBeVisible()
@@ -361,9 +367,12 @@ test('正文优先把处理记录、附文和正则原文收在同一处，切�
   pause = null; release?.(); await idle()
   const messageId = (await state()).session!.messages.at(-1)!.id
   const card = page.locator(`[data-message-id="${messageId}"]`)
-  const details = card.getByRole('button', { name: /本轮详情/ })
+  const details = card.getByRole('button', { name: '本轮详情', exact: true })
+  const impact = card.getByText(/输入有调整|正文已修订|正文未改|附文 1 项/)
   await expect(card.getByText('报名星期六截止。', { exact: true })).toBeVisible()
-  await expect(details).toContainText('正文已修订')
+  await expect(details).toHaveText('本轮详情')
+  await expect(impact).toBeHidden()
+  await captureWindow(app, test.info().outputPath('body-first-done.png'))
   await expect(card.getByRole('button', { name: /查看原文|查看校对札记|处理记录/ })).toHaveCount(0)
   await details.press('Enter')
   await card.getByRole('button', { name: '正则处理 · 查看原文' }).click()
@@ -372,13 +381,40 @@ test('正文优先把处理记录、附文和正则原文收在同一处，切�
   await expect(card.getByText('日期已核对', { exact: true })).toBeVisible()
   await card.getByRole('button', { name: '处理记录', exact: true }).click()
   await expect(card.getByRole('region', { name: '本轮处理记录' })).toBeVisible()
+  await expect(impact).toHaveText('输入有调整 · 正文已修订 · 附文 1 项')
   revise = false
   await command({ type: 'regenerate', sessionId, version: (await state()).session!.version, messageId }); await idle()
   await expect(card.getByText(raw, { exact: true })).toBeVisible()
   await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await useDarkBackground()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(480, 680))
+  await page.reload(); await openSession(page, (await state()).session!.title)
+  await expect(card.getByText(raw, { exact: true })).toBeVisible()
+  await expect(details).toHaveText('本轮详情')
+  await expect(impact).toBeHidden()
+  await captureWindow(app, test.info().outputPath('body-first-done-narrow.png'))
+  await details.press('Enter')
+  await card.getByRole('button', { name: '处理记录', exact: true }).press('Space')
+  await expect(impact).toHaveText('输入有调整 · 正文未改 · 附文 1 项')
+  await impact.scrollIntoViewIfNeeded()
+  expect(await page.locator('.message-list').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await captureWindow(app, test.info().outputPath('body-first-record-narrow.png'))
   await card.getByRole('button', { name: '上一个回复版本' }).click()
-  await expect(details).toContainText('正文已修订')
+  await expect(card.getByText('报名星期六截止。', { exact: true })).toBeVisible()
   await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await expect(impact).toBeHidden()
+  for (const replyDisplayMode of ['chronological', 'compact'] as const) {
+    await page.getByRole('button', { name: '会话设置', exact: true }).click()
+    await page.getByRole('button', { name: '设置分类', exact: true }).press('Enter')
+    await page.getByRole('tab', { name: '对话显示', exact: true }).click()
+    await page.getByRole('combobox', { name: '回复展示', exact: true }).selectOption(replyDisplayMode)
+    await page.getByRole('button', { name: '保存会话设置', exact: true }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(card.getByRole('button', { name: /处理记录.*输入有调整.*正文已修订.*附文 1 项/ })).toBeVisible()
+    await expect(details).toHaveCount(0)
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await captureWindow(app, test.info().outputPath(`${replyDisplayMode}-summary-narrow.png`))
+  }
   expect(requests).toHaveLength(7)
 })
 
@@ -535,12 +571,19 @@ test('正文优先在定稿后继续显示附加处理，失败时可直接补�
   pause = null; release?.(); await idle()
   const retry = row.getByRole('button', { name: '重试附加处理' })
   await expect(retry).toBeVisible(); await expect(details).toHaveAttribute('aria-expanded', 'false')
+  await expect(details).toHaveText('本轮详情')
+  await details.press('Enter')
+  await expect(row.getByRole('region', { name: '本轮处理记录' })).toBeVisible()
+  await details.press('Space')
   await captureWindow(app, test.info().outputPath('body-first-recovery.png'))
   broken = null; pause = '核'; await retry.press('Enter')
   await expect(details).toContainText('附加处理')
   await expect(row.getByText(raw, { exact: true })).toBeVisible()
   pause = null; release?.(); await idle()
-  await expect(details).toContainText('附文 1 项'); await expect(retry).toBeHidden()
+  await expect(details).toHaveText('本轮详情'); await expect(retry).toBeHidden()
+  await details.press('Enter')
+  await row.getByRole('button', { name: '处理记录', exact: true }).press('Space')
+  await expect(row.getByRole('region', { name: '本轮处理记录' })).toContainText('附文 1 项')
   expect(kinds()).toEqual(['前', '主', '核', '核'])
 })
 

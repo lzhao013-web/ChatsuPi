@@ -199,8 +199,9 @@ test('正文优先的正文载体只在详情显示原始响应，不生成工�
   await send(); await idle()
   const row = page.getByTestId('chat-message').filter({ hasText: '第二段🙂' })
   await expect(row.getByTestId('tool-call')).toHaveCount(0)
-  await expect(row.getByRole('button', { name: '本轮详情' })).toHaveCount(0)
-  await row.getByRole('button', { name: /正文传输原始响应/ }).press('Enter')
+  await expect(row.getByText(/正文传输原始响应/)).toBeHidden()
+  await row.getByRole('button', { name: '本轮详情', exact: true }).press('Enter')
+  await expect(row.getByText(/正文传输原始响应/)).toBeVisible()
   await expect(row.locator('pre')).toContainText('display_stream')
 })
 

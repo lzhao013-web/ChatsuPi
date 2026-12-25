@@ -4,19 +4,19 @@ import type { DrawingJob } from '@chatsupi/core/illustration'
 import { Button } from '../components/ui/button'
 import { ActivityFold, ActivityToggle } from './ActivityToggle'
 import { DrawingStatus } from './DrawingJobs'
-import { CarrierContent, carrierTitle, ToolCallBatch, ToolCard, toolOutcome } from './ExecutionTrace'
+import { CarrierContent, carrierTitle, ToolCallBatch, ToolCard } from './ExecutionTrace'
 import { GenerationStatus, phaseLabels, ThinkingPanel } from './GenerationStatus'
 import { PictureDetails, pictureTitle } from './IllustrationDialog'
-import { ProcessingDraft, processingImpact, processingStage, ProcessingTrace } from './ProcessingTrace'
+import { ProcessingDraft, processingStage, ProcessingTrace } from './ProcessingTrace'
 import { SpeechClipActions, SpeechClipNotices, SpeechTask } from './ReplySpeech'
 import { MessageResources, ResourceValue } from './ResourceValue'
 import { StatusReply } from './StatusReply'
 import type { TimelineItem } from './timeline-data'
-import { bodyFirstActivity, callSummary, mediaProgress, toolCallSummary, type ActivitySegment } from './transcript'
+import { bodyFirstActivity, mediaProgress, toolCallSummary, type ActivitySegment } from './transcript'
 import type { PanelSnapshot } from './useSessionPanels'
 
 type Detail = {
-  key: string; title?: string; calls?: ActivitySegment['calls']
+  key: string; title?: string
   render: (direct: boolean) => ReactNode
 }
 
@@ -69,8 +69,12 @@ export function ReplyDetails({ row, steps, segments, live, stepName, label, stat
   const progress = [runLabel, mediaProgress(drawings, speech)].filter(Boolean).join(' · ')
   // 只统计能展开的项目。播放器、缩略图和需要用户处理的提示不增加折叠层级。
   const items: Detail[] = []
-  function fold(key: string, title: string, content: ReactNode) {
-    items.push({ key, title, render: direct => <ActivityFold variant="step" direct={direct} summary={title}>{content}</ActivityFold> })
+  function fold(key: string, title: string, content: ReactNode, kind: 'content' | 'record' = 'content') {
+    items.push({ key, title: kind === 'content' ? title : undefined, render: direct =>
+      <ActivityFold variant="step" direct={direct} summary={title}>
+        {direct && kind === 'record' && <p className="hint">{title}</p>}
+        {content}
+      </ActivityFold> })
   }
   for (const job of drawings) items.push({ key: `drawing:${job.id}`, render: direct =>
     <DrawingStatus compact {...{ job, sessionId, report, direct }} /> })
@@ -83,9 +87,10 @@ export function ReplyDetails({ row, steps, segments, live, stepName, label, stat
     const call = calls[0]
     const single = calls.length === 1
     items.push({
-      key: `calls:${call.callId}`, calls,
+      key: `calls:${call.callId}`,
       render: direct => <div className="activity-segment">
         {sequence === null && <p className="hint">旧调用 · 未记录思考位置</p>}
+        {direct && !single && <p className="hint">{toolCallSummary(calls)}</p>}
         {direct && single && call.status === 'executing' && call.progress && <p className="hint">{call.progress}</p>}
         {single ? <ToolCard {...{ call, state, send, busy, direct }} /> :
           <ToolCallBatch {...{ calls, state, send, busy }} direct={direct || calls.some(c => c.status !== 'succeeded')} />}
@@ -93,8 +98,8 @@ export function ReplyDetails({ row, steps, segments, live, stepName, label, stat
     })
   }
   if (draft) items.push({ key: 'draft', render: () => <ProcessingDraft nested draft={draft} /> })
-  if (processing && source) fold('processing', '处理记录', <ProcessingTrace run={source} phase={live?.phase} />)
-  for (const step of steps) if (step.outputCarrier) fold(`carrier:${step.sequence}`, carrierTitle(step), <CarrierContent step={step} />)
+  if (processing && source) fold('processing', '处理记录', <ProcessingTrace run={source} phase={live?.phase} showImpact />, 'record')
+  for (const step of steps) if (step.outputCarrier) fold(`carrier:${step.sequence}`, carrierTitle(step), <CarrierContent step={step} />, 'record')
   if (original) fold('original', '正则处理 · 查看原文', original)
   for (const note of notes) items.push({ key: `note:${note.id}`, title: `查看${note.label}`, render: direct =>
     <MessageResources items={[note]} nested direct={direct} /> })
@@ -108,14 +113,18 @@ export function ReplyDetails({ row, steps, segments, live, stepName, label, stat
   const only = items.length === 1 ? items[0] : undefined
   const hasDetails = items.length > 0
   const status = progress && <GenerationStatus phase={phase} label={progress} />
-  const calls = !toolProgress && only?.calls
-  const call = calls && calls.length === 1 ? calls[0] : undefined
-  const title = call ? call.tool?.label ?? call.name : calls ? toolCallSummary(calls) : only?.title
-  const target = call && callSummary(call)
-  const outcome = call?.status === 'succeeded' && (toolOutcome(call) || '成功')
-  const progressName = [only ? title : '本轮详情', target, outcome, progress, stage].filter(Boolean).join('，')
+  const title = only?.title ?? '本轮详情'
+  const progressName = [!only && title, progress, stage].filter(Boolean).join('，')
   return <>
-    {attention.map(call => <ToolCard key={call.callId} standalone {...{ call, state, send, busy }} />)}
+    {attention.map(group => {
+      const call = group[0]
+      if (group.length === 1) return <ToolCard key={call.callId} standalone {...{ call, state, send, busy }} />
+      return <ActivityFold key={call.callId} hasIssue summary={<>
+        <span>{call.tool?.label ?? call.name}</span><span className="activity-status">失败 ×{group.length}</span>
+      </>}>
+        {group.map((item, i) => <ToolCard key={item.callId} call={item} failureNumber={i + 1} {...{ state, send, busy }} />)}
+      </ActivityFold>
+    })}
     {current.filter(job => job.error).map(job => <div key={job.id} className="reply-job-notice">
       <DrawingStatus compact {...{ job, sessionId, report }} />
     </div>)}
@@ -130,13 +139,8 @@ export function ReplyDetails({ row, steps, segments, live, stepName, label, stat
         {media.map(({ id, content, label }) => <ResourceValue key={id} result={content} label={label} playback compact />)}
         {hasDetails && <ActivityToggle expanded={expanded} controls={id} toggle={() => setExpanded(!expanded)}
           aria-label={progress ? progressName : undefined}>
-          {!only && !status && <span>本轮详情</span>}
-          {title && <span>{title}</span>}
-          {target && <span className="tool-target" title={target}>{target}</span>}
-          {outcome && <span className="activity-status">{outcome}</span>}
-          {status}
+          {status || <span>{title}</span>}
           {stage && <span className="activity-status">{stage}</span>}
-          {!progress && processing && <span className="activity-status">{processingImpact(processing)}</span>}
         </ActivityToggle>}
       </div>
       <div id={id} className="activity-content" hidden={!expanded}>

@@ -20,12 +20,13 @@ export function useActivityExpansion(direct: boolean, { key = '', defaultOpen = 
   return [expanded, (open: boolean) => setChoice({ key, expanded: open })] as const
 }
 
-export function ActivityFold({ summary, expandedSummary, children, variant = 'activity', direct = false, ...info }: ToggleOptions & {
-  summary: ReactNode; expandedSummary?: string; children: ReactNode; direct?: boolean
+export function ActivityFold({ summary, expandedSummary, children, variant = 'activity', direct = false, hasIssue = false, ...info }: ToggleOptions & {
+  summary: ReactNode; expandedSummary?: string; children: ReactNode; direct?: boolean; hasIssue?: boolean
 }) {
   const [expanded, setExpanded] = useActivityExpansion(direct)
   const id = useId()
-  return <section className={direct ? undefined : variant === 'step' ? 'execution-step' : 'reply-activity'} data-expanded={expanded}>
+  const base = variant === 'step' ? 'execution-step' : 'reply-activity'
+  return <section className={direct ? undefined : hasIssue ? `${base} has-issue` : base} data-expanded={expanded}>
     {!direct && <div className="activity-header">
       <ActivityToggle expanded={expanded} controls={id} toggle={() => setExpanded(!expanded)} variant={variant} {...info}>
         {expanded && expandedSummary ? expandedSummary : summary}

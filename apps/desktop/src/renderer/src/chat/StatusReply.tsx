@@ -47,10 +47,10 @@ export function StatusReply({ snapshots, nested = false, direct = false }: { sna
   return <div className={nested ? 'execution-step' : 'status-reply-panel reading-disclosure'}>
     <div className="status-dock-nav">
       {!direct && <ActivityToggle variant={nested ? 'step' : 'activity'} expanded={expanded} controls={id} toggle={() => expand(!expanded)}>
-        <span>状态变化</span>{count > 0 && <span className="activity-status">{count} 项</span>}
+        <span>状态变化</span>{!nested && count > 0 && <span className="activity-status">{count} 项</span>}
       </ActivityToggle>}
       {expanded && <StatusChoices label="查看本轮记录" selected={selected?.panel.instanceId ?? 'changes'} select={select}
-        items={[{ id: 'changes', label: '变化明细' }, ...items.map(({ panel }) => ({ id: panel.instanceId, label: `${panel.label}快照` }))]} />}
+        items={[{ id: 'changes', label: nested && count ? `变化明细 · ${count} 项` : '变化明细' }, ...items.map(({ panel }) => ({ id: panel.instanceId, label: `${panel.label}快照` }))]} />}
     </div>
     <div id={id} hidden={!expanded} className={selected ? 'status-reply-body' : 'thinking-text'} tabIndex={expanded ? 0 : undefined}>
       {expanded && (selected ? <StatusPanelContent key={selected.panel.instanceId} design={selected.panel.design} sources={selected.turn.content}

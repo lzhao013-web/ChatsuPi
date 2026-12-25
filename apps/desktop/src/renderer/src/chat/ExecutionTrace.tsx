@@ -100,9 +100,9 @@ function DenyApproval({ label, disabled, deny, toolLabel }: { label: string; dis
     {toolLabel && <Button type="button" variant="danger-quiet" className="shrink-0" disabled={disabled} title={`同时拒绝本轮后续所有「${toolLabel}」调用`} onClick={() => deny(reason, 'deny-run')}>本轮拒绝此工具</Button>}
   </div>
 }
-function changeFailureText(call: ToolCallRecord) {
+function failureText(call: ToolCallRecord) {
   const text = toolResultText(call.result)
-  if (call.changePreview?.kind !== 'configuration') return text
+  if (call.changePreview && call.changePreview.kind !== 'configuration') return text
   try {
     const receipt = JSON.parse(text)
     return typeof receipt?.message === 'string' ? receipt.message : text
@@ -149,13 +149,13 @@ function SavedCall({ sessionId, runId, callId }: { sessionId: string; runId: str
   return record ? <CompletedCall call={record} /> : <p role="status">正在读取…</p>
 }
 
-export function toolOutcome(call: ToolCallView) {
+function toolOutcome(call: ToolCallView) {
   if (call.name === 'run_command' && (call.status === 'succeeded' || call.status === 'failed')) {
     return 'result' in call ? toolResultSummary(call.result) : call.details?.summary
   }
 }
 
-type ToolCardProps = TraceView & { call: ToolCallView; standalone?: boolean; direct?: boolean }
+type ToolCardProps = TraceView & { call: ToolCallView; standalone?: boolean; direct?: boolean; failureNumber?: number }
 export function ToolCard({ state, ...props }: ToolCardProps) {
   const active = state.active.some(run => run.runId === props.call.runId)
   const { call } = props
@@ -164,7 +164,7 @@ export function ToolCard({ state, ...props }: ToolCardProps) {
   return <ToolCardContent {...props} active={active} waitingForBatch={waitingForBatch} sessionId={state.session?.id} imageState={call.imageRequest ? state : undefined} />
 }
 
-const ToolCardContent = memo(function ToolCardContent({ call, active, waitingForBatch, sessionId, imageState, send, busy, standalone = false, direct = false }:
+const ToolCardContent = memo(function ToolCardContent({ call, active, waitingForBatch, sessionId, imageState, send, busy, standalone = false, direct = false, failureNumber }:
   Omit<ToolCardProps, 'state'> & { active: boolean; waitingForBatch: boolean; sessionId?: string; imageState?: ChatState }) {
   const [selectedOption, setSelectedOption] = useState<ToolApprovalOption>()
   const [showParameters, setShowParameters] = useState(false)
@@ -208,8 +208,14 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, waitingFor
   return <article className={`tool-call tool-${call.status}`} data-testid="tool-call" data-call-id={call.callId} data-run-id={call.runId}>
     <details className="tool-disclosure" open={expanded}>
       {direct ? <summary hidden /> : <summary className={standalone ? 'tool-heading activity-toggle' : 'tool-heading'} aria-expanded={expanded} onClick={(event) => { event.preventDefault(); setExpanded(!expanded) }}>
-        <ChevronRight size={12} aria-hidden="true" /><strong>{call.tool?.label ?? call.name}</strong>
-        {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{outcome || status}</span>
+        <ChevronRight size={12} aria-hidden="true" />
+        {failureNumber && call.status === 'failed' ? <>
+          <strong>第 {failureNumber} 次</strong>
+          <span className="line-clamp-2 min-w-0 [overflow-wrap:anywhere]">{summary && `${summary} · `}{outcome || failureText(call)}</span>
+        </> : <>
+          <strong>{call.tool?.label ?? call.name}</strong>
+          {summary && <span className="tool-target" title={summary}>{summary}</span>}<span className="tool-status">{outcome || status}</span>
+        </>}
       </summary>}
       {needsApproval && call.targetChoices ? <div className="tool-approval" role="group" aria-label="选择本次操作的对象">
         <ApprovalHead icon={<List size={14} />} title="你指的是哪一个？" />
@@ -267,11 +273,14 @@ const ToolCardContent = memo(function ToolCardContent({ call, active, waitingFor
           </div>
         </div>
         {!command && !drawing && <details className="tool-details tool-approval-params" onToggle={e => setShowParameters(e.currentTarget.open)}><summary>参数与结果</summary>{expanded && showParameters && 'result' in call && <ToolDiagnostics call={call} />}</details>}
-      </> : <div className="tool-details">{expanded && ('result' in call ? <CompletedCall call={call} />
-        : <SavedCall key={`${call.runId}:${call.callId}`} sessionId={sessionId!} runId={call.runId} callId={call.callId} />)}</div>}
+      </> : <div className="tool-details">{expanded && <>
+        {direct && call.status === 'succeeded' && <p className="tool-approval-notice">{[call.tool?.label ?? call.name, summary, outcome || status].filter(Boolean).join(' · ')}</p>}
+        {'result' in call ? <CompletedCall call={call} />
+          : <SavedCall key={`${call.runId}:${call.callId}`} sessionId={sessionId!} runId={call.runId} callId={call.callId} />}
+      </>}</div>}
     </details>
     {call.localError && <p className="error-box mt-2">仅本机可见：{call.localError}</p>}
-    {preview && !call.localError && call.status === 'failed' && <p className="error-box mt-2">{changeFailureText(call)}</p>}
+    {preview && !call.localError && call.status === 'failed' && <p className="error-box mt-2">{failureText(call)}</p>}
     {call.status === 'unknown' && <p className="warning-box mt-2">外部操作可能已经发生，请先核实，不要直接重做。</p>}
   </article>
 })
