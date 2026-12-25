@@ -41,6 +41,42 @@ it('空本明确告知无需猜 key。只读目录可看到同轮新增的启用
   expect(calls[5].result).toContain('初始偏好')
 })
 
+it('会话关闭记忆工具或本次禁用工具时，按需目录保留摘要但不提示调用工具', async () => {
+  const { service, sessionId, localId, waitRun } = await createHarness()
+  const { session } = await service.load(sessionId)
+  await service.command({ type: 'memory.save', sessionId, version: session!.version, instanceId: localId, revision: 1, create: true,
+    entry: { key: 'station', title: '车站', content: '十点集合', summary: '集合时间', mode: 'on-demand', enabled: true } })
+  const started = await service.command({ type: 'send', sessionId, version: (await service.load(sessionId)).session!.version, text: '确认约定' })
+  if (started.kind !== 'run') throw new Error('未启动')
+  const state = await waitRun(started.id)
+  const query = { type: 'regenerate' as const, sessionId, messageId: state.session!.messages.at(-1)!.id, version: state.session!.version }
+  const once = await service.previewInput({ ...query, allowTools: false })
+  await service.command({ type: 'tool.state', sessionId, version: query.version, key: state.tools.find(t => t.name === 'memory')!.key, enabled: false })
+  const disabled = await service.previewInput({ ...query, version: (await service.load(sessionId)).session!.version })
+  for (const preview of [once, disabled]) {
+    if (!preview.ok) throw new Error(preview.error)
+    const text = preview.messages.map(m => m.content).join('\n')
+    expect(text).toContain('集合时间')
+    expect(text).not.toMatch(/十点集合|memory/)
+    expect(preview.sources.some(s => s.toolDefinition)).toBe(false)
+  }
+})
+
+it('单独排除记忆注入后，工具不再声称常驻正文已提供，仍能按 key 读取', async () => {
+  const { service, sessionId, sharedId, run } = await setup()
+  const { session } = await service.load(sessionId)
+  const entry = session!.context.entries.find(e => e.source.kind === 'module' && e.source.instanceId === sharedId)!
+  await service.command({ type: 'entry.state', sessionId, version: session!.version, entryId: entry.id, enabled: false })
+  const preview = await service.previewInput({ type: 'send', sessionId, version: (await service.load(sessionId)).session!.version, text: '核对偏好' })
+  if (!preview.ok) throw new Error(preview.error)
+  expect(preview.messages.map(m => m.content).join('\n')).not.toContain('初始偏好')
+  const definition = preview.sources.find(s => s.toolDefinition)!.content
+  expect(definition).toContain('实体记忆本')
+  expect(definition).not.toContain('常驻笔记已含正文')
+  const { calls } = await run({ operation: 'read', book: sharedId, key: 'pref' })
+  expect(calls[0].result).toContain('初始偏好')
+})
+
 it('实体本可常驻，追加和精确替换保留其余正文。仅改为按需后新会话只见摘要，删除回复可还原', async () => {
   const { service, sessionId, sharedId: book, run } = await setup()
   const write = { operation: 'upsert', book, key: 'ledger' }
