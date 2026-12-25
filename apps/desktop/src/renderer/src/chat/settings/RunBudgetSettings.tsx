@@ -10,7 +10,7 @@ const labels: Record<keyof RunBudget, string> = {
   requestMilliseconds: '单次模型请求超时', toolMilliseconds: '单工具执行超时',
 }
 const operationLabels: Record<keyof OperationTimeouts, string> = {
-  statusDesign: '状态面板设计总超时', sessionTitle: '会话标题拟写总超时', modelList: '获取模型列表超时',
+  statusDesign: '状态面板设计总超时', sessionTitle: '会话标题拟写总超时', modelList: '获取模型列表与测试连接超时',
   tokenizerRequest: '分词服务计数超时', tokenizerDownload: '分词词表下载超时', drawing: '绘图超时',
   speech: '语音合成与试听超时', chatGptLogin: '等待 ChatGPT 授权超时', chatGptRefresh: 'ChatGPT 凭据刷新超时', regex: '单批正则处理超时',
 }

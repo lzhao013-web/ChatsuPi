@@ -4,6 +4,7 @@ import type { ChatState } from '@chatsupi/core/chat-contracts'
 import { connectionProvider, type GlobalConfiguration, type GlobalConnection, type GlobalModelProfile } from '@chatsupi/core/configuration'
 import { thinkingCapabilityForControl, type AvailableModel, type ThinkingLevel } from '@chatsupi/core/model'
 import { ResourceRemove } from '../components/ui/settings'
+import { ModelCheck } from './ModelCheck'
 import { ModelCapabilitiesEditor } from './ModelCapabilitiesEditor'
 import { outputTokenPresets, type useModelOutputDefaults } from './model-output-defaults'
 import { thinkingLevelLabel } from './thinking'
@@ -16,8 +17,8 @@ function thinkingSummary(model: GlobalModelProfile, saved: GlobalModelProfile | 
   return `思考：${thinkingLevelLabel(model.thinkingLevel, mode)}`
 }
 
-export function ModelProfileEditor({ model, connection, config, state, outputs, catalog, expanded, toggle, copy, remove }: {
-  model: GlobalModelProfile; connection: GlobalConnection; config: GlobalConfiguration; state: ChatState
+export function ModelProfileEditor({ model, connectionPending, connection, config, state, outputs, catalog, expanded, toggle, copy, remove }: {
+  connectionPending: boolean; model: GlobalModelProfile; connection: GlobalConnection; config: GlobalConfiguration; state: ChatState
   outputs: ReturnType<typeof useModelOutputDefaults>; catalog: AvailableModel[] | null
   expanded: boolean; toggle: () => void; copy: () => void; remove: () => void
 }) {
@@ -26,6 +27,7 @@ export function ModelProfileEditor({ model, connection, config, state, outputs, 
   const saved = state.global.models.find(item => item.id === model.id)
   const subscription = connection.kind === 'chatgpt-subscription'
   const isDefault = config.defaultModelProfileId === model.id
+  const pending = connectionPending || JSON.stringify(saved) !== JSON.stringify(model)
   const thinking = thinkingSummary(model, saved, state)
   const max = model.maxTokens
   const output = max && max % 1024 === 0 ? `${max / 1024}K` : max
@@ -89,6 +91,9 @@ export function ModelProfileEditor({ model, connection, config, state, outputs, 
         {showCapabilities && <ModelCapabilitiesEditor provider={connectionProvider(connection, model.modelId)} model={model} catalog={catalog}
           change={capabilities => update({ capabilities })} changeLevel={updateThinking} />}
       </details>
+      <ModelCheck label="测试模型" scope={`${state.global.revision}-${pending}`} disabled={pending} cancelled="已取消等待，已提交的请求仍可能计费。"
+        hint={pending ? '请先保存模型、连接和凭据。' : '发送“请只回复 OK。”，不带对话历史，可能产生费用。'}
+        request={id => window.chatsupiChat.testModel(model.id, state.global.revision, id)} />
       <div className="model-profile-actions">
         <span className="hint">{saved ? '修改会影响使用此配置的后续请求。' : '待保存'}</span>
         <button type="button" className="text-button" onClick={copy}><Copy size={14} aria-hidden="true" />复制配置</button>

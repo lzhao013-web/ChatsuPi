@@ -31,7 +31,8 @@ import { ContextTokenizers } from './context-tokenizers'
 import { TokenizerClient } from './tokenizer-client'
 import { chatGptFetch, ChatGptSubscription } from './chatgpt-subscription'
 import { ChatService } from '@chatsupi/core/chat'
-import { connectionProvider } from '@chatsupi/core/configuration'
+import { ModelRequests, checkConnection, checkModel } from './model-checks'
+import { connectionProvider, resolveSessionSettings } from '@chatsupi/core/configuration'
 import { mediaModelTarget } from '@chatsupi/core/media-models'
 import { listMediaModels, listConnectionModels, modelCatalog, modelOutputLimits, resolveAutomaticImageInput, resolveAutomaticThinkingCapability, resolveChatModel, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
 import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
@@ -528,15 +529,39 @@ async function bootstrap(): Promise<void> {
     assertSender(event)
     return chat.query.toolMessages(z.uuid().parse(sessionId), z.array(z.uuid()).min(1).parse(groupIds))
   })
-  ipcMain.handle(chatChannels.connectionModels, async (event, input: unknown) => {
+  const modelRequests = new ModelRequests()
+  window.webContents.on('did-start-navigation', (_, _url, isInPlace, isMainFrame) => {
+    if (isMainFrame && !isInPlace) modelRequests.cancelAll()
+  })
+  window.webContents.on('render-process-gone', () => modelRequests.cancelAll())
+  ipcMain.handle(chatChannels.cancelModelRequest, (event, job: unknown) => {
+    assertSender(event)
+    modelRequests.cancel(z.uuid().parse(job))
+  })
+  ipcMain.handle(chatChannels.testConnection, (event, input: unknown, job: unknown) => {
+    assertSender(event)
+    return modelRequests.run(z.uuid().parse(job), signal => checkConnection(input, signal, store.configs.global().operationTimeouts?.modelList))
+  })
+  ipcMain.handle(chatChannels.testModel, (event, profile: unknown, revision: unknown, job: unknown) => {
+    assertSender(event)
+    const global = store.configs.global()
+    if (global.revision !== revision) throw new Error('模型配置已更新，请重新选择。')
+    const { model, connection } = resolveSessionSettings(global, { modelProfileId: z.uuid().parse(profile), userPersonaId: null, workspaceDirectory: null })
+    const id = z.uuid().parse(job)
+    return modelRequests.run(id, signal => checkModel(chatOptions.prepare(model, connection, id), signal, global.runBudget?.requestMilliseconds))
+  })
+  ipcMain.handle(chatChannels.connectionModels, (event, input: unknown, job: unknown) => {
     assertSender(event)
     const id = connectionModelsSchema.parse(input)
+    return modelRequests.run(z.uuid().optional().parse(job), signal => loadModels(id, signal))
+  })
+  async function loadModels(id: string, signal: AbortSignal) {
     const global = store.configs.global()
     const connection = global.connections.find((item) => item.id === id)
     if (!connection) throw new Error('全局连接不存在，请先保存连接')
     if (connection.kind === 'google-vertex' || connection.kind === 'chatgpt-subscription') return listConnectionModels(connection, {})
     const options = {
-      timeoutMilliseconds: global.operationTimeouts?.modelList,
+      signal, timeoutMilliseconds: global.operationTimeouts?.modelList,
       ...(connection.proxyUrl ? { fetch: modelProxyFetch(connection.proxyUrl) } : {}),
     }
     if (connection.kind === 'opencode-go') return listConnectionModels(connection, {
@@ -548,9 +573,10 @@ async function bootstrap(): Promise<void> {
       },
     })
     const models = await listConnectionModels(connection, { ...options, ...credentials.requestOptions(connectionProvider(connection, 'models'), id) })
+    signal.throwIfAborted()
     imageInputs.replace(id, models)
     return models
-  })
+  }
   ipcMain.handle(chatChannels.modelOutputLimits, (event) => { assertSender(event); return modelOutputLimits })
   ipcMain.handle(chatChannels.modelCapabilities, (event, connectionId: unknown, input: unknown) => {
     assertSender(event)
@@ -768,6 +794,7 @@ async function bootstrap(): Promise<void> {
     if (quitting) return
     event.preventDefault()
     quitting = true
+    modelRequests.cancelAll()
     for (const request of modelLists.values()) request.abort()
     stopRegexProcessing()
     void Promise.all([chat.shutdown(), chatGpt.shutdown(), speech.shutdown(), drawing.shutdown(), tokenizerClient.close()]).then(() => credentials.drainOAuthWrites()).then(() => { store.close(); app.quit() }).catch(() => {

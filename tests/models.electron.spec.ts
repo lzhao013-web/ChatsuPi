@@ -15,7 +15,9 @@ let app: ElectronApplication, page: Page, profile: string, endpoint: string, ses
 let primaryId: string, alternateId: string, backupId: string, initialMaxTokens: number | null
 let server: ReturnType<typeof createServer>, requests: { path: string; model: string; max_tokens: number; stream: boolean; headers: IncomingHttpHeaders }[]
 let nonStreamingResponse: 'normal' | 'event-stream' | 'auth-error'
-let lists: { path: string; headers: IncomingHttpHeaders }[], listMode: 'ok' | 'empty' | 'denied' | 'invalid' | 'redirect', hold: boolean, release: (() => void) | undefined
+let lists: { path: string; headers: IncomingHttpHeaders }[], listMode: 'ok' | 'empty' | 'denied' | 'invalid' | 'redirect' | 'hold', hold: boolean, release: (() => void) | undefined
+let listClosed = false, modelClosed = false
+let lastPayload: { messages: { role: string; content: unknown }[]; tools?: unknown[] }
 let finishReason: 'stop' | 'length'
 const load = (id: string | null = sessionId) => inspectChat(page, id)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
@@ -45,6 +47,7 @@ test.beforeEach(async () => {
   server = createServer(async (request, response) => {
     if (request.method === 'GET') {
       lists.push({ path: request.url!, headers: request.headers })
+      if (listMode === 'hold') { response.once('close', () => { listClosed = true }); return }
       if (listMode === 'redirect') { response.writeHead(302, { location: '/untrusted' }); response.end(); return }
       if (listMode === 'denied') { response.writeHead(401); response.end('synthetic-provider-private-key'); return }
       if (listMode === 'invalid') { response.end('synthetic-provider-private-key'); return }
@@ -53,8 +56,9 @@ test.beforeEach(async () => {
     }
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk))
     const input = JSON.parse(Buffer.concat(chunks).toString())
+    lastPayload = input
     requests.push({ path: request.url!, model: input.model, max_tokens: input.max_tokens, stream: input.stream, headers: request.headers })
-    if (hold) await new Promise<void>((done) => { release = done; response.once('close', done) })
+    if (hold) await new Promise<void>((done) => { release = done; response.once('close', () => { modelClosed = true; done() }) })
     if (response.destroyed) return
     if (input.stream === false && nonStreamingResponse === 'auth-error') {
       response.writeHead(401, { 'content-type': 'application/json' })
@@ -92,6 +96,93 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   release?.(); await app.close(); server.closeAllConnections(); await new Promise<void>((done) => server.close(() => done()))
   await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+test('连接探测不带密钥，测试模型实际回复且不写会话，取消列表会断开请求', async () => {
+  const before = await load()
+  await openSettings('备用网关')
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  const credentials = settings.getByRole('button', { name: '连接与凭据', exact: true })
+  await expect(credentials).toHaveAttribute('aria-expanded', 'false')
+  await captureWindow(app, test.info().outputPath('connection-collapsed.png'))
+  await credentials.press('Space')
+  await expect(credentials).toHaveAttribute('aria-expanded', 'true')
+  listMode = 'denied'
+  await settings.getByRole('button', { name: '测试连接', exact: true }).press('Enter')
+  await expect(settings).toContainText('服务可达（HTTP 401）')
+  expect(lists[0].headers.authorization).toBeUndefined()
+  expect(requests).toHaveLength(0)
+  listClosed = false; listMode = 'hold'
+  await settings.getByRole('button', { name: '获取模型列表', exact: true }).click()
+  await expect.poll(() => lists.length).toBe(2)
+  await expect(settings.getByRole('button', { name: '聊天', exact: true })).toBeEnabled()
+  await settings.getByRole('button', { name: '取消获取' }).click()
+  await expect.poll(() => listClosed).toBe(true)
+  listClosed = false
+  await settings.getByRole('button', { name: '测试连接', exact: true }).click()
+  await expect.poll(() => lists.length).toBe(3)
+  await settings.getByRole('button', { name: '取消测试', exact: true }).click()
+  await expect.poll(() => listClosed).toBe(true)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 680))
+  await page.setViewportSize({ width: 480, height: 680 })
+  await credentials.scrollIntoViewIfNeeded()
+  await expect(credentials).toBeInViewport({ ratio: 1 })
+  await captureWindow(app, test.info().outputPath('connection-expanded-narrow.png'))
+  await credentials.press('Enter')
+  await expect(credentials).toHaveAttribute('aria-expanded', 'false')
+  await expect(settings.getByRole('button', { name: '测试连接', exact: true })).toBeHidden()
+  const model = settings.getByRole('region', { name: '模型配置 备用模型' })
+  await model.getByRole('button', { expanded: false }).first().click()
+  await model.getByRole('button', { name: '测试模型', exact: true }).click()
+  await expect(model).toContainText('test-model 的回复')
+  expect(requests).toHaveLength(1)
+  expect(requests[0].headers.authorization).toBe('Bearer synthetic-provider-private-key')
+  expect(requests[0].max_tokens).toBe(512)
+  expect(lastPayload.messages.map(m => m.role)).toEqual(['user'])
+  expect(JSON.stringify(lastPayload.messages)).toContain('请只回复 OK。')
+  expect(lastPayload.tools ?? []).toEqual([])
+  hold = true; modelClosed = false
+  await model.getByRole('button', { name: '测试模型', exact: true }).press('Enter')
+  await expect.poll(() => requests.length).toBe(2)
+  await model.getByRole('button', { name: '取消测试' }).click()
+  await expect(model).toContainText('已取消')
+  await expect.poll(() => modelClosed).toBe(true)
+  listClosed = false
+  await settings.getByRole('button', { name: '获取模型列表', exact: true }).click()
+  await expect.poll(() => lists.length).toBe(4)
+  await settings.getByLabel('选择连接', { exact: true }).selectOption({ label: '本地推理' })
+  await expect.poll(() => listClosed).toBe(true)
+  await expect(settings.getByRole('button', { name: '获取模型列表', exact: true })).toBeEnabled()
+  await expect(settings).not.toContainText('已取消')
+  const after = await load()
+  expect(after.sessions).toEqual(before.sessions)
+  expect(after.session!.messages).toEqual(before.session!.messages)
+  expect(await settings.locator('.settings-content').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+})
+
+test('地址草稿不带已存密钥，非流式测试模型使用保存配置且拒绝过期请求', async () => {
+  const { global } = await load()
+  const current = global.models.find(m => m.id === backupId)!
+  const connection = global.connections.find(c => c.id === current.connectionId)!
+  current.requestMode = 'non-streaming'
+  await command({ type: 'global.save', config: global })
+  const probe = await page.evaluate(c => window.chatsupiChat.testConnection(c, crypto.randomUUID()), { ...connection, baseUrl: endpoint.replace('/v1', '/unsaved/v1') })
+  expect(probe).toBe(200)
+  expect(lists[0].path).toBe('/unsaved/v1/models')
+  expect(lists[0].headers.authorization).toBeUndefined()
+  const testModel = (revision: number) => page.evaluate(({ id, revision }) => window.chatsupiChat.testModel(id, revision, crypto.randomUUID()), { id: backupId, revision })
+  await expect(testModel(global.revision)).rejects.toThrow('配置已更新')
+  expect(requests).toHaveLength(0)
+  const revision = (await load()).global.revision
+  expect(await testModel(revision)).toBe('test-model 的回复')
+  expect(requests[0]).toMatchObject({ path: '/other/v1/chat/completions', stream: false, headers: { authorization: 'Bearer synthetic-provider-private-key' } })
+  nonStreamingResponse = 'auth-error'
+  await expect(testModel(revision)).rejects.toThrow(/模型请求失败（HTTP 401）.*凭据/)
+  const next = (await load()).global
+  await command({ type: 'global.save', config: { ...next, operationTimeouts: { modelList: 500 }, runBudget: { requestMilliseconds: 500 } } })
+  listMode = 'hold'; hold = true
+  await expect(page.evaluate(c => window.chatsupiChat.testConnection(c, crypto.randomUUID()), connection)).rejects.toThrow('测试连接超时')
+  await expect(testModel((await load()).global.revision)).rejects.toThrow('测试模型超时')
 })
 
 test('全局模型配置先显示连接列表，会话设置直达所选模型的连接', async () => {

@@ -1,11 +1,12 @@
 import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove } from '../components/ui/settings'
 import { useLayoutEffect, useRef, useState } from 'react'
-import { ChevronDown, Plus, Search } from 'lucide-react'
+import { ChevronRight, Plus, Search } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { privateTokenizerBase, type GlobalConfiguration, type GlobalConnection, type GlobalModelProfile } from '@chatsupi/core/configuration'
 import { requiresHttpConsent, unknownModelOutputTokens, type AvailableModel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
+import { ModelCheck, useModelRequest } from './ModelCheck'
 import { ModelProfileEditor } from './ModelProfileEditor'
 import { RemoveConnectionDialog } from './RemoveConnectionDialog'
 import { outputTokenPresets, type useModelOutputDefaults } from './model-output-defaults'
@@ -53,7 +54,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
     ?? config.models.find((model) => model.id === config.defaultModelProfileId)!.connectionId)
   const [browsing, setBrowsing] = useState(!initialConnectionId && !showConnection)
   const [catalog, setCatalog] = useState<{ connectionId: string; models: AvailableModel[] } | null>(null)
-  const [query, setQuery] = useState(''), [modelFilter, setModelFilter] = useState(''), [checked, setChecked] = useState<string[]>([]), [fetching, setFetching] = useState(false)
+  const [query, setQuery] = useState(''), [modelFilter, setModelFilter] = useState(''), [checked, setChecked] = useState<string[]>([])
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [editing, setEditing] = useState<boolean | undefined>(showConnection || undefined)
   const editor = useRef<HTMLDivElement>(null)
@@ -105,16 +106,12 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
     setExpanded(current => ({ ...current, [copy.id]: true }))
     setModelFilter('')
   }
-  const fetchModels = async () => {
-    setFetching(true)
-    try {
-      await act(async () => {
-        const models = await window.chatsupiChat.connectionModels(selected)
-        await outputs.loadLimits(go)
-        setCatalog({ connectionId: selected, models }); setChecked([]); setQuery('')
-      })
-    } finally { setFetching(false) }
-  }
+  const list = useModelRequest(JSON.stringify([browsing, connection, state.global.revision, !!keys[selected]]))
+  const fetchModels = () => list.run(async id => {
+    const models = await window.chatsupiChat.connectionModels(selected, id)
+    await outputs.loadLimits(go)
+    return models
+  }, models => { setCatalog({ connectionId: selected, models }); setChecked([]); setQuery('') })
   const addConnection = () => {
     const id = crypto.randomUUID()
     change({ ...config, connections: [...config.connections, { id, name: '新连接', kind: 'openai-compatible', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false }] })
@@ -162,8 +159,8 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           </div>
           {!saved && <button type="button" className="text-button" disabled={lastModelConnection} onClick={() => setRemovingConnection(true)}>移除此草稿</button>}
           {saved && <>
-            <Button type="button" variant="secondary" size="sm" className="connection-toggle" aria-expanded={showFields} onClick={() => setEditing(!showFields)}>
-              连接与凭据<ChevronDown size={15} aria-hidden="true" />
+            <Button type="button" variant="quiet" size="sm" className="connection-toggle" aria-expanded={showFields} onClick={() => setEditing(!showFields)}>
+              <ChevronRight size={16} aria-hidden="true" />连接与凭据
             </Button>
             <p className="hint">{connection.kind === 'anthropic' ? 'Anthropic 官方接口' : connection.kind === 'google-gemini' ? 'Google Gemini 官方接口' : vertex ? 'Google Cloud Vertex AI' : subscription ? 'ChatGPT 订阅 · OpenAI Responses' : go ? 'OpenCode Go' : `OpenAI 兼容接口 · ${connection.baseUrl}`}</p>
           </>}
@@ -241,6 +238,12 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
             </div>}
             {!subscription && <p className="hint">{vertex ? '已保存连接的接入方式、鉴权方式和项目固定。更换时请新建连接。' : '已保存连接的地址与接入方式固定。更换地址请新建连接。'}</p>}
           </details>
+          <ModelCheck scope={JSON.stringify(connection)} label="测试连接" hint="仅检查服务是否可达，不发送凭据或生成内容。"
+            request={async id => {
+              const status = await window.chatsupiChat.testConnection(connection, id)
+              const detail = status === 401 || status === 403 ? '，未通过鉴权（未发送凭据）' : status >= 500 ? '，服务端异常' : status >= 400 ? '，请检查接口路径' : status >= 300 ? '，未跟随重定向' : ''
+              return `服务可达（HTTP ${status}）${detail}`
+            }} />
           {saved && <div className="connection-remove">
             {lastModelConnection && <p id="last-model-connection" className="hint">要删除此连接，请先在其他连接下添加至少一个模型。</p>}
             <ResourceRemove disabled={lastModelConnection} aria-describedby={lastModelConnection ? 'last-model-connection' : undefined} onClick={() => setRemovingConnection(true)}>删除连接</ResourceRemove>
@@ -253,9 +256,10 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           <div className="provider-model-actions">
             <h4>模型 <span>{models.length}</span></h4>
             {!go && <Button variant="quiet" onClick={manual}><Plus size={14} aria-hidden="true" />手动添加模型</Button>}
-            <Button variant={models.length ? 'secondary' : 'tinted'} disabled={fetching || connectionDirty || saveKeyBeforeFetch}
-              onClick={() => void fetchModels()}>{fetching ? '正在读取…' : localCatalog ? '查看内置模型' : '获取模型列表'}</Button>
+            <Button variant={models.length ? 'secondary' : 'tinted'} disabled={!list.pending && (connectionDirty || saveKeyBeforeFetch)}
+              onClick={list.pending ? list.cancel : () => void fetchModels()}>{list.pending ? '取消获取' : localCatalog ? '查看内置模型' : '获取模型列表'}</Button>
           </div>
+          {list.pending ? <p className="hint" role="status">正在读取模型列表…</p> : list.feedback}
           {connectionDirty ? <p className="hint mb-3">先点击“保存并继续”，再读取模型列表。</p>
             : saveKeyBeforeFetch ? <p className="hint mb-3">先保存凭据，再获取模型列表。</p>
             : go ? <p className="hint mb-3">从 OpenCode Go 获取公开模型，不验证当前账户的模型权限。</p>
@@ -285,7 +289,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           </label>}
           <div className="provider-model-list">
             {visibleModels.map(model => <ModelProfileEditor key={model.id} model={model} connection={connection} state={state} config={config}
-              outputs={outputs} catalog={available} expanded={expanded[model.id] ?? false}
+              connectionPending={connectionDirty || keyPending} outputs={outputs} catalog={available} expanded={expanded[model.id] ?? false}
               toggle={() => setExpanded(current => ({ ...current, [model.id]: !current[model.id] }))}
               copy={() => copyModel(model)} remove={() => removeModel(model.id)} />)}
           </div>

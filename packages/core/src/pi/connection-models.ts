@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { connectionProvider, type GlobalConnection } from '../contracts/configuration'
-import { googleGeminiEndpoint, googleGeminiModelId, isKeyless, type AvailableModel } from '../contracts/model'
-import { chatGptModelCatalog, vertexModelCatalog } from './model-catalog'
+import { vertexEndpoint, googleGeminiEndpoint, googleGeminiModelId, isKeyless, type AvailableModel } from '../contracts/model'
+import { chatGptEndpoint, chatGptModelCatalog, vertexModelCatalog } from './model-catalog'
 import { modelPageReader, type ModelListOptions } from './model-list-http'
-import { refreshOpenCodeGoCatalog, type SaveOpenCodeGoCatalog } from './opencode-go-catalog'
+import { goCatalogUrl, refreshOpenCodeGoCatalog, type SaveOpenCodeGoCatalog } from './opencode-go-catalog'
 
 // 各服务的输入声明是可选扩展。字段缺失或格式不符不等于仅文本，也不应使整页模型不可用。
 const inputs = z.array(z.string().trim().min(1)).nonempty().optional().catch(undefined)
@@ -70,6 +70,17 @@ export async function listStandardModels(url: URL, format: 'openai' | 'anthropic
   return [...models.values()].sort((a, b) => a.id.localeCompare(b.id))
 }
 
+export function connectionProbeUrl(connection: GlobalConnection) {
+  switch (connection.kind) {
+    case 'anthropic': return 'https://api.anthropic.com/v1/models'
+    case 'google-gemini': return `${googleGeminiEndpoint}/models`
+    case 'openai-compatible': return `${connection.baseUrl!.replace(/\/+$/, '')}/models`
+    case 'google-vertex': return vertexEndpoint(connection.vertex!)
+    case 'chatgpt-subscription': return `${chatGptEndpoint}/models`
+    case 'opencode-go': return goCatalogUrl
+  }
+}
+
 /** 只接受已保存的连接。凭据由主进程按连接 ID 读取，不向渲染进程返回服务原始响应。 */
 export async function listConnectionModels(connection: GlobalConnection, options: ModelListOptions & {
   apiKey?: string
@@ -81,7 +92,7 @@ export async function listConnectionModels(connection: GlobalConnection, options
   const keyless = isKeyless(connectionProvider(connection, 'models'))
   if (!keyless && !options.apiKey) throw new Error('当前连接尚未保存凭据')
   const anthropic = connection.kind === 'anthropic', gemini = connection.kind === 'google-gemini'
-  const url = new URL(anthropic ? 'https://api.anthropic.com/v1/models' : `${gemini ? googleGeminiEndpoint : connection.baseUrl!.replace(/\/+$/, '')}/models`)
+  const url = new URL(connectionProbeUrl(connection))
   const headers: Record<string, string> = { Accept: 'application/json' }
   if (anthropic) { headers['x-api-key'] = options.apiKey!; headers['anthropic-version'] = '2023-06-01'; url.searchParams.set('limit', '1000') }
   else if (gemini) headers['x-goog-api-key'] = options.apiKey!

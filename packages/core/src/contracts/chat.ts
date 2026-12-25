@@ -12,7 +12,7 @@ import { entityAppearanceSchema, readingLayoutSchema, type EntityAppearance } fr
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor, type PresetImportPreview, type PresetImportOptions } from './presets'
 import { sessionThinkingLevelSchema } from './model'
 import type { AutomaticModelCapabilities, AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
-import { globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
+import { type GlobalConnection, globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ContextToolGroup, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 import type { ToolCallView, ToolGroupView } from './tool-view'
@@ -350,7 +350,10 @@ export interface ChatApi {
   historyRequest: (sessionId: string, runId: string, sequence: number) => Promise<RequestSnapshot>
   previewInput: (query: ChatInputPreviewQuery) => Promise<ChatInputPreview>
   previewDraft: (query: ChatInputPreviewQuery) => Promise<DraftPreview>
-  connectionModels: (connectionId: string) => Promise<AvailableModel[]>
+  connectionModels: (connectionId: string, jobId?: string) => Promise<AvailableModel[]>
+  testConnection: (connection: GlobalConnection, jobId: string) => Promise<number>
+  testModel: (profileId: string, revision: number, jobId: string) => Promise<string>
+  cancelModelRequest: (jobId: string) => Promise<void>
   modelOutputLimits: () => Promise<ModelOutputLimits>
   modelCapabilities: (connectionId: string, provider: ProviderSettings) => Promise<AutomaticModelCapabilities>
   pickDirectory: (currentPath?: string | null) => Promise<string | null>

@@ -1,6 +1,6 @@
 export * from './execute'
 export { sanitizeFailureDetail } from './failure-diagnostic'
 export * from './models'
-export { listConnectionModels } from './connection-models'
+export { listConnectionModels, connectionProbeUrl } from './connection-models'
 export { restoreOpenCodeGoCatalog } from './opencode-go-catalog'
 export { listMediaModels } from './media-models'

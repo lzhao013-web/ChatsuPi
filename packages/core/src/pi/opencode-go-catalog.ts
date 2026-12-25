@@ -8,6 +8,7 @@ export const opencodeGo = opencodeGoProvider()
 type GoModel = ReturnType<typeof opencodeGo.getModels>[number]
 const builtin = new Map(opencodeGo.getModels().map((model) => [model.id, model]))
 const origin = 'https://opencode.ai/inference/go'
+export const goCatalogUrl = `${origin}/v1/models`
 // 目录可以声明协议，但不能指定发送密钥的地址。
 const protocols = {
   'chat-completions': { api: 'openai-completions', baseUrl: `${origin}/openai/v1` },
@@ -95,7 +96,7 @@ export function restoreOpenCodeGoCatalog(raw: unknown): boolean {
 }
 
 export async function refreshOpenCodeGoCatalog(options: ModelListOptions, persist?: SaveOpenCodeGoCatalog) {
-  const page = await modelPageReader(options)(new URL(`${origin}/v1/models`), { Accept: 'application/json' }, z.object({ data: z.array(z.unknown()).max(10_000) }))
+  const page = await modelPageReader(options)(new URL(goCatalogUrl), { Accept: 'application/json' }, z.object({ data: z.array(z.unknown()).max(10_000) }))
   const current = decode(page.data)
   if (!current.size) throw new Error('OpenCode Go 未返回可用的聊天模型或所需的目录信息，请稍后重试')
   // 新增列表使用本次结果。服务移出的条目仍可解析已有配置，不替换模型 ID。
