@@ -241,7 +241,7 @@ export const guideTopics = [
       '先查 scene / memberIds 和 scene / options。公共背景在 scene / background；本次情况和实际顺序用 session / roster 核对，再用 adjust_session_option 的 session.members。只点名用 session.speaker，不改顺序。',
       '只让书评员在此场景叫“领读人”，改 scene / options / members / 实体ID / name。公开身份用 role，发言模型用 modelProfileId。不要为改名写 instances；成员独立装配会替代整套个人模块，不复制动态记忆和授权。',
       '用 update_app_settings 向 scene / options / instances 追加声明了 scenePolicy 的模块，使用新的实例 ID 和目录中的场景默认配置。新增公共模块也会纳入已有场景会话。公共记忆本由全场景共享，历史可见范围不会保护公共笔记。',
-      '场景和成员可同时使用多块面板。每块场景面板绑定已有样式，在实例的 config.memberFields 填按成员保存的字段 ID，其他字段全场共享。场景状态和共享笔记跨会话保留，不随回复版本回退。',
+      '场景和成员可同时使用多块面板。每块场景面板绑定已有样式，在实例的 config.memberFields 填按成员保存的字段 ID，其他字段全场共享。场景状态跨会话保留。重新生成从这条回复结算前开始，切换版本只同步该版本写入且后来未被改动的字段。场景共享笔记不随回复版本回退。',
       '场景默认模型只用于新会话；成员发言模型优先于会话模型，影响已有会话。session / sceneSpeakerMode 可选 round-robin 或 model，模型选人额外请求会话模型。多人会话默认允许成员用 handoff 移交发言（allowHandoff），并自动接话（autoHandoff）。只点名可传 autoSpeak: false。连续移交共用 autoReplyLimit 上限，不发草稿。选人时不调用工具，成员发言时沿用手动生成的工具和授权规则。操作成员的上下文或工具要传 memberId，见 session-overrides。',
     ],
   },

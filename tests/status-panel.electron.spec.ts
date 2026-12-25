@@ -260,7 +260,8 @@ test('多面板：升级旧结算后保留原回复版本，追加另一块面�
     db.exec(`ALTER TABLE status_turns RENAME TO turns;
       CREATE TABLE status_turns (run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE, data_json TEXT NOT NULL);
       INSERT INTO status_turns SELECT run_id, json_remove(data_json,'$.label') FROM turns;
-      DROP TABLE turns; DROP TABLE drawing_jobs; ALTER TABLE scenes DROP COLUMN pinned_at; PRAGMA user_version = 36`)
+      DROP TABLE turns; DROP TABLE drawing_jobs; ALTER TABLE scenes DROP COLUMN pinned_at;
+      ALTER TABLE scene_status DROP COLUMN writers_json; PRAGMA user_version = 36`)
   } finally { db.close() }
   await launch()
   const restored = await load(), entity = restored.currentEntity!
@@ -827,13 +828,33 @@ test('持续场景：重新生成和切换版本不重复结算，冲突时不�
   await expect.poll(async () => (await load()).active).toHaveLength(0)
   const original = (await load()).statusPanel!.current!
   expect((await inspectChat(page, sibling.id)).statusPanels?.map(p => p.values.hp)).toEqual([62, 72])
-  await command({ type: 'regenerate', ...await target(), messageId: original.messageId })
+  // 模拟从没有字段写入标记的 v41 库升级，保留旧回复及仍在共享的场景值。
+  await app.close()
+  const legacy = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
+  try {
+    legacy.exec(`ALTER TABLE scene_status DROP COLUMN writers_json;
+      UPDATE status_turns SET data_json=json_remove(data_json,'$.sceneOrigin'); PRAGMA user_version = 41`)
+  } finally { legacy.close() }
+  changes = [{ field: 'hp', delta: -5 }]
+  await launch(); await openSession(page, (await load()).session!.title)
+  const next = requests.length
+  holdMain = true; thinking = '重新核对体力'
+  const meter = page.locator('#session-status').frameLocator('iframe').getByRole('meter', { name: '体力' })
+  await expect(meter).toHaveAttribute('aria-valuenow', '62')
+  await page.locator(`[data-message-id="${original.messageId}"]`).getByRole('button', { name: '重新生成', exact: true }).press('Enter')
+  await expect.poll(() => !!release).toBe(true)
+  await expect(meter).toHaveAttribute('aria-valuenow', '72')
+  expect((await inspectChat(page, sibling.id)).statusPanel?.values.hp).toBe(62)
+  holdMain = false; release!(); release = undefined
   await expect.poll(async () => (await load()).active).toHaveLength(0)
+  await expect(meter).toHaveAttribute('aria-valuenow', '67')
   expect((await load()).statusPanel?.current?.runId).not.toBe(original.runId)
-  expect((await load()).statusPanel?.values.hp).toBe(62)
+  expect(requests[next].messages[0].content).not.toContain('"value":62')
+  expect((await inspectChat(page, sibling.id)).statusPanel?.values.hp).toBe(67)
   await command({ type: 'message.version', ...await target(), messageId: original.messageId, runId: original.runId })
+  expect((await inspectChat(page, sibling.id)).statusPanel?.values.hp).toBe(62)
   const settled = requests.filter(r => r.tools?.some(t => t.function.name === 'update_panel'))
-  expect(settled.map(r => JSON.parse(r.messages.at(-1)!.content).panel)).toEqual(['港口进度', '港口面板', '港口面板'])
+  expect(settled.map(r => JSON.parse(r.messages.at(-1)!.content).panel)).toEqual(['港口进度', '港口面板', '港口进度', '港口面板'])
   holdSettlement = true
   changes = [{ field: 'hp', delta: -8 }, { field: 'scene', value: '战斗' }]
   await command({ type: 'send', ...await target(), text: '扣除 8 点体力，进入战斗。' })

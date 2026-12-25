@@ -9,6 +9,8 @@ import type { RunService } from './runs'
 import { appendMessage } from './run-input'
 import { selectInitialGreeting, selectReplyVersion } from './reply-versions'
 import { MemoryStore } from '../storage/memory-store'
+import { StatusStore } from '../storage/status-store'
+import { switchSceneVersions } from './scene-status'
 import { formatMemoryNotice, memoryWriteMessageIds, planMemorySync, runMemoryChanges } from './memory-sync'
 import { ToolStore } from '../storage/tool-store'
 import type { ChatDependencies } from './chat-dependencies'
@@ -164,6 +166,7 @@ export class MessageOperations {
         if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
         this.store.transaction(() => {
           for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
+          if (session.scene) switchSceneVersions(new StatusStore(this.store.db), session, this.registry.forGlobal(this.store.configs.global()), previousRunId, command.runId)
           this.store.saveSession(session)
         })
         const notice = formatMemoryNotice('version', plan)

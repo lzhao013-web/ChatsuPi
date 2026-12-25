@@ -37,6 +37,7 @@ import { initialSessionTable } from '../src/storage/initial-sessions'
 import { runSnapshotTables } from '../src/storage/run-snapshots'
 import { entityToolGrantsTable, structuredToolGrants } from '../src/storage/migrate-tools'
 import { sceneTables, sessionSituationColumn } from '../src/storage/scenes'
+import { sceneStatusWriters, statusTurnTable } from '../src/storage/status-store'
 import { entityLibraryTable } from '../src/storage/entity-library'
 
 function createTestDatabase(): Database.Database & { close: () => void } {
@@ -110,6 +111,8 @@ function createTestDatabase(): Database.Database & { close: () => void } {
     ALTER TABLE scenes ADD COLUMN options_json TEXT;
     CREATE TABLE scene_status (scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
       binding TEXT NOT NULL, owner TEXT NOT NULL, values_json TEXT NOT NULL, PRIMARY KEY(scene_id, binding, owner));`)
+  raw.exec(statusTurnTable)
+  raw.exec(sceneStatusWriters)
   raw.exec(sessionSituationColumn)
   raw.exec(processingTables)
   raw.exec(runSnapshotTables)

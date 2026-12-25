@@ -13,6 +13,8 @@ export interface PanelResourceRef { resourceId: string; label: string; type: Con
 export interface SettlementInput {
   view: Pick<StatusPanelView, 'instanceId' | 'groupId' | 'resources' | 'content'> & { label?: string; design: Pick<StatusPanel, 'fields' | 'actions'> }
   origin: StatusValues
+  /** 场景字段在整条回复之前的写入来源和保存范围。续写沿用原回复的起点。 */
+  sceneOrigin?: { writers: Record<string, string>; memberFields: string[] }
   base: StatusValues
   protectedFields: string[]
   inputActions: StatusActionRecord[]

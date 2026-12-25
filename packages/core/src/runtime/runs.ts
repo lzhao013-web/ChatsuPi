@@ -25,6 +25,7 @@ import { createSnapshotPacker } from '../storage/run-snapshots'
 import { StatusStore, type StatusTurn } from '../storage/status-store'
 import { sessionStatus, settlementInput, stagePanelBatch, settleStatus, statusBudget, statusFinishIssue, statusTurn } from './status-panel'
 import { publishReply, type ReplyWrite } from './publish-reply'
+import { syncSceneVersion, type SceneVersion } from './scene-status'
 import type { SceneMemberActions } from './scene-member-actions'
 import { ProcessingTurn, previousFields, holdsDraft, splitAfter, emptyDetail } from './processing-turn'
 import { selectMaterial } from './processing'
@@ -58,7 +59,7 @@ const failures = {
   'missing-reply': '模型未输出正文。',
   'output-limit': '模型达到本次输出长度上限。若接口支持，请在全局模型配置中调高「最大输出 Token」。未自动重试。',
 }
-interface Running { resumePartialId?: string | null; memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval' | 'hasRunGrant' | 'processingStep'>; controller: AbortController; done: Promise<void>; tools: RunTools; turn?: ProcessingTurn }
+interface Running { panels: readonly SettlementInput[]; resumePartialId?: string | null; memory: { id: string; write: boolean }[]; state: Omit<ActiveRun, 'awaitingApproval' | 'hasRunGrant' | 'processingStep'>; controller: AbortController; done: Promise<void>; tools: RunTools; turn?: ProcessingTurn }
 export interface SpeakerSelection { speakerId: string; payloadJson?: string }
 
 export class RunService {
@@ -90,6 +91,10 @@ export class RunService {
       return { ...state, processingStep: step?.state === 'running' ? step.name : undefined,
         ...tools.permissions.activity(controller.signal) }
     })
+  }
+  panelInputs(sessionId: string, runId: string) {
+    const run = this.active.get(sessionId)
+    return run?.state.runId === runId ? { speakerId: run.state.speakerId, panels: run.panels } : undefined
   }
   memoryOwner(id: string, writersOnly = false): string | null {
     for (const [sessionId, memory] of this.preparing) if (memory.some((book) => book.id === id && (!writersOnly || book.write))) return sessionId
@@ -439,7 +444,7 @@ export class RunService {
         this.active.delete(session.id)
       }
     })
-    this.active.set(session.id, { state, controller, done, tools: runTools, memory, turn, resumePartialId: retained?.partialId })
+    this.active.set(session.id, { state, controller, done, tools: runTools, memory, turn, panels: frames, resumePartialId: retained?.partialId })
     void done.catch(this.onFatal)
     return runId
   }
@@ -447,11 +452,16 @@ export class RunService {
   private adoptReply(current: Session, entity: Entity, change: ReplyWrite, settlement: {
     frames: readonly SettlementInput[]; statusUser: string | null; allowTools: boolean
   }) {
+    const prior = current.scene && change.operation.result.kind !== 'append' ? current.messages.find(m => m.id === change.replyId) : undefined
+    const previousId = prior && savedModelReply(prior) ? prior.runId : undefined
+    const previous = previousId ? this.status.selected([previousId]).get(previousId) : undefined
+    const registry = current.scene && settlement.frames.length ? this.registry.forGlobal(this.store.configs.global()) : this.registry
     const { reply, inherited } = publishReply(this.store, current, entity, change)
     const pending: StatusTurn[] = []
     if (savedModelReply(reply)) for (const frame of settlement.frames) {
       const turn = statusTurn(frame, settlement.statusUser, change.text, settlement.allowTools, reply.text)
-      this.savePanel(current, reply.runId, turn, inherited)
+      const old = previous?.find(item => item.instanceId === turn.instanceId && item.groupId === turn.groupId)
+      this.savePanel(current, registry, reply.runId, turn, previousId && old ? { runId: previousId, turn: old } : undefined, inherited)
       if (turn.state === 'pending') pending.push(turn)
     }
     return { text: reply.text, pending }
@@ -485,6 +495,7 @@ export class RunService {
     const tools = new RunTools(toolStore, session.id, runId, [], notify, notify,
       permissionContext(entity, speaker, resolveSessionSettings(global, speakerSettings(speaker)).connection, global.autoApproveAllTools))
     const target = { sessionId: session.id, replyId, runId }
+    const panels = resume.panels ?? (resume.panel ? [resume.panel] : [])
     const done = Promise.resolve().then(async () => {
       let adopted = false
       try {
@@ -510,7 +521,7 @@ export class RunService {
             const parent = resumeParent(run)
             const inheritFrom = parent ? relations.resumedRunIds(parent) : new Set<string>()
             const saved = this.adoptReply(current, entity, { operation: run, runId, replyId, text, linkedGroups, inheritFrom, partialId: resumePartialId ?? null },
-              { frames: resume.panels ?? (resume.panel ? [resume.panel] : []), statusUser: resume.statusUser, allowTools: resume.allowTools })
+              { frames: panels, statusUser: resume.statusUser, allowTools: resume.allowTools })
             this.store.adoptProcessedReply(session.id, runId, saved.text, replyId)
             pending = saved.pending
           }
@@ -541,7 +552,7 @@ export class RunService {
         } else turn.save('extra', issue)
       } finally { this.active.delete(session.id); this.emit({ type: 'finished', sessionId: session.id, runId, replySaved: adopted }); if (adopted) this.onReplySaved(session.id) }
     })
-    this.active.set(session.id, { state, tools, controller, done, memory: [], turn }); notify(); void done.catch(this.onFatal)
+    this.active.set(session.id, { state, tools, controller, done, memory: [], turn, panels }); notify(); void done.catch(this.onFatal)
   }
   retryStatus(session: Session, runId: string, instanceId?: string): void {
     if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
@@ -576,19 +587,22 @@ export class RunService {
     void done.catch(this.onFatal)
   }
   /** 调用方在保存正文或完成外部调用的事务中提交，失败时不留下部分变更。 */
-  private savePanel(session: Session, runId: string, turn: StatusTurn, inherited?: ReadonlyMap<string, string>, original?: StatusTurn) {
-    if (turn.state !== 'applied') {
-      if (inherited && turn.candidates) turn.candidates = turn.candidates.map(ref => ({ ...ref, resourceId: inherited.get(ref.resourceId) ?? ref.resourceId }))
-      this.status.save(runId, turn)
+  private savePanel(session: Session, registry: ModuleRegistry, runId: string, turn: StatusTurn, previous?: SceneVersion, inherited?: ReadonlyMap<string, string>) {
+    if (turn.state !== 'applied' && inherited && turn.candidates) {
+      turn.candidates = turn.candidates.map(ref => ({ ...ref, resourceId: inherited.get(ref.resourceId) ?? ref.resourceId }))
+    }
+    const place = turn.state === 'applied' ? preparePlacements(new ToolStore(this.store.db), session.id, runId, turn, inherited) : undefined
+    const sync = (next: StatusTurn) => syncSceneVersion(this.status, session, registry, previous, { runId, turn: next }, 'settle')
+    if (place === null || !sync(turn)) {
+      const issue = place === null ? '可投递资源已失效，面板更新未写入。' : '其他会话已修改同一场景字段，本次结算未写入。'
+      const failed = previous?.runId === runId ? statusFinishIssue(previous.turn, issue)
+        : { ...turn, values: turn.base, nextActions: undefined, placements: undefined, optionsIssue: issue }
+      // 正文已经采用。即使整批提议被拒绝，仍要撤出旧版本未发生冲突的字段。
+      if (previous && previous.runId !== runId && !sync(failed)) failed.optionsIssue = `${issue}场景状态未同步，请核对当前值。`
+      this.status.save(runId, failed)
       return
     }
-    const place = preparePlacements(new ToolStore(this.store.db), session.id, runId, turn, inherited)
-    if (!place || !this.status.saveSceneValues(session, turn.instanceId, turn.groupId, turn.base, turn.values)) {
-      const issue = place ? '其他会话已修改同一场景字段，本次结算未写入。' : '可投递资源已失效，面板更新未写入。'
-      this.status.save(runId, original ? statusFinishIssue(original, issue) : { ...turn, values: turn.base, nextActions: undefined, placements: undefined, optionsIssue: issue })
-      return
-    }
-    place()
+    place?.()
     this.status.save(runId, turn)
   }
   private async finishPanels(target: SettlementTarget, pending: StatusTurn[], model: (id: string) => ReturnType<PrepareModel>,
@@ -635,11 +649,12 @@ export class RunService {
       const entity = sceneSpeaker(this.store, this.registry, view)
       const instance = entity.instances.find(item => item.instanceId === turn.instanceId)
       const { scope } = resolveSessionSettings(this.store.configs.global(), speakerSettings(view))
-      if (!instance || !activeInstance(view.context, instance) || this.registry.forSession(scope).statusPanel(instance)?.group.id !== turn.groupId) {
+      const registry = this.registry.forSession(scope)
+      if (!instance || !activeInstance(view.context, instance) || registry.statusPanel(instance)?.group.id !== turn.groupId) {
         this.status.save(runId, statusFinishIssue(turn, '面板或字段组已改变，未应用本次结算。'))
         return
       }
-      this.savePanel(view, runId, finished, undefined, turn)
+      this.savePanel(view, registry, runId, finished, { runId, turn })
     })
   }
   approve(command: ToolApprovalCommand): void {

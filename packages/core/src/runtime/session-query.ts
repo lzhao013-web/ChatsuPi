@@ -182,7 +182,7 @@ export class SessionQuery {
         if (!binding) continue
         const { group, initialValues } = binding
         const personal = sceneMemberFields(i, scene.options)
-        const values = this.status.sceneValues(scene.id, i.instanceId, group.id, '', group.fields, initialValues, personal)
+        const { values } = this.status.sceneState(scene.id, i.instanceId, group.id, '', group.fields, initialValues, personal)
         const panels = sceneStatus[scene.id] ??= {}
         panels[i.instanceId] = Object.fromEntries(Object.entries(values).filter(([id]) => !personal.includes(id)))
       }
@@ -206,8 +206,11 @@ export class SessionQuery {
     const executions = this.store.executions(session.id), latest = executions.at(-1)
     const dismissedRunIds = this.store.dismissedRunIds(session.id)
     const relations = new ReplyRelations(session, executions)
-    const selections = replySelections(relations, active.find(run => run.sessionId === session.id), dismissedRunIds)
+    const running = active.find(run => run.sessionId === session.id)
+    const selections = replySelections(relations, running, dismissedRunIds)
     const focus = new Map(selections.map(row => [row.replyId, row.focus]))
+    const replacing = running?.result.kind === 'replace' && focus.get(running.replyId)?.kind === 'attempt'
+      ? this.runs.panelInputs(session.id, running.runId) : undefined
     const publications = replyPublications(this.store, session.id, executions)
     const visible = publications.filter(resource => {
       const source = focus.get(resource.messageId)
@@ -218,7 +221,7 @@ export class SessionQuery {
     const presentation = new SessionPresentation()
     const scopeMember = (member: Entity, view: Session, base: ModuleRegistry) => {
       const includes = resourceScope(member, view.context, view.messages)
-      const result = sessionModules(this.memory, this.status, base, member, view, { processing: new ProcessingStore(this.store.db), replies: publications.filter(includes), illustrations: illustrationResources, entities: () => entities, settling: this.runs.settling(view.id) })
+      const result = sessionModules(this.memory, this.status, base, member, view, { processing: new ProcessingStore(this.store.db), replies: publications.filter(includes), illustrations: illustrationResources, entities: () => entities, settling: this.runs.settling(view.id), replacing })
       for (const { view: panel } of result.panels) {
         panel.turns = panel.turns.filter(turn => {
           const source = focus.get(turn.messageId)

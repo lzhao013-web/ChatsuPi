@@ -1,5 +1,5 @@
 import { resourceVersion, type ReplyResource } from '../contracts/entity-content'
-import { savedModelReply, type Entity, type ResultTarget, type Session } from '../contracts/chat'
+import { savedModelReply, type Entity, type Session } from '../contracts/chat'
 import { imageSources } from '../contracts/illustration'
 import type { MemoryEntry } from '../contracts/memory'
 import type { ModuleRegistry } from '../modules/registry'
@@ -7,11 +7,11 @@ import type { ProcessingStore } from '../storage/processing-store'
 import type { MemoryStore } from '../storage/memory-store'
 import type { StatusStore } from '../storage/status-store'
 import { sessionMemory } from './memory'
-import { sessionStatus } from './status-panel'
+import { sessionStatus, type StatusContext } from './status-panel'
 
 /** 先解析来源自己的会话值，再把同一成员的只读目录交给模块。 */
 export function sessionModules(memory: MemoryStore, status: StatusStore, base: ModuleRegistry, entity: Entity, session: Session,
-  options: { processing: ProcessingStore; replies?: readonly ReplyResource[]; illustrations?: readonly ReplyResource[]; entities?: () => readonly Entity[]; target?: ResultTarget; settling?: string; memoryEntries?: ReadonlyMap<string, MemoryEntry[]> }) {
+  options: StatusContext & { processing: ProcessingStore; replies?: readonly ReplyResource[]; illustrations?: readonly ReplyResource[]; entities?: () => readonly Entity[]; memoryEntries?: ReadonlyMap<string, MemoryEntry[]> }) {
   const target = options.target?.kind === 'replace' ? options.target.messageId : undefined
   const hidden = new Set(session.context.hiddenMessages)
   const enabled = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' && !hidden.has(e.source.messageId) ? [e.source.messageId] : []))
@@ -24,7 +24,7 @@ export function sessionModules(memory: MemoryStore, status: StatusStore, base: M
     return fields[JSON.stringify([id, key, 'public'])]
   }
   const { registry: scoped, books, shared } = sessionMemory(memory, base.withRuntimeContext({ publicField, sceneId: session.scene?.id }), entity, session, options.memoryEntries)
-  const { panels, scope } = sessionStatus(status, scoped, entity, session, options.target, options.settling)
+  const { panels, scope } = sessionStatus(status, scoped, entity, session, options)
   const included = new Set(session.context.entries.flatMap(e => e.enabled && e.source.kind === 'message' && e.mode.kind === 'message' && e.mode.role === 'user' && !hidden.has(e.source.messageId) ? [e.source.messageId] : []))
   const messageImages = session.messages.flatMap(m => included.has(m.id) ? m.images ?? [] : [])
   const messages = new Map(session.messages.map((m, index) => [m.id, { number: index + 1, version: resourceVersion(m), count: 0 }]))

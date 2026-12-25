@@ -15,7 +15,7 @@ import { speechTables } from './speech'
 import { migrateMemory } from './memory-store'
 import { sceneTables, sessionSituationColumn } from './scenes'
 import { processingTables, ProcessingStore } from './processing-store'
-import { statusTables } from './status-store'
+import { sceneStatusWriters, statusTables, statusTurnTable } from './status-store'
 
 const migrations = [
   `CREATE TABLE probe_config (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
@@ -109,10 +109,7 @@ const migrations = [
   migrateSnapshotImages,
   initialSessionTable,
   `ALTER TABLE status_turns RENAME TO single_status_turns;
-   CREATE TABLE status_turns (
-     run_id TEXT NOT NULL REFERENCES chat_runs(id) ON DELETE CASCADE,
-     instance_id TEXT NOT NULL, data_json TEXT NOT NULL, PRIMARY KEY(run_id, instance_id)
-   );
+   ${statusTurnTable}
    INSERT INTO status_turns SELECT run_id, json_extract(data_json, '$.instanceId'), data_json FROM single_status_turns;
    DROP TABLE single_status_turns;`,
   `ALTER TABLE scenes ADD COLUMN pinned_at INTEGER;`,
@@ -120,6 +117,7 @@ const migrations = [
   // 40 和 41 只升级格式版本，防止旧版把压缩字段当作 JSON 文本读取。不重写历史记录。
   '', // 运行输入
   '', // 请求正文和来源
+  sceneStatusWriters,
 ]
 
 function reclaimSnapshotSpace(db: Database.Database) {

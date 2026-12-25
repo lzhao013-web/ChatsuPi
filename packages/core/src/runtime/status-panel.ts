@@ -8,6 +8,7 @@ import type { ModuleRegistry } from '../modules/registry'
 import { toolPreferenceKey } from '../contracts/tools'
 import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
 import type { StatusStore, StatusTurn } from '../storage/status-store'
+import { sceneStart, type SceneVersion } from './scene-status'
 
 import type { SettlementInput } from '../contracts/processing-resume'
 import type { ResourceReceiver } from './resource-presentation'
@@ -50,7 +51,7 @@ export function settlementInput(frame: StatusFrame): SettlementInput {
   const { view, origin, base, protectedFields, inputActions, originActions, actionCursor, optionKinds, update, slots } = frame
   const { instanceId, groupId, resources, content, design: { fields, actions } } = view
   return { view: { instanceId, groupId, label: view.label, resources, content, design: { fields, actions } },
-    origin, base, protectedFields, inputActions, originActions, actionCursor, optionKinds, update, slots }
+    origin, base, sceneOrigin: frame.sceneOrigin, protectedFields, inputActions, originActions, actionCursor, optionKinds, update, slots }
 }
 
 function actionValues(base: StatusValues, actions: StatusActionRecord[]): StatusValues {
@@ -60,7 +61,13 @@ function actionValues(base: StatusValues, actions: StatusActionRecord[]): Status
   return next
 }
 
-export function sessionStatus(store: StatusStore, registry: ModuleRegistry, entity: Entity, session: Session, target?: ResultTarget, settling?: string) {
+export interface StatusContext {
+  target?: ResultTarget
+  settling?: string
+  replacing?: { speakerId: string; panels: readonly SettlementInput[] }
+}
+
+export function sessionStatus(store: StatusStore, registry: ModuleRegistry, entity: Entity, session: Session, { target, settling, replacing }: StatusContext = {}) {
   const panels: StatusFrame[] = []
   const statusCurrent = new Map<string, StatusValues>(), statusText = new Map<string, string>()
   const statusUpdate: PanelTarget[] = []
@@ -96,6 +103,7 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     let editAnchor = 'initial'
     let base: StatusValues | undefined, origin: StatusValues | undefined
     let protectedFields: string[] = []
+    let sceneTarget: SceneVersion | undefined, sceneOrigin: SettlementInput['sceneOrigin']
     let pendingActions = history.initial ?? []
     let targetActions: StatusActionRecord[] | undefined
     let priorActions: StatusActionRecord[] = []
@@ -108,9 +116,10 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
       const afterActions = history[message.id] ?? []
       if (afterActions.length) recentActions = [...recentActions, ...afterActions].slice(-5)
       if (turn || corrections) editAnchor = message.id
+      if (scene && turn && target && target.kind !== 'append' && target.messageId === message.id) sceneTarget = { runId: message.runId, turn }
       if (target?.kind === 'replace' && target.messageId === message.id) {
         atTarget = journal.slice(turn?.actionCursor ?? cursor)
-        origin = base = resolved({ ...actionValues(turn?.origin ?? values, atTarget), ...corrections })
+        if (!scene) origin = base = resolved({ ...actionValues(turn?.origin ?? values, atTarget), ...corrections })
         protectedFields = Object.keys(corrections ?? {})
         const atStart = turn?.inputActions ?? pendingActions
         targetActions = [...new Map([...atStart, ...afterActions].map((action) => [action.id, action])).values()]
@@ -130,7 +139,7 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
         pendingActions = [...pendingActions, ...afterActions]
       }
       if (target?.kind === 'extend' && target.messageId === message.id) {
-        origin = turn ? resolved(actionValues(turn.origin, journal.slice(turn.actionCursor ?? 0))) : undefined
+        if (!scene && turn) origin = resolved(actionValues(turn.origin, journal.slice(turn.actionCursor ?? 0)))
         protectedFields = Object.keys(corrections ?? {})
         targetActions = pendingActions
         priorActions = turn?.inputActions ?? []
@@ -138,13 +147,16 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     }
     const current = turns.at(-1) ?? null
     const unconsumed = journal.slice(cursor)
-    values = resolved({ ...actionValues(values, unconsumed), ...edits[editAnchor] })
     if (scene) {
-      values = resolved(store.sceneValues(scene.id, instanceId, groupId, entity.id, fields, initialValues, personal))
-      origin = base = values
-      // 已正式应用的变化不因重写同一条回复再次入账。
-      if (target?.kind === 'replace') protectedFields = fields.map(f => f.id)
-    }
+      const memberFields = personal ?? []
+      const live = store.sceneState(scene.id, instanceId, groupId, entity.id, fields, initialValues, memberFields)
+      values = resolved(live.values)
+      const start = sceneStart({ ...live, values }, fields, memberFields, sceneTarget)
+      sceneOrigin = { writers: start.writers, memberFields }
+      origin = start.values
+      base = target?.kind === 'replace' ? origin : values
+      if (target?.kind === 'replace') protectedFields = [...new Set([...protectedFields, ...start.protectedFields])]
+    } else values = resolved({ ...actionValues(values, unconsumed), ...edits[editAnchor] })
     base ??= values
     origin ??= base
     const inputActions = [...new Map([...(targetActions ?? pendingActions), ...atTarget ?? unconsumed].map((action) => [action.id, action])).values()]
@@ -167,13 +179,26 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     const targetPanel = { instanceId, name, fields, protectedFields, optionKinds: enabledOptions, slots, fixedActions: actions?.map(a => a.label) }
     if (binding.update.mode === 'tool' && panelUpdateInstructions(targetPanel)) statusUpdate.push(targetPanel)
     panels.push({ view: { ...(scene && { memberId: entity.id, hasMemberFields: !!personal?.length }), instanceId, groupId, entityRevision: entity.revision, name: style.name, label: name, design, values, current, turns,
-      ...(latestActions.length ? { actions: latestActions } : {}), ...(replyActions?.length ? { replyActions } : {}) }, base, origin, protectedFields, inputActions,
+      ...(latestActions.length ? { actions: latestActions } : {}), ...(replyActions?.length ? { replyActions } : {}) }, base, origin, sceneOrigin, protectedFields, inputActions,
       originActions: [...priorActions, ...inputActions], actionCursor: journal.length, editAnchor, optionKinds: enabledOptions,
       update: binding.update, slots })
   }
   // 先汇齐所有实例的有效值，再解析相互引用的只读内容，不依赖装配顺序。
   if (panels.length) {
-    const reader = registry.withRuntimeContext(scope).contentFor(entity, session.context)
+    // 仅展示本次替换的冻结起点，不改变已保存的上下文和其他会话的共享值。
+    const displayed = replacing ? new Map(statusCurrent) : statusCurrent
+    if (replacing) for (const { view, sceneOrigin } of panels) {
+      const input = replacing.panels.find(p => p.view.instanceId === view.instanceId && p.view.groupId === view.groupId)
+      if (!input) continue
+      const values = { ...view.values }
+      for (const id of Object.keys(values)) {
+        const shared = sceneOrigin && input.sceneOrigin && !sceneOrigin.memberFields.includes(id) && !input.sceneOrigin.memberFields.includes(id)
+        if ((entity.id === replacing.speakerId || shared) && Object.hasOwn(input.base, id)) values[id] = input.base[id]
+      }
+      view.values = values
+      displayed.set(view.instanceId, values)
+    }
+    const reader = registry.withRuntimeContext({ ...scope, statusCurrent: displayed }).contentFor(entity, session.context)
     for (const { view, slots } of panels) {
       const { instanceId, design: { html } } = view
       const text = statusText.get(instanceId)!
@@ -197,7 +222,7 @@ export function statusFinishIssue(turn: StatusTurn, issue: string): StatusTurn {
 function statusSnapshot(frame: SettlementInput): StatusTurn {
   const { view, origin, base, protectedFields, originActions, inputActions, actionCursor } = frame
   const fields = view.design.fields
-  return { resources: view.resources, content: view.content, instanceId: view.instanceId, groupId: view.groupId, label: view.label, origin, base, values: base, protectedFields, fields, state: 'applied', material: null,
+  return { resources: view.resources, content: view.content, instanceId: view.instanceId, groupId: view.groupId, label: view.label, origin, sceneOrigin: frame.sceneOrigin, base, values: base, protectedFields, fields, state: 'applied', material: null,
     ...(originActions?.length ? { inputActions: originActions } : {}),
     ...(inputActions?.length ? { settlementActions: inputActions } : {}), ...(actionCursor ? { actionCursor } : {}) }
 }
