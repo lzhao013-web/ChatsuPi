@@ -57,6 +57,7 @@ async function expectActivityIndentation(activity: Locator, outerIndent: number,
   expect(await centerX(thoughtToggle.locator('svg'))).toBeCloseTo(await centerX(batchToggle.locator('svg')), 0)
   expect(await x(thought.locator('.thinking-markdown')) - await x(thoughtToggle)).toBeCloseTo(innerIndent, 0)
   expect(await x(batch.getByTestId('tool-call').first()) - await x(batchToggle)).toBeCloseTo(innerIndent, 0)
+  await expect(batch.getByTestId('tool-call').nth(1)).toHaveCSS('border-top-width', '1px')
   await expect(activity.locator('> .activity-content')).toHaveCSS('border-inline-start-width', '1px')
   expect(await activity.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
 }
@@ -510,13 +511,18 @@ test('正文优先连续显示工具前后的文字，授权与失败不需要�
   await expect(row.getByText('已核对的资料', { exact: false })).toBeVisible()
   await details.press('Enter')
   await writeFile(join(profile, 'workspace', 'note.txt'), Buffer.from([0]))
-  toolRounds = 3
+  toolRounds = 3; batchSize = 2
   await page.getByRole('button', { name: '生成回复', exact: true }).click()
-  await release('thinking-3'); await release('tool-text-3'); await approve.click()
+  await release('thinking-3'); await release('tool-text-3')
+  await row.getByRole('button', { name: '本会话允许读取此文件', exact: true }).click()
   await release('thinking-4'); await release('output-4')
   await expect(row).toHaveAttribute('data-testid', 'chat-message')
   await expect(details).toHaveAttribute('aria-expanded', 'false')
-  await expect(row.getByTestId('tool-call').getByText('失败', { exact: true })).toBeVisible()
+  const failures = row.getByTestId('tool-call')
+  await expect(failures.getByText('失败', { exact: true }).filter({ visible: true })).toHaveCount(2)
+  await expect(failures.nth(1)).toHaveCSS('border-top-width', '0px')
+  const gap = await failures.evaluateAll(([first, second]) => second.getBoundingClientRect().top - first.getBoundingClientRect().bottom)
+  expect(gap).toBe(4)
   await captureWindow(app, test.info().outputPath('body-first-failure.png'))
 })
 

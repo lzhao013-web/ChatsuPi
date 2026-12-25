@@ -1498,9 +1498,10 @@ button:is(.chat-entity-name, .scene-author):hover, .chat-identity h2 button:hove
 }
 .step-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.75; margin-bottom: 10px; }
 .tool-call { padding: 0; margin: 0; }
-:where(:not(.activity-segment)) > .tool-call + .tool-call { border-top: 1px solid var(--border); }
-.tool-heading > svg { width: 11px; height: 11px; flex: none; color: var(--muted-foreground); transition: transform .18s ease; }
+:where(:not(.activity-segment, .message-card, .body-first-output)) > .tool-call + .tool-call { border-top: 1px solid var(--border); }
 .message-card > .tool-call { margin-bottom: 10px; min-width: 0; }
+:is(.message-card, .body-first-output) > .tool-call:has(+ .tool-call) { margin-bottom: 4px; }
+.tool-heading > svg { width: 11px; height: 11px; flex: none; color: var(--muted-foreground); transition: transform .18s ease; }
 .tool-heading.activity-toggle { flex-wrap: nowrap; }
 .tool-heading.activity-toggle strong { flex-shrink: 1; max-width: none; }
 .tool-heading.activity-toggle .tool-target { flex: 0 1 auto; }
