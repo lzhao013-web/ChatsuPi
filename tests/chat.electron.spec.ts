@@ -346,6 +346,26 @@ test('持续场景：成员视角、实际模型和离场消息隔离，不回�
   expect(JSON.stringify(single.preview)).not.toContain('公共约定')
 })
 
+test('成员离场后从旧回复修复角色语音，定位到原作者的独立装配', async () => {
+  const { entity: author } = await setupAssistant()
+  const other = await command({ type: 'entity.create', name: '访客', presetId: null })
+  if (other.kind !== 'entity') throw new Error('没有实体')
+  const mod = (await load()).modules.find(m => m.moduleId === 'character-speech')!
+  const voice = { instanceId: randomUUID(), moduleId: mod.moduleId, name: '主持人配音', configVersion: mod.configVersion, enabled: true, config: { ...mod.defaultConfig, presetId: null } }
+  const room = await command({ type: 'scene.create', name: '演播室', memberIds: [author.id, other.id], background: '', options: { members: { [author.id]: { instances: [voice] } } } })
+  if (room.kind !== 'session') throw new Error('没有会话')
+  await sendAndWait(room.id, '开始直播')
+  await command({ type: 'session.members', sessionId: room.id, version: (await session(room.id)).version, memberIds: [other.id] })
+  await command({ type: 'session.rename', sessionId: room.id, title: '直播间' })
+  await page.reload(); await openSession(page, '直播间')
+  await page.getByRole('button', { name: '消息操作', exact: true }).last().press('Enter')
+  await page.getByRole('button', { name: '生成语音', exact: true }).click()
+  const panel = page.getByRole('dialog', { name: '生成语音' })
+  await expect(panel.getByRole('alert')).toContainText('语音预设')
+  await panel.getByRole('button', { name: '配置成员模块' }).press('Enter')
+  await expect(page.getByRole('region', { name: '配置：主持人配音' })).toBeVisible()
+})
+
 test('持续场景：场景面板与个人面板共存，公共与个人值跨会话保存，公共记忆不进入实体', async () => {
   const { entity: a, session: direct } = await setupAssistant()
   const b = await command({ type: 'entity.create', name: '乔', presetId: null })

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AudioLines, Download, Trash2 } from 'lucide-react'
-import { isDrama3Model, speechConnection, speechProviders, speechCapabilities, speechEmotions, speechInputLimit, type SpeechPreset, type SpeechPreview, type SpeechClip, type SpeechDirectionDiagnostic, type SpeechJob, type SpeechSpeakerIds, type SpeechState, type SpeechTarget } from '@chatsupi/core/speech'
+import { moduleOwner, type EntityTarget, type SceneTarget, type SettingsTarget } from './settings-targets'
+import { isDrama3Model, speechModuleId, speechConnection, speechProviders, speechCapabilities, speechEmotions, speechInputLimit, type SpeechPreset, type SpeechPreview, type SpeechClip, type SpeechDirectionDiagnostic, type SpeechJob, type SpeechSpeakerIds, type SpeechState, type SpeechTarget } from '@chatsupi/core/speech'
 import { SettingSelect } from '../components/ui/settings'
 import { keepSpeakers } from './speech-lines'
 import type { GlobalConfiguration, SessionSettings } from '@chatsupi/core/configuration'
@@ -120,6 +121,7 @@ export function SpeechAttachment({ clip, job, stale, sessionId, audio, remove, r
 type SpeechDialogProps = {
   target: SpeechTarget; config: GlobalConfiguration
   settings: SessionSettings; replacing: boolean; close: () => void
+  source?: EntityTarget | SceneTarget; openSettings: (target: SettingsTarget) => void
 }
 
 export function SpeechDialog(props: SpeechDialogProps) {
@@ -130,7 +132,9 @@ export function SpeechDialog(props: SpeechDialogProps) {
     return () => { active = false }
   }, [props.target])
   if (!preview) return <Dialog title="生成语音" onClose={props.close}>
-    {error ? <p className="error-box" role="alert">{error}</p> : <p className="hint" role="status">正在提取台词…</p>}
+    {error ? <><p className="error-box" role="alert">{error}</p>
+      {props.source && <Button variant="secondary" onClick={() => props.openSettings(props.source!)}>配置{moduleOwner(props.source)}模块</Button>}
+    </> : <p className="hint" role="status">正在提取台词…</p>}
   </Dialog>
   return <SpeechEditor {...props} preview={preview} />
 }
@@ -152,7 +156,7 @@ function SpeechServiceDetails({ preset, destination }: { preset: SpeechPreset; d
   </details>
 }
 
-function SpeechEditor({ target, config, settings, replacing, close, preview }: SpeechDialogProps & { preview: SpeechPreview }) {
+function SpeechEditor({ target, config, settings, replacing, close, preview, source: moduleSource, openSettings }: SpeechDialogProps & { preview: SpeechPreview }) {
   const { preset, voices, speakers, retry, issue } = preview
   const destination = speechConnection(preset)?.baseUrl, local = preset?.provider === 'local'
   const supportsContinuation = !!destination && local && isDrama3Model(preset.model)
@@ -184,7 +188,8 @@ function SpeechEditor({ target, config, settings, replacing, close, preview }: S
     return { ...s, voiceId: id, selected, problem }
   })
   const used = new Set(speakerIds.filter((_, i) => lines[i]?.trim()))
-  const voiceError = chosen.find(s => s.problem && (!multi || used.has(s.id)))?.problem
+  const invalidVoice = chosen.find(s => s.problem && (!multi || used.has(s.id)))
+  const voiceError = invalidVoice?.problem
   const missing = multi && [...used].some(id => id && !speakers.some(s => s.id === id))
   useEffect(() => {
     return () => {
@@ -228,9 +233,13 @@ function SpeechEditor({ target, config, settings, replacing, close, preview }: S
     return p.text !== before.text || p.directed !== before.directed || p.speakerIds.join() !== before.speakerIds.join()
   }) || modelChoice !== (retry?.options.modelProfileId ?? '') || continuePerformance !== !!retry?.options.continuePerformance
     || speakers.some(s => (voiceIds[s.id] ?? s.voiceId) !== (retry?.options.voiceIds?.[s.id] ?? s.voiceId))
-  const cancel = async () => {
-    if (!busy && (!dirty || await discard('关闭后不会保留这次修改的台词、音色、表演指导或说话人分配。'))) close()
+  const cancel = async (next?: SettingsTarget) => {
+    if (busy || (dirty && !await discard('关闭后不会保留这次修改的台词、音色、表演指导或说话人分配。'))) return
+    if (next) openSettings(next)
+    else close()
   }
+  const repair = (preset && !destination) || invalidVoice?.selected?.issue
+    ? { kind: 'global' as const, initialPage: `module:${speechModuleId}` as const } : moduleSource
   const voicePicker = ({ id, name, voiceId, selected, problem }: typeof chosen[number]) => <label key={id}>{multi ? `${name} · 本次音色` : '本次音色'}
     <SettingSelect value={voiceId ?? ''} disabled={busy || directing} onChange={e => { setVoiceIds({ ...voiceIds, [id]: e.target.value }); setError('') }}>
       {!selected && <option value={voiceId ?? ''} disabled>{voiceId ? '音色不可用' : '未选择音色'}</option>}
@@ -255,6 +264,11 @@ function SpeechEditor({ target, config, settings, replacing, close, preview }: S
           <div className="settings-field-grid mt-2">{chosen.map(voicePicker)}</div></details> : voicePicker(chosen[0])}
         <p className="hint wrap-anywhere">向 <code>{new URL(destination).host}</code> 发送{local ? '台词、参考音频和逐字稿' : preset.provider === 'sovits' ? '台词、服务端录音路径和参考文本' : '台词和音色 ID，可能计费'}。{preset.provider === 'minimax' && '首次使用复刻音色会收取复刻费。'}</p>
       </div> : <p className="warning-box" role="alert">请在「角色语音」中选择已配置地址和模型的语音预设。</p>}
+      {repair && (!destination || voiceError) && <div className="settings-inline-actions">
+        <Button variant="secondary" size="sm" disabled={busy || directing} onClick={() => void cancel(repair)}>
+          {repair.kind === 'global' ? '前往语音合成设置' : `配置${moduleOwner(repair)}模块`}
+        </Button>
+      </div>}
       {issue && <p className="warning-box" role="alert">{issue}</p>}
       <div className="grid gap-2">
         <div role="group" aria-label="朗读范围" className="ui-segments justify-self-start">

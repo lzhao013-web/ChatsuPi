@@ -20,13 +20,13 @@ function performanceTagHint(connection: SpeechConnection | undefined): string {
 
 function toolVoice(config: SpeechModuleConfig, scope: ModuleSessionScope) {
   const preset = selectedSpeechPreset(scope, config.presetId)
-  if (!preset) return { issue: '请在实体的「角色语音」中选择可用的语音预设。' } as const
+  if (!preset) return { issue: '请在「角色语音」模块中选择可用的语音预设。' } as const
   const connection = speechConnection(preset)
-  if (!connection) return { issue: `请在「语音合成」中补齐预设「${preset.name}」的服务地址和模型。` } as const
+  if (!connection) return { issueAction: 'module-settings', issue: `请在「语音合成」中补齐预设「${preset.name}」的服务地址和模型。` } as const
   const voice = scope.voiceLibrary?.find(({ id }) => id === config.voiceId)
-  if (!voice) return { issue: '请在实体的「角色语音」中选择主音色。' } as const
+  if (!voice) return { issue: '请在「角色语音」模块中选择主音色。' } as const
   if (!voiceMatches(voice.remote, connection)) return { issue: '主音色不属于当前语音服务，请更换音色或服务。' } as const
-  if (!voice.remote && (!voice.reference || !voice.transcript)) return { issue: '主音色缺少参考音频或逐字稿，请在音色库补齐。' } as const
+  if (!voice.remote && (!voice.reference || !voice.transcript)) return { issueAction: 'module-settings', issue: '主音色缺少参考音频或逐字稿，请在音色库补齐。' } as const
   return { connection, voice } as const
 }
 
@@ -45,7 +45,7 @@ function speechTool(config: SpeechModuleConfig, scope: ModuleSessionScope, synth
     }
   }
   return {
-    toolId: 'synthesize', issue: target.issue, executionMode: 'parallel',
+    toolId: 'synthesize', issue: target.issue, issueAction: target.issueAction, executionMode: 'parallel',
     scopeIdentity: target.issue ? null : JSON.stringify([target.connection, config.voiceId, target.voice.remote, target.voice.reference?.id, target.voice.transcript]),
     scope: async input => {
       parseToolArguments(args, input)

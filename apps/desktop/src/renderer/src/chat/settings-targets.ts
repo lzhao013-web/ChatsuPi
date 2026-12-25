@@ -32,9 +32,8 @@ export function moduleOwner(source: EntityTarget | SceneTarget | undefined) {
   return source?.kind === 'scene-settings' ? source.memberId ? '成员' : '场景' : '实体'
 }
 
-export function moduleSources(state: SessionChatState, scene: Scene | undefined) {
+export function moduleSources(state: SessionChatState, scene: Scene | undefined, memberId = state.session.entityId) {
   const sources = new Map<string, EntityTarget | SceneTarget>()
-  const memberId = state.session.entityId
   const entity = state.entities.find(item => item.id === memberId)
   const independent = scene?.options?.members?.[memberId]?.instances
   if (scene && independent) {

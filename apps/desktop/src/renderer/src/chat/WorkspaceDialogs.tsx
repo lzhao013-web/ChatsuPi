@@ -9,7 +9,7 @@ import { EntityLibrary } from './EntityLibrary'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
 import { CreateEditor, type CreateSource } from './CreateEditor'
 import { PresetManager } from './PresetManager'
-import type { SettingsTarget } from './settings-targets'
+import { moduleSources, type SettingsTarget } from './settings-targets'
 import type { useSessionVisuals } from './SessionVisuals'
 import { SessionTitleEditor } from './SessionTitleEditor'
 import { EntryEditor, MessageEditor, type EditableMessage } from './ContentEditors'
@@ -69,9 +69,11 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
   const { session, currentEntity: entity } = state
   const { attachImages, composerRef, hasDraft } = draftState
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
-  const drawingAuthorId = editor.kind === 'illustration' ? session?.messages.find(m=>m.id===editor.messageId)?.speaker?.id : undefined
-  const drawingAuthor = drawingAuthorId ? state.memberViews?.[drawingAuthorId]?.entity ?? state.entities.find(e=>e.id===drawingAuthorId) : entity
-  const drawing = drawingAuthor && session ? activeDrawing(drawingAuthor,{...session,context:state.memberViews?.[drawingAuthor.id]?.context ?? session.context}) : undefined
+  const mediaMessage = editor.kind === 'illustration' ? editor.messageId : editor.kind === 'speech' ? editor.target.messageId : undefined
+  const authorId = mediaMessage && session?.messages.find(m => m.id === mediaMessage)?.speaker?.id
+  const author = authorId ? state.memberViews?.[authorId]?.entity ?? state.entities.find(e => e.id === authorId) : entity
+  const drawing = editor.kind === 'illustration' && author && session ? activeDrawing(author, { ...session, context: state.memberViews?.[author.id]?.context ?? session.context }) : undefined
+  const sources = mediaMessage && state.selection === 'session' && author ? moduleSources(state, state.scenes.find(s => s.id === session?.scene?.id), author.id) : undefined
   return <ComposerImages.Provider value={draftState.draftImages()}>
     {editor.kind === 'attach-image' && state.selection === 'session' && <AttachToChat state={state} image={editor.imageId} close={() => setEditor(null)} attach={target => {
       if (target === 'guide') { void openGuide({ imageId: editor.imageId }); return }
@@ -80,9 +82,11 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
       requestAnimationFrame(() => composerRef.current?.focus())
     }} />}
     {editor.kind === 'speech' && session?.id === editor.target.sessionId && <SpeechDialog target={editor.target} config={state.global} settings={session.settings}
+      source={sources?.get(editor.target.instanceId)} openSettings={setEditor}
       replacing={replySpeech.clips.some((clip) => clip.messageId === editor.target.messageId && session.messages.some((message) => message.id === clip.messageId && speechVersion(message) === clip.versionKey))}
       close={() => setEditor(null)} />}
-    {editor.kind === 'illustration' && session?.id === editor.sessionId && drawing && drawingAuthor && <IllustrationDialog messageId={editor.messageId} instance={drawing} entity={drawingAuthor} state={state} close={() => setEditor(null)} />}
+    {editor.kind === 'illustration' && session?.id === editor.sessionId && drawing && author && <IllustrationDialog
+      messageId={editor.messageId} instance={drawing} entity={author} state={state} close={() => setEditor(null)} />}
     {editor.kind === 'invite' && <InviteMembers session={editor.session} state={state} save={perform} close={() => setEditor(null)} />}
     {(editor.kind === 'entity' || editor.kind === 'global' || editor.kind === 'session-settings' || editor.kind === 'scene-settings' || editor.kind === 'new-scene') && <SettingsWorkspace initial={editor} state={state} save={perform}
       remove={remove} deleteScene={deleteScene} sessionVisuals={sessionVisuals} nextBooks={nextBooks} hasDraft={hasDraft} close={() => setEditor(null)} />}
