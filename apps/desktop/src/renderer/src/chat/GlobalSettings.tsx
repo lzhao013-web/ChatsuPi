@@ -28,7 +28,8 @@ import { PaletteSettings } from './settings/PaletteSettings'
 import './settings-polish.css'
 
 export type { SettingsPage } from './global-pages'
-export function GlobalSettings({ state, save, scope, target }: {
+export function GlobalSettings({ state, save, scope, target, draftImages }: {
+  draftImages: string[]
   state: ChatState; save: (command: ChatCommand) => Promise<void>; scope: ScopeActions; target: GlobalTarget
 }) {
   const { initialPage: page = 'models', showModelConnection, initialConnectionId } = target
@@ -320,7 +321,7 @@ export function GlobalSettings({ state, save, scope, target }: {
             checked={config.autoApproveAllTools} change={checked => setConfig({ ...config, autoApproveAllTools: checked })} />
           <p className="warning-box">高风险：模型可修改文件和设置、联网或调用付费服务。命令行能以当前系统用户的权限执行任意命令，不限于工作目录。</p>
         </SettingsSection>}
-        {page === 'local-data' && <LocalDataSettings />}
+        {page === 'local-data' && <LocalDataSettings draftImages={config.appearance?.background ? [...draftImages, config.appearance.background] : draftImages} />}
         {modulePage && <ModuleSettings key={credentialReset} definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
       </div>
       <footer className="settings-footer">

@@ -20,7 +20,7 @@ import { RequestHistory } from './RequestHistory'
 import { activeDrawing, IllustrationDialog } from './IllustrationDialog'
 import { AttachToChat } from './ChatImages'
 import { InviteMembers } from './SceneEditor'
-import type { useComposerDraft } from './useComposerDraft'
+import { ComposerImages, type useComposerDraft } from './useComposerDraft'
 import type { WorldBookPreview } from '@chatsupi/core/world-books'
 
 export type Editor =
@@ -59,7 +59,7 @@ interface Props {
   deleteScene: (scene: Scene) => Promise<boolean>
   openGuide: OpenGuide
   replySpeech: Pick<ReturnType<typeof useReplySpeech>, 'clips'>
-  draftState: Pick<ReturnType<typeof useComposerDraft>, 'attachImages' | 'composerRef' | 'hasDraft'>
+  draftState: Pick<ReturnType<typeof useComposerDraft>, 'draftImages' | 'attachImages' | 'composerRef' | 'hasDraft'>
   sessionVisuals: ReturnType<typeof useSessionVisuals>
   nextBooks: WorldBookPreview | null
 }
@@ -72,7 +72,7 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
   const drawingAuthorId = editor.kind === 'illustration' ? session?.messages.find(m=>m.id===editor.messageId)?.speaker?.id : undefined
   const drawingAuthor = drawingAuthorId ? state.memberViews?.[drawingAuthorId]?.entity ?? state.entities.find(e=>e.id===drawingAuthorId) : entity
   const drawing = drawingAuthor && session ? activeDrawing(drawingAuthor,{...session,context:state.memberViews?.[drawingAuthor.id]?.context ?? session.context}) : undefined
-  return <>
+  return <ComposerImages.Provider value={draftState.draftImages()}>
     {editor.kind === 'attach-image' && state.selection === 'session' && <AttachToChat state={state} image={editor.imageId} close={() => setEditor(null)} attach={target => {
       if (target === 'guide') { void openGuide({ imageId: editor.imageId }); return }
       attachImages(target, [editor.imageId]); setEditor(null)
@@ -100,5 +100,5 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
     {editor.kind === 'variable' && <VariableEditor session={editor.session} binding={editor.binding} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'tools' && state.selection === 'session' && <ToolsEditor state={state} send={send} busy={busy} close={() => setEditor(null)} openSessionSettings={() => setEditor({ kind: 'session-settings', page: 'context', focus: 'directory' })} openGlobalSettings={(initialPage) => setEditor({ kind: 'global', initialPage })} />}
     {editor.kind === 'snapshots' && state.selection === 'session' && <RequestHistory key={state.session.id} state={state} close={() => setEditor(null)} />}
-  </>
+  </ComposerImages.Provider>
 }

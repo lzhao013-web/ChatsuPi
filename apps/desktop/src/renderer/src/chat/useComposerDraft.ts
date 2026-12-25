@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useEffect, useRef, useState } from 'react'
 import type { RunIntent } from '@chatsupi/core/chat-contracts'
 import { referenceLabel, type GuideReference } from './ConfigurationGuide'
 
 interface Draft { text: string; images: string[]; references: GuideReference[] }
+export const ComposerImages = createContext<string[]>([])
 const empty: Draft = { text: '', images: [], references: [] }
 const storageKey = 'chatsupi:composer-drafts:v1'
 const referenceKinds = new Set<GuideReference['kind']>(['session', 'entity', 'preset', 'scene', 'global'])
@@ -46,9 +47,18 @@ export function saveStoredDrafts(drafts: Record<string, Draft>, storage: Pick<St
   } catch { /* 存储不可用或已满时保留内存草稿，不中断输入。 */ }
 }
 
+export function retainSessionDrafts(drafts: Record<string, Draft>, sessions: readonly { id: string }[]) {
+  const ids = new Set(sessions.map(s => s.id))
+  if (Object.keys(drafts).every(id => ids.has(id))) return drafts
+  return Object.fromEntries(Object.entries(drafts).filter(([id]) => ids.has(id)))
+}
+
 /** 按会话保留草稿并同步到本地存储。异步操作按发起时的会话 ID 提交，不使用完成时的选中项。 */
-export function useComposerDraft(sessionId: string | undefined) {
+export function useComposerDraft(sessionId: string | undefined, sessions?: readonly { id: string }[]) {
   const [drafts, setDrafts] = useState<Record<string, Draft>>(() => loadStoredDrafts())
+  useEffect(() => {
+    if (sessions) setDrafts(current => retainSessionDrafts(current, sessions))
+  }, [sessions])
   const latestDrafts = useRef(drafts)
   latestDrafts.current = drafts
   useEffect(() => {
@@ -103,6 +113,7 @@ export function useComposerDraft(sessionId: string | undefined) {
   const removeImage = useCallback((id: string, image: string) => update(id, current => ({ ...current, images: current.images.filter(i => i !== image) })), [update])
   const removeReference = useCallback((id: string, ref: GuideReference) => update(id, current => ({ ...current, references: current.references.filter(r => r !== ref) })), [update])
   return {
+    draftImages: () => Object.values(latestDrafts.current).flatMap(draft => draft.images),
     text, images, references, hasDraft, intent, sent, composerRef, composing, attachImages, guideDraft,
     setText, prefill, removeImage, removeReference,
   }

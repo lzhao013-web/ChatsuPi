@@ -1,3 +1,4 @@
+import { appearanceImageIds } from '@chatsupi/core/appearance'
 import { entityFileLimit, shareImport, shareSummary, sceneFileSchema } from '@chatsupi/core/exchange'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
@@ -157,6 +158,8 @@ export function SceneEditor({ editor, state, save, deleteScene, scope: actions }
   const panelProps = (id: ScenePage) => ({ id: `${editorId}-${id}`, role: 'tabpanel', 'aria-labelledby': `${editorId}-${id}-tab`, hidden: !!member || tab !== id || catalog })
   const scope = member ? '仅在此场景生效，不改原实体' : tab === 'roster' ? '默认阵容用于新会话' : '公共设置由本场景的会话共享'
   return <><SettingsPane title={title} category={category} busy={busy} className="scene-configuration" modified={modified} items={roster}
+    draftImages={dirty ? [...appearanceImageIds(options.appearance), ...options.imageLibrary?.map(i => i.id) ?? [],
+      ...Object.values(options.members ?? {}).flatMap(m => [m.avatar, m.background, m.portrait, ...m.imageLibrary?.map(i => i.id) ?? []].filter((id): id is string => !!id))] : undefined}
     fullWidth={catalog} back={catalog ? '返回模块装配' : editing ? '返回成员设置' : undefined}
     onBack={catalog ? () => setCatalog(false) : editing && member ? () => openMember(member.id) : undefined}
     onSave={() => { if (!catalog && dirty) void submit(false) }}

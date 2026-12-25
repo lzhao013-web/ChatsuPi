@@ -27,10 +27,6 @@ export class ImageAssets {
   assertExists(id: string): void {
     if (!existsSync(this.file(id))) throw new Error('图片素材不存在，请重新选择图片或移除引用。')
   }
-  modifiedAt(id: string): number | null {
-    const info = statSync(this.file(id), { throwIfNoEntry: false })
-    return info?.isFile() ? info.mtimeMs : null
-  }
   remove(id: string): boolean {
     const path = this.file(id)
     if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return false

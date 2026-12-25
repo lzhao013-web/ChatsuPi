@@ -132,7 +132,7 @@ export function Workspace() {
   const memoryNotice = session ? memoryNotices[session.id] : undefined
   const forkNotice = session ? forkNotices[session.id] : undefined
   const sessionId = session?.id, sessionVersion = session?.version
-  const draftState = useComposerDraft(sessionId)
+  const draftState = useComposerDraft(sessionId, state?.sessions)
   const { text: draft, hasDraft, composerRef, attachImages, guideDraft, intent: composerIntent } = draftState
   const toggleImmersive = useCallback(() => {
     setImmersiveSession(immersive ? null : sessionId ?? null)

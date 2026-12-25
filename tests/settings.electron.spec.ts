@@ -1,5 +1,6 @@
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join, resolve } from 'node:path'
@@ -353,10 +354,75 @@ test('本地数据按内容归账，共用图片只计一次，清理只删除�
   expect((await stat(file)).size).toBe(1024 * 1024)
   await captureWindow(app, test.info().outputPath('storage-populated.png'))
   await clear.click(); await page.getByRole('alertdialog').getByRole('button', { name: '清理缓存', exact: true }).click()
-  await expect(page.getByText('分词词表清理完成，当前占用 0 B。')).toBeVisible()
+  await expect(page.getByText('分词词表清理完成，释放 1 MiB。')).toBeVisible()
   expect(await readFile(join(directory, 'keep.txt'), 'utf8')).toBe('keep')
   expect((await load(session.id)).session?.messages.at(-1)?.text).toBe('你好'.repeat(2000))
   await expect(page.evaluate(() => window.chatsupiChat.clearStorageCache('../data' as 'electron'))).rejects.toThrow('未知的缓存类型')
+})
+
+test('批量清理词表和数据库空闲页，缩小数据库且保留现有消息', async () => {
+  const entity = await command({ type: 'entity.create', name: '旅行助手', presetId: null })
+  if (entity.kind !== 'entity') throw new Error('没有实体')
+  const created = await command({ type: 'session.create', entityId: entity.id, title: '行程' })
+  if (created.kind !== 'session') throw new Error('没有会话')
+  const sessionId = created.id, session = async () => (await load(sessionId)).session!
+  for (const text of ['保留这条消息', '已经删除'.repeat(120000)]) {
+    await command({ type: 'message.insert', role: 'user', sessionId, version: (await session()).version, text })
+  }
+  const saved = await session()
+  await command({ type: 'message.delete', sessionId, version: saved.version, messageId: saved.messages.at(-1)!.id })
+  const directory = join(profile, 'cache/tokenizers'), file = join(directory, tokenizerAsset('qwen').cacheName)
+  await mkdir(directory, { recursive: true }); await writeFile(file, 'cache')
+  const before = await page.evaluate(() => window.chatsupiChat.storageUsage())
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  await page.getByRole('button', { name: '本地数据', exact: true }).click()
+  await page.getByRole('checkbox', { name: /分词词表/ }).check()
+  await page.getByRole('checkbox', { name: /数据库空闲空间/ }).check()
+  await page.getByRole('button', { name: /清理所选/ }).press('Enter')
+  const confirm = page.getByRole('alertdialog')
+  await expect(confirm).toContainText('不删除任何消息或记录')
+  await confirm.getByRole('button', { name: '清理所选' }).press('Enter')
+  await expect(page.getByRole('dialog', { name: '全局设置' }).getByRole('status')).toContainText('清理完成')
+  const after = await page.evaluate(() => window.chatsupiChat.storageUsage())
+  expect(after.databaseBytes).toBeLessThan(before.databaseBytes)
+  expect(after.groups.flatMap(g => g.items).some(item => item.clean === 'database')).toBe(false)
+  await expect(stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
+  expect((await session()).messages).toEqual(saved.messages.slice(0, 1))
+})
+
+test('清理过期图片保护设置草稿、近期导入和未知文件，回收残留原图与临时文件', async () => {
+  const icon = 'apps/desktop/src/renderer/public/app-icon.png'
+  const dir = join(profile, 'data/assets/images')
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
+  await settings.getByRole('button', { name: '外观', exact: true }).click()
+  await page.getByRole('group', { name: '应用背景', exact: true }).locator('input[type=file]').setInputFiles(icon)
+  await page.getByRole('dialog', { name: '编辑应用背景' }).getByRole('button', { name: '使用原图' }).click()
+  await expect(page.getByRole('dialog', { name: '编辑应用背景' })).toHaveCount(0)
+  const [draft] = await readdir(dir)
+  const old = new Date(Date.now() - 20 * 60 * 1000)
+  await utimes(join(dir, draft), old, old)
+  const recent = await page.evaluate(bytes => window.chatsupiImages.importImage(Uint8Array.from(bytes)), [...await readFile(icon)])
+  const orphan = `${randomUUID()}.png`
+  for (const name of [orphan, `${orphan}.original.png`, `${randomUUID()}.png.pending`, `${randomUUID()}.png.original.jpg`, 'other.png']) {
+    await writeFile(join(dir, name), 'test'); await utimes(join(dir, name), old, old)
+  }
+  await settings.getByRole('button', { name: '本地数据', exact: true }).click()
+  const checkbox = settings.getByRole('checkbox', { name: /未引用的图片/ })
+  await expect(checkbox).toBeVisible()
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await page.setViewportSize({ width: 480, height: 640 })
+  // 统计时仍在保护期内的文件，即使在确认前过期也不能被追加到清理范围。
+  await utimes(join(dir, `${recent}.png`), old, old)
+  await checkbox.press('Space')
+  await settings.getByRole('button', { name: /清理所选/ }).press('Enter')
+  await page.getByRole('alertdialog').getByRole('button', { name: '清理图片' }).click()
+  await expect(settings.getByRole('status')).toContainText('释放 16 B')
+  expect((await readdir(dir)).sort()).toEqual([draft, `${recent}.png`, 'other.png'].sort())
+  expect(await settings.locator('.settings-content').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()
+  await expect(settings).toBeHidden()
+  expect((await load()).global.appearance?.background + '.png').toBe(draft)
 })
 
 test('实验性模块默认不在添加列表，保存偏好后可添加，再隐藏仍可编辑', async () => {

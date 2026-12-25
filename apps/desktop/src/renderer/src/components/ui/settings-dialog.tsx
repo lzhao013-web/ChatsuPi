@@ -6,7 +6,7 @@ import { useMediaQuery } from '../../lib/use-media-query'
 
 export type PaneStatus = {
   title: string; category: string; busy: boolean; modified: string[]; issue?: string
-  back?: string; fullWidth?: boolean; descriptionId?: string; items?: { id: string; name: string }[]
+  draftImages?: string[]; back?: string; fullWidth?: boolean; descriptionId?: string; items?: { id: string; name: string }[]
 }
 export type PaneControls = { save: () => void; back?: () => void; leavePage?: () => Promise<boolean> }
 export const PaneContext = createContext<{

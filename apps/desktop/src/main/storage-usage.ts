@@ -1,5 +1,5 @@
 import { ChatStore } from '@chatsupi/core/chat-store'
-import { appearanceImageIds } from '@chatsupi/core/appearance'
+import { appearanceImageIds, imageAssetIdSchema } from '@chatsupi/core/appearance'
 import { lstat, readdir } from 'node:fs/promises'
 import { lstatSync, statfsSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve, sep } from 'node:path'
@@ -9,7 +9,6 @@ import type { ConfigFiles } from '@chatsupi/core/config-files'
 import type { StoragePaths } from '@chatsupi/core/paths'
 import { tokenizerCacheNames } from './tokenizer-assets'
 import type { DrawingRecord } from '@chatsupi/core/illustration-store'
-import type { ImageAssets } from './image-assets'
 
 const orphanImageGraceMs = 10 * 60 * 1000
 const minCompactableBytes = 1024 * 1024
@@ -56,6 +55,23 @@ function collectImageReferences(db: Database.Database, configs: ConfigFiles) {
   for (const row of db.prepare(`SELECT DISTINCT s.id, s.title, json_extract(i.value,'$.assetId') AS asset FROM sessions s, json_each(s.messages_json) m, json_each(m.value,'$.images') i`).iterate() as Iterable<{ title: string; asset: string }>) reference(row.asset, `${row.title} · 消息附图`)
   for (const row of db.prepare(`SELECT DISTINCT s.id, s.title, i.value AS asset FROM initial_sessions s, json_each(s.content,'$.messages') m, json_each(m.value,'$.images') i`).iterate() as Iterable<{ title: string; asset: string }>) reference(row.asset, `${row.title} · 初始会话附图`)
   return { global, imageLabels, names, incomplete }
+}
+
+// 只识别应用写入的文件名。主图、原图和中断的临时文件按同一 ID 一起保护。
+function imageGroups(directory: string, paths: Iterable<string>) {
+  const groups = new Map<string, { paths: string[]; modified: number }>()
+  for (const path of paths) {
+    if (dirname(path) !== directory) continue
+    const id = /^([a-f0-9-]+)\.png(?:\.original\.(?:jpg|png)|\.pending)?$/.exec(basename(path))?.[1]
+    if (!id || !imageAssetIdSchema.safeParse(id).success) continue
+    const stat = lstatSync(path, { throwIfNoEntry: false })
+    if (!stat?.isFile()) continue
+    const group = groups.get(id) ?? { paths: [], modified: 0 }
+    group.paths.push(path)
+    group.modified = Math.max(group.modified, stat.mtimeMs)
+    groups.set(id, group)
+  }
+  return groups
 }
 
 const roots = ['data', 'config', 'cache', 'state'] as const
@@ -109,25 +125,24 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
   }
   if (legacy) add('system', '迁移保留的旧版数据库', legacy, 'legacy')
   const images = resolve(paths.data, 'assets', 'images')
-  let cleanableOrphanCount = 0, cleanableOrphanBytes = 0
+  const orphanImageIds: string[] = []
+  let cleanableOrphanBytes = 0
   let protectedOrphanCount = 0, protectedOrphanBytes = 0
-  for (const [path, displayBytes] of files) if (dirname(path) === images && path.endsWith('.png') && !path.endsWith('.original.png')) {
-    const size = displayBytes + take(`${path}.original.png`) + take(`${path}.original.jpg`)
-    const id = basename(path, '.png').toLowerCase()
-    files.delete(path)
+  for (const [id, group] of imageGroups(images, files.keys())) {
+    const size = group.paths.reduce((sum, path) => sum + take(path), 0)
     const labels = imageLabels.get(id)
     if (labels) {
       add('images', labels.join('、'), size, 'data')
     } else if (incompleteImageReferences) {
       add('images', `引用未核实 · ${id}`, size, 'data')
-    } else if (protectedSet.has(id) || (lstatSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) >= cutoff) {
+    } else if (protectedSet.has(id) || group.modified >= cutoff) {
       protectedOrphanCount += 1; protectedOrphanBytes += size
     } else {
-      cleanableOrphanCount += 1; cleanableOrphanBytes += size
+      orphanImageIds.push(id); cleanableOrphanBytes += size
     }
   }
-  if (cleanableOrphanCount) {
-    add('images', `未引用的图片（${cleanableOrphanCount} 张）`, cleanableOrphanBytes, 'data', { clean: 'orphan-images' })
+  if (orphanImageIds.length) {
+    add('images', `未引用的图片（${orphanImageIds.length} 张）`, cleanableOrphanBytes, 'data', { clean: 'orphan-images' })
   }
   if (protectedOrphanCount) {
     add('images', `草稿中或刚导入的图片（${protectedOrphanCount} 张，暂不清理）`, protectedOrphanBytes, 'data')
@@ -202,7 +217,7 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     if (bytes) add('system', { data: '其他数据文件', state: '其他状态文件', cache: '其他缓存目录文件', config: '其他配置文件' }[root], bytes, root)
   }
   for (const group of groups) group.items.sort((a, b) => b.bytes - a.bytes)
-  return { directories, groups: groups.sort((a, b) => b.bytes - a.bytes), total: groups.reduce((sum, g) => sum + g.bytes, 0) }
+  return { directories, databaseBytes, protectedOrphanCount, orphanImageIds, groups: groups.sort((a, b) => b.bytes - a.bytes), total: groups.reduce((sum, g) => sum + g.bytes, 0) }
 }
 
 export function clearTokenizerFiles(paths: StoragePaths): void {
@@ -218,25 +233,23 @@ export async function cleanOrphanImages(
   paths: StoragePaths,
   db: Database.Database,
   configs: ConfigFiles,
-  images: ImageAssets,
-  protectedImageIds?: readonly string[],
-): Promise<number> {
-  const { imageLabels, incomplete } = collectImageReferences(db, configs)
-  if (incomplete) throw new Error('有实体配置无法读取，无法核实图片引用，已取消清理。')
-  const protectedSet = new Set((protectedImageIds ?? []).map((id) => id.toLowerCase()))
+  { protectedIds, confirmedIds }: { protectedIds: string[]; confirmedIds: string[] },
+): Promise<void> {
+  const confirmed = new Set(confirmedIds)
+  for (const id of protectedIds) confirmed.delete(id.toLowerCase())
+  if (!confirmed.size) return
   const cutoff = Date.now() - orphanImageGraceMs
   const directory = join(paths.data, 'assets', 'images')
-  if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) return 0
-  let removed = 0
-  for (const name of await readdir(directory)) {
-    if (!name.endsWith('.png') || name.endsWith('.original.png')) continue
-    const id = basename(name, '.png').toLowerCase()
-    if (imageLabels.has(id) || protectedSet.has(id)) continue
-    const mtime = images.modifiedAt(id)
-    if (mtime === null || mtime >= cutoff) continue
-    if (images.remove(id)) removed += 1
+  if (![paths.data, dirname(directory), directory].every(path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory())) throw new Error('图片目录无法核实，已取消清理。')
+  const files = await readdir(directory)
+  // 枚举后再复核引用，直到删除完成不再让出主进程事件循环。
+  const { imageLabels, incomplete } = collectImageReferences(db, configs)
+  if (incomplete) throw new Error('有实体配置无法读取，无法核实图片引用，已取消清理。')
+  const candidates = files.filter(name => confirmed.has(name.split('.')[0])).map(name => join(directory, name))
+  for (const [id, group] of imageGroups(directory, candidates)) {
+    if (!confirmed.has(id) || imageLabels.has(id) || group.modified >= cutoff) continue
+    for (const path of group.paths) unlinkSync(path)
   }
-  return removed
 }
 
 export function compactDatabase(db: Database.Database): void {

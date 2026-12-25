@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { loadStoredDrafts, saveStoredDrafts } from './useComposerDraft'
+import { loadStoredDrafts, retainSessionDrafts, saveStoredDrafts } from './useComposerDraft'
 
 function memoryStorage() {
   const data = new Map<string, string>()
@@ -24,6 +24,15 @@ describe('输入框草稿持久化', () => {
     saveStoredDrafts({ s1: { text: '', images: [], references: [] } }, storage)
     expect(storage.size()).toBe(0)
     expect(loadStoredDrafts(storage)).toEqual({})
+  })
+
+  it('按完整会话目录清理已删除会话的草稿，不丢弃其他会话的附件', () => {
+    const storage = memoryStorage()
+    const draft = { text: '稍后再发', references: [], images: ['图片'] }
+    saveStoredDrafts(retainSessionDrafts({ a: draft, b: draft }, [{ id: 'b' }]), storage)
+    expect(loadStoredDrafts(storage)).toEqual({ b: draft })
+    saveStoredDrafts(retainSessionDrafts(loadStoredDrafts(storage), []), storage)
+    expect(storage.size()).toBe(0)
   })
 
   it('遇到损坏数据或非法引用时安全忽略', () => {

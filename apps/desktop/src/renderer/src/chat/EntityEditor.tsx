@@ -1,3 +1,4 @@
+import { appearanceImageIds } from '@chatsupi/core/appearance'
 import { InitialSessions } from './InitialSessions'
 import { SettingsSection } from '../components/ui/settings'
 import { useLayoutEffect, useRef, useState } from 'react'
@@ -169,6 +170,7 @@ export function EntityEditor({ entity, state, save, scope, target, remove }: {
 
   return <>
     <SettingsPane title={title} busy={busy} category={category ?? title} descriptionId={editing ? `${editorId}-scope` : undefined}
+      draftImages={appearanceChanged || libraryChanged ? [...appearanceImageIds(appearance), ...imageLibrary.map(i => i.id)] : undefined}
       modified={modified} issue={nameInvalid ? 'basic' : undefined} fullWidth={!editing}
       back={view === 'catalog' ? '返回模块装配' : view === 'save-preset' ? '返回实体设置' : undefined}
       onBack={view === 'catalog' ? backToModules : view === 'save-preset' ? () => void leaveSavePreset() : undefined}

@@ -199,7 +199,7 @@ function Workspace({ initial, state, save, close, returnLabel, remove, deleteSce
         finish: () => { if (origin) void navigate(origin); else if (other) void navigate(visited[other]); else close() } }
       const props = { state, save, scope }
       let body: ReactNode
-      if (route.kind === 'global') body = <GlobalSettings {...props} target={route} />
+      if (route.kind === 'global') body = <GlobalSettings {...props} target={route} draftImages={Object.values(statuses).flatMap(s => s.draftImages ?? [])} />
       else if (route.kind === 'session-settings' && state.selection === 'session') body = <SessionSettings {...props} state={state} target={route} sessionVisuals={sessionVisuals} nextBooks={nextBooks} hasDraft={hasDraft} />
       else if (route.kind === 'entity') {
         const entity = entities.get(route.entity.id)!

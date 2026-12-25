@@ -185,6 +185,7 @@ export function SessionSettings({ state, sessionVisuals, save, scope, target, ne
   const category = sessionPages(!!session.scene).find(p => p.id === page)!.label
   const panel = (id: SessionPage) => ({ role: 'tabpanel', className: 'settings-content', id: `${editorId}-${id}`, 'aria-labelledby': `${editorId}-${id}-tab`, hidden: page !== id })
   return <><SettingsPane title="会话设置" className="session-settings-dialog" category={category} busy={waiting}
+    draftImages={patch.sceneBackgroundId ? [patch.sceneBackgroundId] : undefined}
     issue={invalidMembers ? 'members' : bookInvalid ? 'context' : undefined} modified={modified} onSave={() => { if (hasChanges) void submit(false) }}
     heading={<>
       {scene ? <SceneAvatar ids={memberIds} options={scene.options} entities={state.entities} /> : <EntityAvatar entity={entity} />}

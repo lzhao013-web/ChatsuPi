@@ -377,7 +377,7 @@ async function bootstrap(): Promise<void> {
   })
   ipcMain.handle(chatChannels.storageUsage, (event, protectedImageIds: unknown) => {
     assertSender(event)
-    const ids = z.array(imageAssetIdSchema).max(2000).optional().parse(protectedImageIds)
+    const ids = z.array(imageAssetIdSchema).optional().parse(protectedImageIds)
     return storageUsage(paths, store.db, store.configs, ids)
   })
   ipcMain.handle(chatChannels.openStorageDirectory, async (event, key: unknown) => {
@@ -387,7 +387,7 @@ async function bootstrap(): Promise<void> {
     if (!statSync(directory, { throwIfNoEntry: false })?.isDirectory()) throw new Error('数据目录不存在')
     const error = await shell.openPath(directory); if (error) throw new Error(`无法打开目录：${error}`)
   })
-  ipcMain.handle(chatChannels.clearStorageCache, async (event, kind: unknown, protectedImageIds: unknown) => {
+  ipcMain.handle(chatChannels.clearStorageCache, async (event, kind: unknown, images: unknown) => {
     assertSender(event)
     if (kind === 'electron') return window.webContents.session.clearCache()
     if (kind === 'tokenizers') {
@@ -397,8 +397,9 @@ async function bootstrap(): Promise<void> {
       return
     }
     if (kind === 'orphan-images') {
-      const ids = z.array(imageAssetIdSchema).max(2000).optional().parse(protectedImageIds)
-      await cleanOrphanImages(paths, store.db, store.configs, images, ids)
+      const ids = z.array(imageAssetIdSchema)
+      const selection = z.strictObject({ protectedIds: ids, confirmedIds: ids }).parse(images)
+      await cleanOrphanImages(paths, store.db, store.configs, selection)
       return
     }
     if (kind === 'database') {
