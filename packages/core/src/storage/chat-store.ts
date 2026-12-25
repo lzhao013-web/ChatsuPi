@@ -3,7 +3,7 @@ import { ToolStore } from './tool-store'
 import { InitialSessionStore } from './initial-sessions'
 import { EntityLibraryStore } from './entity-library'
 import { SceneStore } from './scenes'
-import { packInput, unpackInput, readSnapshots, saveSnapshot, type PackedSnapshot } from './run-snapshots'
+import { packInput, unpackJson, readSnapshots, saveSnapshot, type PackedSnapshot } from './run-snapshots'
 import type Database from 'better-sqlite3'
 import type { CompiledContext, Entity, UnavailableEntity, RequestSnapshot, RequestSource, RunOperation, RunSummary, RunPage, Session, SessionSummary } from '../contracts/chat'
 import { normalizeSessionSettings, type SessionSettings } from '../contracts/configuration'
@@ -218,7 +218,7 @@ export class ChatStore {
   freezeProcessedContext(runId: string, context: CompiledContext): void {
     const row = this.db.prepare("SELECT input_json FROM run_inputs JOIN chat_runs ON id=run_id WHERE run_id=? AND status='running'").get(runId) as { input_json: string | Uint8Array } | undefined
     if (!row) return
-    const input = JSON.parse(unpackInput(row.input_json))
+    const input = JSON.parse(unpackJson(row.input_json))
     input.compiled = context
     this.db.prepare("UPDATE run_inputs SET input_json=? WHERE run_id=? AND EXISTS (SELECT 1 FROM chat_runs WHERE id=run_id AND status='running')")
       .run(packInput(JSON.stringify(input, null, 2)), runId)
@@ -264,7 +264,7 @@ export class ChatStore {
   inputJson(sessionId: string, runId: string): string {
     const row = this.db.prepare('SELECT input_json AS json FROM run_inputs JOIN chat_runs ON id=run_id WHERE session_id=? AND id=?').get(sessionId, runId) as { json: string | Uint8Array } | undefined
     if (!row) throw new Error('找不到本会话的运行输入')
-    return unpackInput(row.json)
+    return unpackJson(row.json)
   }
   runInput(sessionId: string, runId: string): unknown {
     const json = this.inputJson(sessionId, runId)

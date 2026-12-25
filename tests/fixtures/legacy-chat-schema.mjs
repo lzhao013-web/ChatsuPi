@@ -7,6 +7,10 @@ export function restoreLegacySchema(db, version) {
   for (const row of db.prepare("SELECT run_id, input_json FROM run_inputs WHERE typeof(input_json)='blob'").all()) {
     restore.run(zstdDecompressSync(row.input_json).toString('utf8'), row.run_id)
   }
+  const restorePayload = db.prepare('UPDATE request_snapshots SET payload_json=? WHERE rowid=?')
+  for (const row of db.prepare("SELECT rowid, payload_json FROM request_snapshots WHERE typeof(payload_json)='blob'").all()) {
+    restorePayload.run(zstdDecompressSync(row.payload_json).toString('utf8'), row.rowid)
+  }
   db.exec(`ALTER TABLE chat_runs ADD COLUMN input_json TEXT NOT NULL DEFAULT '{}';
     UPDATE chat_runs SET input_json = (SELECT input_json FROM run_inputs WHERE run_id=chat_runs.id);
     DROP TABLE run_inputs;

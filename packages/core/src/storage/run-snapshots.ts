@@ -14,9 +14,9 @@ export const runSnapshotTables = `
   );
   ALTER TABLE request_snapshots ADD COLUMN image_refs_json TEXT;`
 
-// SQLite 保留绑定值的存储类型。旧记录和小输入为 TEXT，大输入为独立的 Zstd BLOB。
-export function packInput(json: string): string | Buffer {
-  if (json.length < 64 * 1024) return json
+// SQLite 保留绑定值的存储类型。按字段独立压缩，旧记录和小字段仍是 TEXT。
+function packJson(json: string, threshold: number): string | Buffer {
+  if (json.length < threshold) return json
   const bytes = Buffer.from(json)
   const compressed = zstdCompressSync(bytes, { params: {
     [constants.ZSTD_c_compressionLevel]: 1,
@@ -25,7 +25,9 @@ export function packInput(json: string): string | Buffer {
   return compressed.length < bytes.length ? compressed : json
 }
 
-export function unpackInput(value: string | Uint8Array): string {
+export function packInput(json: string) { return packJson(json, 64 * 1024) }
+
+export function unpackJson(value: string | Uint8Array): string {
   return typeof value === 'string' ? value : zstdDecompressSync(value).toString('utf8')
 }
 
@@ -109,26 +111,28 @@ export function migrateSnapshotImages(db: Database.Database) {
 export function saveSnapshot(db: Database.Database, runId: string, sequence: number, snapshot: string | PackedSnapshot, sources: RequestSource[]) {
   const { payload, refs, images } = typeof snapshot === 'string' ? splitImages(snapshot) : snapshot
   const insert = db.prepare('INSERT INTO request_snapshots (run_id, sequence, payload_json, sources_json, image_refs_json) VALUES (?, ?, ?, ?, ?)')
-  const sourceJson = JSON.stringify(sources)
+  const body = packJson(payload, 4096)
+  const sourceJson = packJson(JSON.stringify(sources), 4096)
   if (!refs.length) {
-    insert.run(runId, sequence, payload, sourceJson, null)
+    insert.run(runId, sequence, body, sourceJson, null)
     return
   }
   db.transaction(() => {
     const { sessionId } = db.prepare('SELECT session_id AS sessionId FROM chat_runs WHERE id=?').get(runId) as { sessionId: string }
     saveImages(db, sessionId, images)
-    insert.run(runId, sequence, payload, sourceJson, JSON.stringify(refs))
+    insert.run(runId, sequence, body, sourceJson, JSON.stringify(refs))
   })()
 }
 
-interface SnapshotRow { sequence: number; payload: string; sources: string | null; refs: string | null; sessionId: string }
+interface SnapshotRow { sequence: number; payload: string | Uint8Array; sources: string | Uint8Array | null; refs: string | null; sessionId: string }
 
 export function readSnapshots(db: Database.Database, runId: string, sequence?: number): RequestSnapshot[] {
   const rows = db.prepare(`SELECT sequence, payload_json AS payload, sources_json AS sources, image_refs_json AS refs, session_id AS sessionId
     FROM request_snapshots JOIN chat_runs ON id=run_id WHERE run_id=? ${sequence === undefined ? '' : 'AND sequence=?'} ORDER BY sequence`)
     .all(runId, ...sequence === undefined ? [] : [sequence]) as SnapshotRow[]
   const images = new Map<string, string>()
-  return rows.map(({ sequence, payload, refs, sources, sessionId }) => {
+  return rows.map(({ sequence, payload: body, refs, sources, sessionId }) => {
+    const payload = unpackJson(body)
     let start = 0, prefix = ''
     if (refs) for (const [offset, digest] of JSON.parse(refs) as ImageRef[]) {
       let data = images.get(digest)
@@ -141,6 +145,6 @@ export function readSnapshots(db: Database.Database, runId: string, sequence?: n
       prefix += payload.slice(start, offset) + data
       start = offset
     }
-    return { sequence, payloadJson: prefix + payload.slice(start), sources: sources === null ? null : JSON.parse(sources) }
+    return { sequence, payloadJson: prefix + payload.slice(start), sources: sources === null ? null : JSON.parse(unpackJson(sources)) }
   })
 }

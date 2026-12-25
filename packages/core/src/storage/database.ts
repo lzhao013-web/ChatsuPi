@@ -117,8 +117,9 @@ const migrations = [
    DROP TABLE single_status_turns;`,
   `ALTER TABLE scenes ADD COLUMN pinned_at INTEGER;`,
   drawingJobTable,
-  // 只升级格式版本，避免旧版把压缩输入当作 JSON 文本读取。不重写历史记录。
-  '',
+  // 40 和 41 只升级格式版本，防止旧版把压缩字段当作 JSON 文本读取。不重写历史记录。
+  '', // 运行输入
+  '', // 请求正文和来源
 ]
 
 function reclaimSnapshotSpace(db: Database.Database) {
