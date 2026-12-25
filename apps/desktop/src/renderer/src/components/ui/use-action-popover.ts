@@ -1,6 +1,6 @@
-import { useId, useRef, useState, type FocusEvent, type KeyboardEvent, type ToggleEvent } from 'react'
+import { useId, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject, type ToggleEvent } from 'react'
 
-export function useActionPopover() {
+export function useActionPopover(initialFocus?: RefObject<HTMLElement | null>) {
   const id = useId(), trigger = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   const items = () => [...panel.current!.querySelectorAll<HTMLElement>('button:not(:disabled), summary')]
@@ -41,7 +41,10 @@ export function useActionPopover() {
         if (event.target !== event.currentTarget) return
         const opened = event.newState === 'open'
         setOpen(opened)
-        if (opened) (items()[0] ?? event.currentTarget).focus({ preventScroll: true })
+        if (opened && !event.currentTarget.contains(document.activeElement)) {
+          if (initialFocus?.current) initialFocus.current.focus()
+          else (items()[0] ?? event.currentTarget).focus({ preventScroll: true })
+        }
       },
     },
   }

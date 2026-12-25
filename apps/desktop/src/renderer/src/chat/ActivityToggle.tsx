@@ -3,13 +3,15 @@ import { useId, useState, type ComponentProps, type ReactNode } from 'react'
 
 type ToggleOptions = Pick<ComponentProps<'button'>, 'aria-label' | 'aria-description' | 'title'> & { variant?: 'activity' | 'step' }
 
-export function ActivityToggle({ expanded, controls, toggle, children, variant = 'activity', ...info }: ToggleOptions & {
-  expanded: boolean; controls: string; toggle: () => void; children: ReactNode
+export function ActivityToggle({ expanded, controls, toggle, children, action, variant = 'activity', ...info }: ToggleOptions & {
+  expanded: boolean; controls: string; toggle: () => void; children: ReactNode; action?: ReactNode
 }) {
-  return <button type="button" className={variant === 'step' ? 'step-toggle' : 'activity-toggle'} aria-expanded={expanded} aria-controls={controls} onClick={toggle} {...info}>
+  const className = action ? 'activity-trigger' : variant === 'step' ? 'step-toggle' : 'activity-toggle'
+  const trigger = <button type="button" className={className} aria-expanded={expanded} aria-controls={controls} onClick={toggle} {...info}>
     <ChevronRight size={12} className={expanded ? 'is-expanded' : undefined} aria-hidden="true" />
     {children}
   </button>
+  return action ? <span className="activity-toggle activity-split" data-expanded={expanded}>{trigger}{action}</span> : trigger
 }
 
 // 单项由外层开关控制。变回多项时保留展开状态，授权等条件变化后按新状态决定是否展开。
