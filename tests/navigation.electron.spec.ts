@@ -34,6 +34,7 @@ test('工作区导航：主页和展开相互独立，跨会话操作保留聊�
     await traveler.focus(); await traveler.press('Enter')
     await expect(travelerToggle).toHaveAttribute('aria-expanded', 'true')
     await expect(assistantToggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(navigation.locator('.session-list[hidden] .session-row')).toHaveCount(0)
     await expect(expanded).toHaveCount(1)
     await expect(expanded.getByRole('button', { name: '湖边散步', exact: true })).toBeVisible()
     await expect(navigation.getByRole('button', { name: '资料整理', exact: true })).toHaveCount(0)

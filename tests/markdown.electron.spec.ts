@@ -116,6 +116,57 @@ test('聊天与流式内容渲染 Markdown，编辑和再次发送保持原文�
   expect((await load()).session!.messages.find((message) => message.id === assistant.id)?.text).toBe(edited)
 })
 
+test('长会话先显示末尾，上翻补齐历史时保留阅读位置，查找和请求仍包含开头', async () => {
+  hold = false
+  const count = 180
+  await page.evaluate(async ({ sessionId, count }) => {
+    const { session } = await window.chatsupiChat.load(sessionId)
+    for (let i = 0; i < count; i++) await window.chatsupiChat.command({
+      type: 'message.insert', sessionId, version: session!.version + i, role: i % 2 ? 'assistant' : 'user',
+      text: `历史第${i + 1}条。\n\n沿着**河边**走，到码头再乘船。`,
+    })
+  }, { sessionId, count })
+  const list = page.locator('.message-list'), cards = list.locator('[data-message-id]')
+  const first = list.getByText('历史第1条。', { exact: true })
+  for (const width of [1280, 540]) {
+    await app.evaluate(({ BrowserWindow }, width) => BrowserWindow.getAllWindows()[0].setSize(width, 850), width)
+    await page.setViewportSize({ width, height: 850 })
+    await page.reload(); await selectSession()
+    await expect(cards.last()).toBeInViewport()
+    await expect.poll(() => cards.count()).toBeGreaterThan(40)
+    await expect(first).toHaveCount(0)
+    await expect.poll(() => list.evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeLessThan(2)
+    if (width === 1280) {
+      await page.getByRole('button', { name: '生成回复', exact: true }).click()
+      await finish()
+      expect(requests[0].messages.some(m => m.content.includes('历史第1条。'))).toBe(true)
+      await expect(cards.last()).toContainText('Markdown 回答')
+      await expect(first).toHaveCount(0)
+    }
+    const anchor = await list.evaluate(el => {
+      el.scrollTop = 0
+      const cards = el.querySelectorAll<HTMLElement>('[data-message-id]')
+      return { id: cards[0].dataset.messageId, top: cards[0].getBoundingClientRect().top, count: cards.length }
+    })
+    await expect.poll(() => cards.count()).toBeGreaterThan(anchor.count)
+    const row = list.locator(`[data-message-id="${anchor.id}"]`)
+    await expect.poll(() => row.evaluate((el, top) => Math.abs(el.getBoundingClientRect().top - top), anchor.top)).toBeLessThan(3)
+    await expect(first).toHaveCount(0)
+    if (width === 540) {
+      await row.locator('.markdown-body').click()
+      await page.keyboard.press('Control+a')
+      expect(await page.evaluate(() => getSelection()?.toString())).toContain('历史第1条。')
+      await page.evaluate(() => getSelection()?.removeAllRanges())
+    }
+    await page.keyboard.press('Control+f')
+    const find = page.getByRole('searchbox', { name: '查找会话消息' })
+    await find.fill('历史第1条。')
+    await expect(first).toBeInViewport()
+    await find.press('Escape')
+    await expect(first).toBeInViewport()
+  }
+})
+
 test('超长正文能从末尾阅读、查找中间的对白，并跨行组复制原文', async () => {
   const lines = Array.from({ length: 720 }, (_, i) => `第${i + 1}行 她说：“${i === 230 ? '这就是路标' : '往山上走'}。”${'山路向前延伸。'.repeat(9)}`)
   const text = lines.join('\n')

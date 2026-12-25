@@ -72,10 +72,10 @@ export function useWorkspaceDrawers(hasSession: boolean, hasPortrait: boolean, b
       (pending === 'navigation' ? mobileNavTrigger : pending === 'context' ? contextTrigger : portraitTrigger).current?.focus()
     }
   }, [activeDrawer, blockedByEditor, navigationOpen, contextOpen, portraitOpen])
-  const collapseNavigation = () => {
+  const collapseNavigation = useCallback(() => {
     pendingNavFocus.current = 'open'
     setNavigationCollapsed(true)
-  }
+  }, [])
   const expandNavigation = () => {
     pendingNavFocus.current = 'close'
     setNavigationCollapsed(false)

@@ -1623,5 +1623,6 @@ test('暖墨暗色主题、阅读排版、实体氛围背景与可折叠实体�
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
   await expect(page.locator('.session-workspace')).toHaveAttribute('data-reading-width', 'balanced')
   await page.getByRole('navigation').getByRole('button', { name: '夜读角色', exact: true }).click()
+  await page.getByRole('region', { name: '实体主页' }).locator('.session-link').click()
   await expect(page.getByRole('button', { name: '实体侧卡', exact: true })).toBeVisible()
 })

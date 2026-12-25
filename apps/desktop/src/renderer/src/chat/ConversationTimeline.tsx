@@ -31,11 +31,13 @@ import { AssetImage, EntityAvatar } from './Appearance'
 import { memberSettings } from './settings-targets'
 import { replyTimeline, runStatusNames as statusNames } from './transcript'
 import type { useSessionPanels } from './useSessionPanels'
+import { useHistoryWindow } from './useHistoryWindow'
 import type { Editor } from './WorkspaceDialogs'
 import type { GenerationControls } from './session-controls'
 
 interface Props {
   state: SessionChatState
+  finding: boolean
   readingLayout: ReadingLayout
   actions: Pick<ReturnType<typeof useChat>, 'busy' | 'send' | 'setError' | 'historyState' | 'stream'>
   followBottom: () => void
@@ -72,9 +74,20 @@ function UnknownToolNotice({ run, attempt, current, count }: { run: RunSummary; 
   </div>
 }
 
-const LiveProgress = createContext<RunProgress | undefined>(undefined)
+const LiveProgress = createContext<{
+  progress?: RunProgress
+  state: SessionChatState
+  activity: ReturnType<typeof activityIndex>
+  destinations: ReturnType<typeof configurationDestinations>
+} | null>(null)
 
-export const ConversationTimeline = memo(function ConversationTimeline({ state, readingLayout, actions: { busy, send, setError, historyState, stream }, generation, panels, replySpeech, perform, followBottom,
+// 发送时操作的可用性、会话版本和回调会改变，静态图标不必跟着每一行重画。
+const icons = {
+  copied: <Check size={14} aria-hidden="true" />, copy: <Copy size={14} aria-hidden="true" />,
+  edit: <Pencil size={14} aria-hidden="true" />, included: <Eye size={14} aria-hidden="true" />, excluded: <EyeOff size={14} aria-hidden="true" />,
+}
+
+export const ConversationTimeline = memo(function ConversationTimeline({ state, finding, readingLayout, actions: { busy, send, setError, historyState, stream }, generation, panels, replySpeech, perform, followBottom,
   activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow }: Props) {
   const { currentEntity: entity, session } = state
   const { canSend, generationBlocked, statusPending, statusFailed } = generation
@@ -106,7 +119,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   }, [setError])
   const memoryWriteSet = useMemo(() => new Set(history.memoryWriteMessageIds), [history.memoryWriteMessageIds])
   const activity = useMemo(() => activityIndex(history), [history])
-  const liveActivity = useMemo(() => state === history ? activity : activityIndex(state), [state, history, activity])
+  const { runSteps, toolCalls } = state
+  const liveActivity = useMemo(() => runSteps === history.runSteps && toolCalls === history.toolCalls
+    ? activity : activityIndex({ runSteps, toolCalls }), [runSteps, toolCalls, history, activity])
+  const liveView = useMemo(() => active ? { progress: live, state, activity: liveActivity, destinations: liveDestinations } : null,
+    [active, live, state, liveActivity, liveDestinations])
   const { clips, jobs, consumed, queue } = replySpeech
   const rows = useMemo(() => timelineRows(history, clips, jobs, activity), [history, clips, jobs, activity])
   const skipped = useMemo(() => {
@@ -120,6 +137,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   useEffect(() => {
     for (const item of skipped) consumed(item.id)
   }, [consumed, skipped])
+  // 正在运行、待核实的工具和自动播放不能等用户翻到那一页。
+  const requiredIndex = useMemo(() => rows.findIndex(row => row.activeRunId || row.id === activeInlineEdit ||
+    (playingId && row.clip?.id === playingId) || row.attempts.some(run => activity.calls.get(run.id)?.some(call => call.status === 'unknown'))),
+  [rows, activeInlineEdit, playingId, activity])
+  const { column, from } = useHistoryWindow(rows.length, requiredIndex, finding, follow, followBottom)
   const statusLocked = busy || !!active || generationBlocked
   const closeInlineEdit = useCallback((messageId: string) => {
     setInlineEditId(null)
@@ -157,28 +179,26 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
       {recovery}{warning}
     </div> : null
   }, [send, busy, activity, active?.runId, setEditor])
-  // 草稿变化和流式正文不重建历史元素。只有当前运行所在行订阅正文。
-  const messages = useMemo(() => rows.map(row => {
-    const isActiveRow = row.activeRunId !== null
-    return <TimelineRow key={`${session.id}:${row.id}`} row={row} rowCount={rows.length}
-      state={isActiveRow ? state : history} destinations={isActiveRow ? liveDestinations : destinations}
-      copied={copiedMessageId === row.sourceKey}
-      drawingJobs={drawings?.get(row.id)} activity={isActiveRow ? liveActivity : activity} memoryWriteSet={memoryWriteSet}
+  // 只有当前运行所在行订阅流式正文和工具增量。用量回填不重建历史元素。
+  const messages = useMemo(() => rows.slice(from).map(row => {
+    return <TimelineRow key={row.id} row={row} rowCount={rows.length}
+      state={history} destinations={destinations} copied={copiedMessageId === row.sourceKey}
+      drawingJobs={drawings?.get(row.id)} activity={activity} memoryWriteSet={memoryWriteSet}
       {...{ busy, send, setError, readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage,
         setEditor, choose, follow, active, canSend, generationBlocked, statusPending, statusFailed, statusTurns,
         closeInlineEdit, copyMessage, outcome, ask }} />
   }), [
-    rows, session.id, state, history, liveDestinations, destinations, copiedMessageId, drawings, liveActivity, activity, memoryWriteSet,
+    rows, from, history, destinations, copiedMessageId, drawings, activity, memoryWriteSet,
     busy, send, setError, readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow,
     active, canSend, generationBlocked, statusPending, statusFailed, statusTurns, closeInlineEdit, copyMessage, outcome, ask,
   ])
   const playback = useMemo(() => ({ playId: playingId, consumed: replySpeech.consumed }), [playingId, replySpeech.consumed])
   return <>
-    <ResourcePlayback.Provider value={playback}><div className="message-column" data-image-gallery>
+    <ResourcePlayback.Provider value={playback}><div ref={column} className="message-column" data-image-gallery>
       {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor(session.scene
         ? { kind: 'scene-settings', scene: state.scenes.find(s => s.id === session.scene!.id)! }
         : { kind: 'entity', entity: state.currentEntity })}>{session.scene ? '编辑场景与成员' : '编辑指令与资料'}</button></div>}
-      <LiveProgress value={live}>{messages}</LiveProgress>
+      <LiveProgress value={liveView}>{messages}</LiveProgress>
       {latestRun?.replyId === null && outcome(state, [latestRun])}
       {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel" data-image-gallery><div className="status-start-header"><h3>{surface.label}</h3></div><MessageResources items={surface.resources} /></section>)}
       {entity?.instances.filter(instance => instance.moduleId === statusPanelModuleId &&
@@ -193,7 +213,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   </>
 })
 
-type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'replySpeech' | 'followBottom'> & Pick<Props['actions'], 'busy' | 'send' | 'setError'> &
+type RowProps = Omit<Props, 'finding' | 'generation' | 'actions' | 'panels' | 'replySpeech' | 'followBottom'> & Pick<Props['actions'], 'busy' | 'send' | 'setError'> &
   Pick<GenerationControls, 'active' | 'canSend' | 'generationBlocked' | 'statusPending' | 'statusFailed'> & {
     row: TimelineItem
     rowCount: number
@@ -209,13 +229,15 @@ type RowProps = Omit<Props, 'generation' | 'actions' | 'panels' | 'replySpeech' 
     ask: ReturnType<typeof useConfirm>['ask']
   }
 
-const TimelineRow = memo(function TimelineRow({ row, rowCount, copied, state, busy, send, setError,
-  readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow,
-  active, canSend, generationBlocked, statusPending, statusFailed, statusTurns, destinations, activity,
-  drawingJobs, memoryWriteSet, closeInlineEdit, copyMessage, outcome, ask }: RowProps) {
+const TimelineRow = memo(function TimelineRow(props: RowProps) {
+  const { row, rowCount, copied, busy, send, setError, readingLayout, perform, activeInlineEdit, setInlineEditId,
+    lockedMessage, setEditor, choose, follow, active, canSend, generationBlocked, statusPending, statusFailed,
+    statusTurns, drawingJobs, memoryWriteSet, closeInlineEdit, copyMessage, outcome, ask } = props
+  const current = row.activeRunId !== null ? use(LiveProgress) : null
+  const live = current?.progress
+  const { state, destinations, activity } = current ?? props
   const { currentEntity: entity, session } = state
   const { id, message, attempts, detached, index, rowIndex, dateLabel, focus, shownAttempts, source, sourceKey, clip, speechJob, audio, copyText } = row
-  const live = row.activeRunId !== null ? use(LiveProgress) : undefined
   const generating = focus.kind === 'attempt' || focus.kind === 'extension'
   const extending = focus.kind === 'extension'
   const statusLocked = busy || !!active || generationBlocked
@@ -416,9 +438,9 @@ const TimelineRow = memo(function TimelineRow({ row, rowCount, copied, state, bu
     {!bodyFirst && snapshots && <StatusReply key={`status:${sourceKey}`} snapshots={snapshots} />}
     {!isInlineEditing && <MessageFooter {...{ message, row, state, send, bodyFirst }} busy={busy || statusPending} links={destinationLinks(shownAttempts)}
       primary={<>
-        <button type="button" disabled={!copyText} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(sourceKey, copyText)}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
-        <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setInlineEditId(message.id)}><Pencil size={14} aria-hidden="true" /></button>
-        <button type="button" disabled={busy || locked} className="icon-button" aria-label="参与上下文" aria-pressed={entry.enabled} title={entry.enabled ? '模型可见，点击排除上下文' : '模型不可见，点击参与上下文'} onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? <Eye size={14} aria-hidden="true" /> : <EyeOff size={14} aria-hidden="true" />}</button>
+        <button type="button" disabled={!copyText} className="icon-button" data-copied={copied || undefined} aria-label="复制" title={copied ? '已复制正文' : message.author === 'model' && state.replyRegex.rules.some((rule) => rule.enabled && rule.target !== 'context') ? '复制消息原文' : '复制消息'} onClick={() => void copyMessage(sourceKey, copyText)}>{copied ? icons.copied : icons.copy}</button>
+        <button type="button" disabled={busy || locked} className="icon-button" aria-label="编辑" title="编辑消息" onClick={() => setInlineEditId(message.id)}>{icons.edit}</button>
+        <button type="button" disabled={busy || locked} className="icon-button" aria-label="参与上下文" aria-pressed={entry.enabled} title={entry.enabled ? '模型可见，点击排除上下文' : '模型不可见，点击参与上下文'} onClick={() => send({ type: 'message.save', sessionId: session.id, version: session.version, messageId: message.id, text: message.text, role, enabled: !entry.enabled })}>{entry.enabled ? icons.included : icons.excluded}</button>
         {state.generation.regenerate?.messageId === message.id && <button type="button" className="icon-button" aria-label="重新生成" title="重新生成回复" disabled={busy || !!active || statusPending || generationBlocked || !canSend} onClick={() => send({ type: 'regenerate', sessionId: session.id, version: session.version, messageId: message.id })}><RotateCcw size={14} aria-hidden="true" /></button>}
         {state.generation.continue?.messageId === message.id && <button type="button" className="icon-button" aria-label="续写" title="续写末尾回复" disabled={busy || !!active || statusPending || statusFailed || generationBlocked || !canSend} onClick={() => send({ type: 'continue', sessionId: session.id, version: session.version, messageId: message.id })}><CornerDownRight size={14} aria-hidden="true" /></button>}
       </>}

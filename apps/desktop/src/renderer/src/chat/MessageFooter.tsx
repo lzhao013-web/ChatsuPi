@@ -1,5 +1,5 @@
 import { processingImpact } from './ProcessingTrace'
-import { useState, type ReactNode } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { ChevronLeft, ChevronRight, History } from 'lucide-react'
 import { initialGreetings, type ChatCommand, type ChatMessage, type SessionChatState } from '@chatsupi/core/chat-contracts'
 import { Button } from '../components/ui/button'
@@ -13,6 +13,17 @@ import './inspector-dialogs.css'
 const dateTimeFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })
 const rateFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
+const MessageInfo = memo(function MessageInfo({ timestamp, edited, tokens, perSecond }: {
+  timestamp: string; edited: boolean; tokens?: number; perSecond?: number | null
+}) {
+  const fullTime = dateTimeFormat.format(new Date(timestamp))
+  return <div className="message-info" data-testid="message-info">
+    <time className="message-time" dateTime={timestamp} title={fullTime} aria-label={`消息时间：${fullTime}`}>{fullTime}</time>
+    {tokens !== undefined && <span data-testid="message-output-tokens" title={`当前版本最终模型响应的接口输出用量，包含接口计入的思考 Token${edited ? '，保留生成时用量，不按手动编辑后的正文重算' : ''}`}>输出 {tokens.toLocaleString('en-US')} Token</span>}
+    {perSecond != null && <span data-testid="message-output-speed" title="平均输出速度：最终响应输出 Token ÷ 该次模型请求耗时，包含等待和思考，不含工具执行与授权等待">{rateFormat.format(perSecond)} Token/s</span>}
+  </div>
+})
+
 export function MessageFooter({ message, row, state, send, busy, primary, menu, links, bodyFirst }: {
   message: ChatMessage; row: TimelineItem; state: SessionChatState; send: (command: ChatCommand) => void; busy: boolean; bodyFirst: boolean
   links?: ReactNode; primary: ReactNode; menu: (activate: (action: () => void) => void, records: ReactNode) => ReactNode
@@ -22,7 +33,6 @@ export function MessageFooter({ message, row, state, send, busy, primary, menu, 
   const processed = focus.kind === 'saved' && (!bodyFirst || source?.status !== 'succeeded') && source?.processing
   const [recordsOpen, setRecordsOpen] = useState(false)
   const timestamp = source?.createdAt ?? message.createdAt
-  const fullTime = dateTimeFormat.format(new Date(timestamp))
   const index = message.runId ? variants.indexOf(message.runId) : -1
   const paged = variants.length > 1 && index >= 0
   const greetings = initialGreetings(message)
@@ -47,11 +57,7 @@ export function MessageFooter({ message, row, state, send, busy, primary, menu, 
     {processed && <button type="button" className="text-button inline-flex max-w-full items-center gap-1.5 text-left" aria-haspopup="dialog" onClick={() => { setOnlyAdopted(true); setRecordsOpen(true) }}>
       <History size={13} className="shrink-0" aria-hidden="true" /><span className="shrink-0">处理记录</span><span className="hint">{processingImpact(processed)}</span>
     </button>}
-    <div className="message-info" data-testid="message-info">
-      <time className="message-time" dateTime={timestamp} title={fullTime} aria-label={`消息时间：${fullTime}`}>{fullTime}</time>
-      {output && <span data-testid="message-output-tokens" title={`当前版本最终模型响应的接口输出用量，包含接口计入的思考 Token${message.edited ? '，保留生成时用量，不按手动编辑后的正文重算' : ''}`}>输出 {output.tokens.toLocaleString('en-US')} Token</span>}
-      {output && output.perSecond !== null && <span data-testid="message-output-speed" title="平均输出速度：最终响应输出 Token ÷ 该次模型请求耗时，包含等待和思考，不含工具执行与授权等待">{rateFormat.format(output.perSecond)} Token/s</span>}
-    </div>
+    <MessageInfo timestamp={timestamp} edited={message.edited} tokens={output?.tokens} perSecond={output?.perSecond} />
     <MessageActions primary={primary} versions={versions}
       menu={(activate) => menu(
         activate,

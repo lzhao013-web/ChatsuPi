@@ -161,7 +161,7 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
           edit={editItem} download={exportItem} guide={guideItem} togglePin={togglePin} remove={deleteItem} />
       </div>
       <div id={`entity-sessions-${item.id}`} className="session-list" hidden={!expandSessions}>
-        {entitySessions.map(summary => <SessionRow key={summary.id} {...{ summary, state, actions, activeBySession, setEditor }} choose={id => {
+        {expandSessions && entitySessions.map(summary => <SessionRow key={summary.id} {...{ summary, state, actions, activeBySession, setEditor }} choose={id => {
           setEntityId(item.id); setCollapsed(undefined); choose(id)
         }} />)}
         {expandSessions && !entitySessions.length && <p className="hint px-3 py-2">还没有会话</p>}

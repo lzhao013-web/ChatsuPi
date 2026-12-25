@@ -11,6 +11,8 @@ import { useConfirm } from '../components/ui/confirm-dialog'
 
 import './speech.css'
 
+const noClips: SpeechClip[] = [], noJobs: SpeechJob[] = []
+
 export function useReplySpeech(sessionId: string | undefined, report: (message: string) => void) {
   const [state, setState] = useState<(SpeechState & { sessionId: string }) | null>(null)
   const [queue, setQueue] = useState<{ id: string; ready: boolean }[]>([])
@@ -43,7 +45,8 @@ export function useReplySpeech(sessionId: string | undefined, report: (message: 
     void refresh()
     return () => { active = false; unsubscribe() }
   }, [sessionId, report])
-  return useMemo(() => ({ clips: state?.sessionId === sessionId ? state?.clips ?? [] : [], jobs: state?.sessionId === sessionId ? state?.jobs ?? [] : [],
+  return useMemo(() => ({ clips: state?.sessionId === sessionId && state?.clips.length ? state.clips : noClips,
+    jobs: state?.sessionId === sessionId && state?.jobs.length ? state.jobs : noJobs,
     queue: state?.sessionId === sessionId ? queue : [], consumed }), [state, sessionId, queue, consumed])
 }
 

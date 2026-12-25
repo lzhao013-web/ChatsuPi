@@ -116,7 +116,10 @@ export function Workspace() {
   const { contextOpen, setContextOpen, portraitOpen, setPortraitOpen, showingPortrait, navigationOpen,
     setNavigationOpen, navigationCollapsed, activeDrawer, closeDrawer, mobileNavTrigger, desktopNavOpen,
     navigationDrawer, contextDrawer, portraitDrawer, contextTrigger, portraitTrigger, contextJump,
-    expandNavigation, toggleZenMode } = drawers
+    expandNavigation, collapseNavigation, desktopNavClose, toggleZenMode } = drawers
+  const navigationDrawers = useMemo(() => ({ navigationOpen, navigationCollapsed, closeDrawer, collapseNavigation, desktopNavClose }),
+    [navigationOpen, navigationCollapsed, closeDrawer, collapseNavigation, desktopNavClose])
+  const navigationActions = useMemo(() => ({ busy, send, execute, setError, phases }), [busy, send, execute, setError, phases])
   const more = useActionPopover()
   const openFromMore = (next: Editor) => more.activate(() => setEditor(next))
   const scroll = useRef<HTMLDivElement>(null)
@@ -184,14 +187,14 @@ export function Workspace() {
     el.scrollTo({ top: el.scrollHeight, behavior: smooth && !reduced ? 'smooth' : 'auto' })
   }, [])
   const perform = useCallback(async (command: ChatCommand): Promise<void> => { await execute(command) }, [execute])
-  const remove = async (command: ChatCommand): Promise<void> => {
+  const remove = useCallback(async (command: ChatCommand): Promise<void> => {
     try {
       await execute(command)
       if ((command.type === 'scene.delete' || command.type === 'entity.delete') && selectedGroupId === command.id) setEntityId(null)
       if (command.type === 'session.delete' && command.sessionId === session?.id) setEntityId(selectedGroupId)
     }
     catch (cause) { await refresh(); throw cause }
-  }
+  }, [execute, selectedGroupId, session, refresh])
   const openGuide: OpenGuide = useCallback<OpenGuide>(async ({ target, resumeSessionId, imageId, prompt } = {}) => {
     setEditor(null)
     if (navigationOpen) closeDrawer('navigation')
@@ -253,7 +256,7 @@ export function Workspace() {
     () => ({ active, phase, generationBlocked, canConnect, canSend, statusPending, statusFailed, modelChoosesSpeaker }),
     [active, phase, generationBlocked, canConnect, canSend, statusPending, statusFailed, modelChoosesSpeaker],
   )
-  const startSession = (ownerId: string, memberIds?: string[]) => {
+  const startSession = useCallback((ownerId: string, memberIds?: string[]) => {
     if (!state || busy) return
     if (state.entityLibrary[ownerId]?.sceneId) { setError('场景专属实体只能在所属场景中新建会话。'); return }
     if (!memberIds && state.initialSessions.some(item => item.ownerId === ownerId)) {
@@ -263,7 +266,7 @@ export function Workspace() {
     if (navigationOpen) closeDrawer('navigation')
     if (state.scenes.some(scene => scene.id === ownerId)) send({ type: 'scene.session', sceneId: ownerId, memberIds })
     else send({ type: 'session.create', entityId: ownerId })
-  }
+  }, [state, busy, setError, navigationOpen, closeDrawer, send])
   const triggerNewSession = useEffectEvent(() => {
     if (!state || busy) return
     if (selectedGroupId && selectedGroupId !== state.guideEntityId && (entity || selectedScene)) startSession(selectedGroupId)
@@ -371,6 +374,37 @@ export function Workspace() {
     window.addEventListener('keydown', onShortcut)
     return () => window.removeEventListener('keydown', onShortcut)
   }, [active, activeDrawer, activeInlineEdit, busy, canSend, editor, generationBlocked, immersive, send, session, state, statusPending, toggleImmersive, toggleZenMode])
+  const names = useMemo(() => new Map(state?.entities.map(item => [item.id, item.name])), [state?.entities])
+  const allEntities = useMemo(() => {
+    if (!state) return []
+    const items: NavigationItem[] = [...state.entities, ...state.scenes.map(scene => ({ scene, id: scene.id, name: sceneLabel(scene, names) }))]
+    for (const item of state.unavailableEntities) items.splice(item.index, 0, item)
+    return items
+  }, [state, names])
+  const deleteScene = useCallback(async (scene: Scene) => {
+    if (!state) return false
+    const sessions = sessionsByEntity.get(scene.id) ?? []
+    const running = sessions.find(item => activeBySession.has(item.id))
+    if (running) throw new Error(`请先停止「${running.title}」的生成，再删除场景。`)
+    const command = await new Promise<ChatCommand | null>(resolve => setSceneDeletion({ state, scene, resolve }))
+    setSceneDeletion(undefined)
+    if (!command) return false
+    await remove(command)
+    return true
+  }, [state, sessionsByEntity, activeBySession, remove])
+  const isHome = state?.selection === 'none' && !selectedGroupId
+  const goHome = useCallback(() => {
+    setHomeGuideOpen(false)
+    setEntityId(null)
+    if (navigationOpen) closeDrawer('navigation')
+    if (state?.selection !== 'none') void select(null).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败'))
+    else setError('')
+  }, [navigationOpen, closeDrawer, state?.selection, select, setError])
+  const renderBrand = useCallback((inNavDrawer = false) => <div className="workspace-brand">
+    <img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" />
+    <h1><button type="button" className="workspace-brand-link" tabIndex={inNavDrawer && activeDrawer === 'navigation' ? -1 : undefined} aria-current={isHome ? 'page' : undefined} title={isHome ? '当前在主页' : '回到主页'} onClick={goHome}>ChatsuPi</button></h1>
+  </div>, [activeDrawer, isHome, goHome])
+  const navigationBrand = useMemo(() => renderBrand(true), [renderBrand])
   if (!state) return <main className="p-8" role="status">{error || '正在打开本地会话…'}</main>
   const editContext = (item: ContextItem) => {
     if (!session || state.selection !== 'session') return
@@ -386,35 +420,8 @@ export function Workspace() {
   const resolvedTypography = resolveReadingTypography({ ...state.global.appearance?.typography, ...appearance?.typography })
   const typographyStyle = typographyStyleVariables(resolvedTypography)
   const readingLayout = session?.settings.readingLayout ?? appearance?.readingLayout ?? 'chat'
-  const names = new Map(state.entities.map(item => [item.id, item.name]))
-  const allEntities: NavigationItem[] = [...state.entities, ...state.scenes.map(scene => ({
-    scene, id: scene.id, name: sceneLabel(scene, names),
-  }))]
-  for (const item of state.unavailableEntities) allEntities.splice(item.index, 0, item)
-  const deleteScene = async (scene: Scene) => {
-    const sessions = sessionsByEntity.get(scene.id) ?? []
-    const running = sessions.find(item => activeBySession.has(item.id))
-    if (running) throw new Error(`请先停止「${running.title}」的生成，再删除场景。`)
-    const command = await new Promise<ChatCommand | null>(resolve => setSceneDeletion({ state, scene, resolve }))
-    setSceneDeletion(undefined)
-    if (!command) return false
-    await remove(command)
-    return true
-  }
   const owner = selectedScene ?? entity
   const ownerName = selectedScene ? sceneLabel(selectedScene, names) : entity?.name
-  const isHome = state.selection === 'none' && !selectedGroupId
-  const goHome = () => {
-    setHomeGuideOpen(false)
-    setEntityId(null)
-    if (navigationOpen) closeDrawer('navigation')
-    if (state.selection !== 'none') void select(null).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '读取失败'))
-    else setError('')
-  }
-  const renderBrand = (inNavDrawer = false) => <div className="workspace-brand">
-    <img className="logo-mark" src="./app-icon.png" alt="ChatsuPi 图标" />
-    <h1><button type="button" className="workspace-brand-link" tabIndex={inNavDrawer && activeDrawer === 'navigation' ? -1 : undefined} aria-current={isHome ? 'page' : undefined} title={isHome ? '当前在主页' : '回到主页'} onClick={goHome}>ChatsuPi</button></h1>
-  </div>
   const setHomeGuideHidden = (hidden: boolean) => {
     send({
       type: 'global.save',
@@ -452,7 +459,7 @@ export function Workspace() {
       {(activeDrawer === 'context' || activeDrawer === 'portrait') && <div className="drawer-backdrop context-backdrop" aria-hidden="true" onClick={() => closeDrawer(activeDrawer)} />}
       <div ref={navigationDrawer} className="contents" inert={activeDrawer === 'context' || activeDrawer === 'portrait'}
         role={activeDrawer === 'navigation' ? 'dialog' : undefined} aria-modal={activeDrawer === 'navigation' || undefined} aria-label={activeDrawer === 'navigation' ? '导航' : undefined}>
-        <WorkspaceNavigation brand={renderBrand(true)} {...{ state, actions, drawers, selectedGroupId, sessionsByEntity, activeBySession,
+        <WorkspaceNavigation brand={navigationBrand} actions={navigationActions} drawers={navigationDrawers} {...{ state, selectedGroupId, sessionsByEntity, activeBySession,
           allEntities, setEntityId, choose, setEditor, openGuide, deleteScene, startSession }} />
       </div>
       <main className="session-workspace" inert={activeDrawer === 'navigation'} style={{ ...typographyStyle, ...chatColors }}
@@ -555,7 +562,7 @@ export function Workspace() {
               state, canSend, setEditor, followBottom, hasDraft: !!draft || hasDraft || !!draftState.references.length,
               openContext: () => { setImmersiveSession(null); setPortraitOpen(false); setContextOpen(true) },
             } : null}>
-              <ConversationTimeline {...{ state, actions, generation, panels, replySpeech, perform, activeInlineEdit, readingLayout,
+              <ConversationTimeline key={session.id} finding={findOpen} {...{ state, actions, generation, panels, replySpeech, perform, activeInlineEdit, readingLayout,
                 setInlineEditId, lockedMessage, setEditor, choose, follow, followBottom }} />
             </PracticeContext.Provider>
           </div>
