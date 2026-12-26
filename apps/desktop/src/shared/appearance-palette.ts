@@ -146,17 +146,13 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
     const liftTarget = dark ? mix('#fcfcfc', accentVivid, .24) : mix('#131313', accentVivid, .16)
     const selectedText = readable(seed, liftTarget, [...edgeSurfaces, selected, selectedHover], 5.2, ink)
     const softBorder = mix(muted, selectedText, dark ? .34 : .26)
-    const quoteTint = dark ? .08 : .09
-    const readingSurfaces = [...edgeSurfaces, ...edgeSurfaces.map((color) => mix(color, fill, quoteTint))]
     const readingInk = neutral ? result['--foreground'] : onDarkImage ? '#efe8dc' : dark ? '#e7dfd3' : '#302d28'
     const dialogueSeed = mix(seed, dark ? mix('#ffffff', accentVivid, .36) : readingInk, dark ? .40 : .15)
-    const dialogue = readable(dialogueSeed, liftTarget, readingSurfaces, 5.0, ink)
-    const dialogueEmphasis = readable(mix(dialogue, ink, .20), ink, readingSurfaces, 5.2)
+    const dialogue = readable(dialogueSeed, liftTarget, edgeSurfaces, 5.0, ink)
+    const dialogueEmphasis = readable(mix(dialogue, ink, .20), ink, edgeSurfaces, 5.2)
     const dialogueOnImageSeed = mix(seed, dark ? mix('#ffffff', accentVivid, .52) : readingInk, dark ? .54 : .38)
-    const dialogueOnImage = readable(dialogueOnImageSeed, liftTarget, readingSurfaces, 7.0, ink)
-    const dialogueOnImageEmphasis = readable(mix(dialogueOnImage, ink, .22), ink, readingSurfaces, 7.5, ink)
-    const quoteStart = mix(surface, fill, quoteTint)
-    const quoteEnd = mix(background, fill, quoteTint * .5)
+    const dialogueOnImage = readable(dialogueOnImageSeed, liftTarget, edgeSurfaces, 7.0, ink)
+    const dialogueOnImageEmphasis = readable(mix(dialogueOnImage, ink, .22), ink, edgeSurfaces, 7.5, ink)
     Object.assign(result, {
       '--brand-accent': fill,
       '--accent-strong': selectedText,
@@ -170,19 +166,16 @@ export function paletteVariables(palette: AppearancePalette | undefined, mode: P
       '--selection-foreground': selectedText,
       '--accent-border': softBorder,
       '--user-message': onDarkImage ? alpha(selected, .92) : selected,
-      '--user-message-sheen': alpha(fill, dark ? .07 : .12),
       '--dialogue-foreground': dialogue,
       '--dialogue-emphasis-foreground': dialogueEmphasis,
       '--dialogue-emphasis-underline': alpha(dialogueEmphasis, dark ? .52 : .44),
       '--dialogue-on-image-foreground': dialogueOnImage,
       '--dialogue-on-image-emphasis-foreground': dialogueOnImageEmphasis,
       '--dialogue-on-image-emphasis-underline': alpha(dialogueOnImageEmphasis, dark ? .56 : .48),
-      '--blockquote-background': `linear-gradient(135deg, ${alpha(quoteStart, dark ? .86 : .82)}, ${alpha(quoteEnd, dark ? .78 : .68)})`,
       '--blockquote-border': softBorder,
       '--blockquote-ring': alpha(softBorder, .32),
       '--divider-accent': selectedText,
       '--divider-line': softBorder,
-      '--background-glow-top': alpha(fill, dark ? .05 : .06),
       '--pill-border': softBorder,
       '--pill-divider': softBorder,
       '--pill-bg': alpha(selected, .72),

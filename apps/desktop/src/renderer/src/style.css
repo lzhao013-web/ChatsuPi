@@ -50,7 +50,6 @@
   --dialogue-on-image-emphasis-foreground: #432403;
   --dialogue-on-image-emphasis-underline: rgb(67 36 3 / .44);
   --action-foreground: #6c5f52;
-  --blockquote-background: linear-gradient(135deg, rgb(247 239 221 / .74), rgb(253 249 240 / .52));
   --blockquote-border: #d7b269;
   --blockquote-ring: rgb(226 198 132 / .28);
   --blockquote-foreground: #5b4d3d;
@@ -78,11 +77,9 @@
   --surface-context: rgb(243 241 235 / .76);
   --surface-overlay: #fffefc;
   --user-message: #faefd4;
-  --user-message-sheen: rgb(255 252 244 / .72);
   --surface-inset-highlight: rgb(255 255 255 / .8);
   --code-background: #f4efe4;
   --code-inline: #f2ead8;
-  --background-glow-top: rgb(234 179 75 / .055);
   --glass-muted-foreground: #5a4f43;
   --message-info-foreground: var(--glass-muted-foreground);
   --navigation-action: #70695f;
@@ -147,7 +144,6 @@
   --dialogue-on-image-emphasis-foreground: #fce6ba;
   --dialogue-on-image-emphasis-underline: rgb(252 230 186 / .52);
   --action-foreground: #b2a696;
-  --blockquote-background: linear-gradient(135deg, rgb(44 37 29 / .84), rgb(33 28 23 / .76));
   --blockquote-border: #c59549;
   --blockquote-ring: rgb(228 190 126 / .16);
   --blockquote-foreground: #cfc3b3;
@@ -169,11 +165,9 @@
   --surface-context: rgb(34 30 26 / .76);
   --surface-overlay: #24201b;
   --user-message: #382e22;
-  --user-message-sheen: rgb(228 190 126 / .08);
   --surface-inset-highlight: rgb(255 240 218 / .06);
   --code-background: #1d1a16;
   --code-inline: #2d2721;
-  --background-glow-top: rgb(226 175 84 / .05);
   --glass-muted-foreground: #b5a998;
   --message-info-foreground: var(--glass-muted-foreground);
   --navigation-action: #a59887;
@@ -405,10 +399,6 @@ button.settings-nav-summary:hover { background: var(--control-wash); }
   .model-profile-fields { grid-template-columns: minmax(0, 1fr); }
 }
 .workspace { position: relative; isolation: isolate; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; background: var(--background); }
-.workspace::before {
-  content: ''; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(ellipse 65% 80% at 88% 8%, var(--background-glow-top), transparent 65%);
-}
 :is(.workspace.has-background, .background-preview) {
   --image-wash-rgb: 253 249 240;
   --image-bleed: calc(14 * var(--image-blur-radius) / 6.5);
@@ -452,7 +442,6 @@ button.settings-nav-summary:hover { background: var(--control-wash); }
     --dialogue-on-image-emphasis-foreground: #fdf0d2;
     --dialogue-on-image-emphasis-underline: rgb(253 240 210 / .54);
     --action-foreground: #c7bba9;
-    --blockquote-background: linear-gradient(135deg, rgb(44 37 29 / .84), rgb(33 28 23 / .76));
     --blockquote-border: #c59549;
     --blockquote-ring: rgb(228 190 126 / .18);
     --blockquote-foreground: #d8cdbe;
@@ -474,7 +463,6 @@ button.settings-nav-summary:hover { background: var(--control-wash); }
     --surface-context: rgb(24 20 17 / .72);
     --surface-overlay: #24201b;
     --user-message: rgb(58 47 34 / .92);
-    --user-message-sheen: rgb(228 190 126 / .10);
     --surface-inset-highlight: rgb(255 240 218 / .07);
     --code-background: rgb(26 23 19 / .92);
     --code-inline: rgb(46 40 33 / .88);
@@ -509,6 +497,7 @@ button.settings-nav-summary:hover { background: var(--control-wash); }
     color: var(--foreground);
   }
   .workspace.has-background::before {
+    content: ''; position: absolute; z-index: -1; pointer-events: none;
     inset: calc(-1 * var(--image-bleed));
     background: var(--workspace-image) center / cover no-repeat;
     filter: blur(var(--image-blur-radius));
@@ -765,8 +754,7 @@ button.settings-nav-summary:hover { background: var(--control-wash); }
   }
   .workspace.has-background .user-message-bubble,
   .workspace.has-background .chat-panel .tool-data-surface {
-    background-color: color-mix(in srgb, var(--user-message) 66%, transparent);
-    background-image: linear-gradient(135deg, color-mix(in srgb, var(--user-message-sheen) 70%, transparent), transparent);
+    background-color: color-mix(in srgb, var(--user-message) 64%, var(--surface) 18%);
     border-color: color-mix(in srgb, var(--accent-border) 42%, transparent);
     backdrop-filter: blur(14px) saturate(1.1);
     box-shadow: var(--shadow-card), inset 0 1px 0 var(--surface-inset-highlight);
@@ -1084,7 +1072,7 @@ button:is(.chat-entity-name, .scene-author):hover, .chat-identity h2 button:hove
 .markdown-body ol { list-style: decimal; }
 .markdown-body li { margin: 3px 0; }
 .markdown-body li > :is(ul, ol) { margin: 3px 0; }
-.markdown-body blockquote { position: relative; border-left: 2.5px solid var(--blockquote-border); border-radius: 3px 11px 11px 3px; background: var(--blockquote-background); box-shadow: inset 0 0 0 1px var(--blockquote-ring); color: var(--blockquote-foreground); padding: 10px 15px 10px 16px; margin: 13px 0; font-size: .95em; line-height: 1.82; }
+.markdown-body blockquote { position: relative; border-left: 2.5px solid var(--blockquote-border); border-radius: 3px 11px 11px 3px; background: var(--surface-muted); box-shadow: inset 0 0 0 1px var(--blockquote-ring); color: var(--blockquote-foreground); padding: 10px 15px 10px 16px; margin: 13px 0; font-size: .95em; line-height: 1.82; }
 .chat-prose blockquote { border-left-width: 3px; border-radius: 1px; background: none; box-shadow: none; padding: 2px 0 2px 16px; margin: 14px 0; font-size: .98em; }
 .markdown-body blockquote > :first-child { margin-top: 0; }
 .markdown-body blockquote > :last-child { margin-bottom: 0; }
@@ -1600,7 +1588,6 @@ button:is(.chat-entity-name, .scene-author):hover, .chat-identity h2 button:hove
 }
 @media (prefers-reduced-transparency: reduce) {
   :is(:root, [data-theme], .workspace-body, .app-dialog) { --surface-panel: var(--surface); }
-  .workspace::before { background: none; }
   .navigation-panel, .chat-panel, .chat-header, .welcome-toolbar, .composer-shell, .composer-recovery, .context-panel, .portrait-panel, .tool-approval, .speech-attachment, .message-resource-card, .markdown-table, .status-style-shell, .error-box, .warning-box, .run-notice, .processor-recovery { backdrop-filter: none; }
   .navigation-panel, .chat-panel, .chat-header, .welcome-toolbar, .composer-shell, .composer-recovery, .context-panel, .portrait-panel, .tool-approval, .speech-attachment, .message-resource-card { background: var(--surface); }
   .navigation-search > input[type='search'] { background: var(--surface); border-color: var(--border); }

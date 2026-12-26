@@ -86,22 +86,11 @@
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  border: 1px solid var(--accent-border);
+  padding: 23px 28px 25px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-panel);
-  background: linear-gradient(110deg, var(--surface) 30%, var(--primary-soft));
+  background: var(--surface);
   box-shadow: 0 6px 16px -10px rgb(var(--shadow-rgb) / .16);
-}
-.home-resume::before {
-  content: '';
-  position: absolute;
-  z-index: -2;
-  inset: 0 0 0 auto;
-  width: 48%;
-  opacity: .6;
-  background-image: radial-gradient(var(--accent-border) 1px, transparent 1px);
-  background-size: 10px 10px;
-  mask-image: linear-gradient(to right, transparent, #000);
-  pointer-events: none;
 }
 
 .home-setup { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 14px 18px; }
@@ -197,9 +186,6 @@
 .personal-home > .home-header, .personal-home > .home-model-alert { margin-bottom: 20px; }
 .home-actions [data-ui-button] { font-size: var(--ui-small); padding-inline: 12px; gap: 7px; }
 .home-actions .home-create { background: var(--surface-panel); border: 1px solid var(--composer-border); }
-.home-resume { padding: 23px 28px 25px; }
-.home-resume:has(.home-resume-image) { background: var(--surface); border-color: var(--border); }
-.home-resume:has(.home-resume-image)::before { display: none; }
 .home-resume-image {
   position: absolute;
   inset: 0 0 0 auto;
@@ -219,8 +205,8 @@
   font-size: 230px;
   font-weight: 600;
   line-height: 1.2;
-  color: var(--accent-strong);
-  opacity: .17;
+  color: var(--muted-foreground);
+  opacity: .12;
   transform: rotate(-8deg);
   user-select: none;
 }
@@ -292,7 +278,6 @@
 }
 @media (prefers-reduced-transparency: reduce) {
   .home-tile, .home-guide-toggle, .home-shortcuts button { background: var(--surface); }
-  .home-resume::before { display: none; }
 }
 @container (max-width: 680px) {
   .home-shortcuts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
