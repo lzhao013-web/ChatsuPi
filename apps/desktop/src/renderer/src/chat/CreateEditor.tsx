@@ -37,8 +37,20 @@ function requiresUserName(items: ModuleTemplate[], modules: ModuleDescriptor[], 
 }
 
 export type CreateSource = { kind: 'blank' | 'file' } | { kind: 'preset'; id: string }
-export function CreateEditor({ state, initialSource, scene, create, save, close }: {
+export type EntityDraft = { file: EntityFile; filename: string }
+export function readEntityFile({ name, bytes }: { name: string; bytes: Uint8Array }): EntityDraft {
+  if (bytes.byteLength > entityFileLimit) throw new Error('实体文件不能超过 128 MiB。')
+  let raw: unknown
+  try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) }
+  catch { throw new Error('文件不是有效的 UTF-8 JSON，请重新选择。') }
+  const parsed = entityFileSchema.safeParse(raw)
+  if (!parsed.success) throw new Error('无法导入：请选择 ChatsuPi 导出的完整实体 JSON 文件（版本 1），而非预设或角色设定。')
+  return { file: parsed.data, filename: name }
+}
+
+export function CreateEditor({ state, initialSource, initialDraft, scene, create, save, close }: {
   scene?: Scene
+  initialDraft?: EntityDraft
   state: ChatState
   initialSource?: CreateSource
   create: (command: Extract<ChatCommand, { type: 'entity.start' | 'entity.import' | 'entity.scene' }>) => Promise<void>
@@ -46,14 +58,14 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
   close: () => void
 }) {
   const [initial] = useState<CreateSource>(() =>
-    initialSource && (initialSource.kind !== 'preset' || state.presets.some((item) => item.id === initialSource.id))
+    initialDraft ? { kind: 'file' } : initialSource && (initialSource.kind !== 'preset' || state.presets.some((item) => item.id === initialSource.id))
       ? initialSource
       : { kind: 'blank' },
   )
   const [source, setSource] = useState<CreateSource>(initial)
   const [presetQuery, setPresetQuery] = useState('')
-  const [regularName, setRegularName] = useState('新实体'), [fileName, setFileName] = useState('')
-  const [draft, setDraft] = useState<{ file: EntityFile; filename: string } | null>(null)
+  const [regularName, setRegularName] = useState('新实体'), [fileName, setFileName] = useState(initialDraft?.file.content.name ?? '')
+  const [draft, setDraft] = useState<EntityDraft | null>(initialDraft ?? null)
   const [defaults] = useState(() => ({ model: state.global.defaultModelProfileId, persona: state.global.defaultUserPersonaId ?? '' }))
   const [modelId, setModelId] = useState(defaults.model)
   const [personaId, setPersonaId] = useState(defaults.persona)
@@ -63,7 +75,7 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
   const { discard, confirmDialog } = useConfirm()
   const formId = useId(), modelFieldId = useId(), personaFieldId = useId()
   const personaHintId = `${personaFieldId}-required`
-  const fileInput = useRef<HTMLInputElement>(null), fileTrigger = useRef<HTMLButtonElement>(null), nameInput = useRef<HTMLInputElement>(null), personaInput = useRef<HTMLSelectElement>(null)
+  const fileTrigger = useRef<HTMLButtonElement>(null), nameInput = useRef<HTMLInputElement>(null), personaInput = useRef<HTMLSelectElement>(null)
   useLayoutEffect(() => {
     if (!manage) {
       if (source.kind === 'file' && !draft) fileTrigger.current?.focus()
@@ -104,16 +116,14 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
   const showSearch = state.presets.length >= 4 || !!presetQuery
   const title = content?.name ?? (isFile ? '导入实体文件' : '空白实体')
 
-  const readFile = async (file: File) => {
-    setReading(true); setError(''); setDraft(null); setFileName('')
+  const pickFile = async () => {
+    setReading(true)
     try {
-      if (file.size > entityFileLimit) throw new Error('实体文件不能超过 128 MiB。')
-      let raw: unknown
-      try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer())) }
-      catch { throw new Error('文件不是有效的 UTF-8 JSON，请重新选择。') }
-      const parsed = entityFileSchema.safeParse(raw)
-      if (!parsed.success) throw new Error('无法导入：请选择 ChatsuPi 导出的完整实体 JSON 文件（版本 1），而非预设或角色设定。')
-      setDraft({ file: parsed.data, filename: file.name }); setFileName(parsed.data.content.name)
+      const file = await window.chatsupiChat.pickEntityFile()
+      if (!file) return
+      setError(''); setDraft(null); setFileName('')
+      const next = readEntityFile(file)
+      setDraft(next); setFileName(next.file.content.name)
     } catch (cause) { setError(cause instanceof Error ? cause.message : '读取实体文件失败') }
     finally { setReading(false) }
   }
@@ -185,12 +195,7 @@ export function CreateEditor({ state, initialSource, scene, create, save, close 
               </div>
               {!name.trim() && (!isFile || draft) && <p className="hint">请填写实体名称后再创建。</p>}
               <p className="hint">{isFile ? draft ? draft.filename : '选择从实体菜单导出的 JSON 文件。' : preset ? <>基于「{title}」{preset.description && ' · ' + preset.description}</> : '空白实体 · 创建后，在实体设置中添加指令、资料或工具。'}</p>
-              {isFile && <>
-                <input type="file" ref={fileInput} hidden aria-label="导入实体 JSON 文件" accept=".json,application/json" onChange={(event) => {
-                  const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void readFile(file)
-                }} />
-                <button ref={fileTrigger} type="button" className="create-file-picker" onClick={() => fileInput.current?.click()}><FolderOpen size={16} />{reading ? '正在读取…' : draft ? '更换文件' : '选择实体文件'}<span>JSON</span></button>
-              </>}
+              {isFile && <button ref={fileTrigger} type="button" className="create-file-picker" disabled={busy} onClick={() => void pickFile()}><FolderOpen size={16} />{reading ? '正在读取…' : draft ? '更换文件' : '选择实体文件'}<span>JSON</span></button>}
             </section>
             {issues.map((issue, index) => <p key={index} className="error-box">{issue}</p>)}
             {resources?.summary && <p className="create-resource-note">随附 {resources.summary}，不覆盖本机资源。</p>}

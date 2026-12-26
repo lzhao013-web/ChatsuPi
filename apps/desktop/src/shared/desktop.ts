@@ -20,6 +20,10 @@ export type DesktopContextMenuEntry = DesktopContextMenuItem | { type: 'separato
 export interface DesktopApi {
   readonly platform: DesktopPlatform
   readonly integratedTitlebar: boolean
+  officialCatalog: (refreshJob?: string) => Promise<import('./official-resources').OfficialCatalog>
+  officialDownload: (job: string, id: string, sha256: string) => Promise<Uint8Array>
+  officialCancel: (job: string) => Promise<void>
+  onOfficialProgress: (callback: (job: string, received: number) => void) => () => void
   onMenuAction: (callback: (action: AppMenuAction) => void) => () => void
   showContextMenu: (entries: readonly DesktopContextMenuEntry[]) => Promise<string | null>
   setTitlebarTheme: (theme: 'light' | 'dark') => void

@@ -31,3 +31,10 @@ coverage/
 
 # Original icon upload stays local; optimized application icons are tracked.
 /icon-source.png
+
+# 官方资源只跟踪清单、缩略图与去掉媒体的源配置。
+/examples/official/media/
+/examples/entities/*.chatsupi.entity.json
+!/examples/entities/ChatsuPi操作向导.chatsupi.entity.json
+/examples/scenes/*.chatsupi.scene.json
+/examples/scenes/福尔摩斯与华生.png

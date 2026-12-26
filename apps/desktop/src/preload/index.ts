@@ -72,6 +72,7 @@ const chat: ChatApi = {
   cancelModelRequest: (jobId) => invoke(chatChannels.cancelModelRequest, jobId),
   modelOutputLimits: () => invoke(chatChannels.modelOutputLimits),
   modelCapabilities: (connectionId, provider) => invoke(chatChannels.modelCapabilities, connectionId, provider),
+  pickEntityFile: () => invoke(chatChannels.pickEntityFile),
   pickDirectory: (currentPath) => invoke(chatChannels.pickDirectory, currentPath),
   importWorldBook: (name, bytes) => invoke(chatChannels.importWorldBook, name, bytes),
   importPreset: (name, bytes, options) => invoke(chatChannels.importPreset, name, bytes, options),
@@ -136,6 +137,14 @@ contextBridge.exposeInMainWorld('chatsupiSpeech', speech)
 const desktopPlatform: DesktopPlatform = process.platform === 'darwin' ? 'darwin' : process.platform === 'linux' ? 'linux' : 'win32'
 const desktop: DesktopApi = {
   platform: desktopPlatform,
+  officialCatalog: job => invoke(desktopChannels.officialCatalog, job),
+  officialDownload: (job, id, sha256) => invoke(desktopChannels.officialDownload, job, id, sha256),
+  officialCancel: job => invoke(desktopChannels.officialCancel, job),
+  onOfficialProgress: callback => {
+    const listener = (_event: Electron.IpcRendererEvent, job: string, received: number) => callback(job, received)
+    ipcRenderer.on(desktopChannels.officialProgress, listener)
+    return () => ipcRenderer.removeListener(desktopChannels.officialProgress, listener)
+  },
   integratedTitlebar: process.argv.includes('--chatsupi-integrated-titlebar'),
   onMenuAction: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, action: AppMenuAction) => callback(action)

@@ -1,5 +1,14 @@
 .app-dialog.entity-library { width: min(990px, calc(100vw - 32px)); height: min(800px, calc(100dvh - 52px)); }
 .entity-library .app-dialog-body { padding-block-start: 0; }
+.app-dialog.official-library { height: fit-content; max-height: calc(100dvh - 52px); }
+.official-library .app-dialog-body { flex: 0 1 auto; }
+.official-library .library-items { grid-template-columns: repeat(auto-fit, minmax(min(370px, 100%), 1fr)); }
+.official-library .library-identity { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.official-library .library-identity img { width: 68px; height: 68px; border-radius: var(--radius-item); object-fit: cover; }
+.official-library img.official-cover { width: min(38%, 121px); height: auto; }
+.official-library .library-actions { gap: 8px; align-self: end; }
+.official-library .library-tags { gap: 4px; }
+.official-library .library-controls { position: static; }
 .library-body, .library-batch, .library-body > * { min-width: 0; }
 .library-actions, .library-filters, .library-batch, .library-batch form, .library-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .library-view { margin-left: auto; }

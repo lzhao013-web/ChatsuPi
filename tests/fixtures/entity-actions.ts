@@ -1,4 +1,4 @@
-import { type Page } from '@playwright/test'
+import { type ElectronApplication, type Page } from '@playwright/test'
 
 export async function openEntityMenu(page: Page, name?: string) {
   const group = page.locator('.entity-group').filter({ has: name
@@ -19,4 +19,11 @@ export async function openEntityModules(page: Page, name?: string) {
   const toggle = page.getByRole('button', { name: '设置分类', exact: true })
   if (await toggle.isVisible()) await toggle.click()
   await page.getByRole('tab', { name: '模块装配', exact: true }).click()
+}
+
+export async function pickEntityFile(app: ElectronApplication, page: Page, path: string) {
+  await app.evaluate(({ dialog }, file) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] })
+  }, path)
+  await page.getByRole('button', { name: /选择实体文件|更换文件/ }).click()
 }

@@ -8,7 +8,7 @@ import type { ChatCommand, Entity } from '@chatsupi/core/chat-contracts'
 import type { ProcessingFlow } from '@chatsupi/core/processing'
 import { processingFile } from './fixtures/processing'
 import { configureModel } from './fixtures/global-config'
-import { openEntitySettings } from './fixtures/entity-actions'
+import { openEntitySettings, pickEntityFile } from './fixtures/entity-actions'
 import { openSession } from './fixtures/session-navigation'
 import { captureWindow } from './fixtures/capture-window'
 
@@ -81,7 +81,8 @@ test.beforeEach(async () => {
   await page.reload()
   await page.getByRole('button', { name: '新建实体', exact: true }).click()
   await page.getByRole('radio', { name: /从文件导入/ }).click()
-  await page.getByLabel('导入实体 JSON 文件').setInputFiles({ name: 'flow.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(processingFile())) })
+  await writeFile(join(profile, 'flow.json'), JSON.stringify(processingFile()))
+  await pickEntityFile(app, page, join(profile, 'flow.json'))
   await expect(page.getByLabel('实体名称')).toHaveValue('流程测试')
   await page.getByRole('button', { name: '创建实体与会话' }).click()
   await expect(page.getByRole('dialog', { name: '新建实体' })).toHaveCount(0)

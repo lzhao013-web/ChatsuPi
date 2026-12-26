@@ -2,7 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import type { ChatCommand, FullChatState } from '@chatsupi/core/chat-contracts'
@@ -10,7 +10,7 @@ import type { GlobalPreset, PresetLibrary } from '@chatsupi/core/preset-contract
 import { createDefaultPersona, configureRpOpening } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import type { EntityFile, SceneFile } from '@chatsupi/core/exchange'
-import { openEntityMenu, openEntityModules, openEntitySettings } from './fixtures/entity-actions'
+import { openEntityMenu, openEntityModules, openEntitySettings, pickEntityFile } from './fixtures/entity-actions'
 
 let profile: string, app: ElectronApplication, page: Page
 const load = (id: string | null = null): Promise<FullChatState> => page.evaluate((id) => window.chatsupiChat.load(id), id)
@@ -172,6 +172,80 @@ test('初始会话：单聊和场景分享全部起点，继续聊天不改变�
   expect((await load(imported.id)).scenes.find(s => s.id === imported.sceneId)?.memberIds).toEqual([a, b])
 })
 
+test('官方资源：离线浏览、刷新、取消与校验后分别导入实体和场景', async () => {
+  const entity = JSON.stringify({ format: 'chatsupi.entity', version: 1, content: { name: '书店店长', modules: [], images: {} } })
+  const scene = JSON.stringify({ format: 'chatsupi.scene', version: 1, content: { name: '读书会', background: '', images: {}, options: {},
+    members: ['店长', '读者'].map(name => ({ name, id: randomUUID(), instances: [] })) } })
+  const cover = 'data:image/webp;base64,' + await readFile('examples/official/covers/assistant.webp', 'base64')
+  const items = [entity, scene].map((body, index) => ({
+    name: index ? '读书会' : '书店店长', kind: index ? 'scene' : 'entity', id: index ? 'club' : 'owner',
+    features: ['读书'], description: '一起读书', version: '2.0.0', cover, bytes: Buffer.byteLength(body), sha256: createHash('sha256').update(body).digest('hex'),
+  }))
+  await app.evaluate((_, data) => {
+    let attempt = 0
+    globalThis.fetch = async (input, init) => {
+      const name = String(input).split('/').pop()
+      if (name === 'catalog.json') return Response.json({ version: 1, items: data.items })
+      if (name === 'club-2.0.0.chatsupi.scene.json') return new Response(data.scene)
+      if (name !== 'owner-2.0.0.chatsupi.entity.json') throw new Error('意外的下载地址')
+      attempt++
+      if (attempt === 1) return new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(new Error())))
+      return new Response(attempt === 2 ? '损坏' : data.entity)
+    }
+  }, { items, scene, entity })
+  const main = page.getByRole('dialog', { name: '官方资源' })
+  const open = page.getByRole('button', { name: '官方资源', exact: true })
+  const action = (name: string) => main.getByRole('article', { name }).getByRole('button', { name: '下载并导入' })
+  await open.press('Enter')
+  await expect(main).toHaveAttribute('data-theme', 'light')
+  await expect(action('福尔摩斯与华生')).toBeVisible()
+  await expect.poll(() => main.locator('article img').evaluateAll(imgs => imgs.every(i => (i as HTMLImageElement).naturalWidth > 0))).toBe(true)
+  await expect(main).toHaveCSS('opacity', '1')
+  await captureWindow(app, test.info().outputPath('official-wide.png'))
+  await page.keyboard.press('Escape')
+  const background = await page.evaluate(() => {
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#203844'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  await command({ type: 'global.save', config: { ...(await load()).global, appearance: { background, theme: 'dark' } } })
+  await page.reload(); await open.click()
+  await expect(main).toHaveAttribute('data-theme', 'dark')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 620))
+  await page.setViewportSize({ width: 480, height: 620 })
+  await action('福尔摩斯与华生').focus()
+  await expect(action('福尔摩斯与华生')).toBeInViewport()
+  expect(await main.evaluate(el => el.scrollWidth <= el.clientWidth && [...el.querySelectorAll('article')].every(e => e.scrollWidth <= e.clientWidth))).toBe(true)
+  await expect(main).toHaveCSS('opacity', '1')
+  await captureWindow(app, test.info().outputPath('official-narrow.png'))
+  await main.getByRole('button', { name: '刷新目录' }).press('Enter')
+  await expect(main).toContainText('v2.0.0')
+  await action('书店店长').click()
+  await main.getByRole('button', { name: '取消下载' }).click()
+  await expect(main.getByRole('status')).toContainText('已取消')
+  await action('书店店长').click()
+  await expect(main.getByRole('alert')).toContainText('校验失败')
+  expect((await load()).entities.some(e => e.name === '书店店长')).toBe(false)
+  await captureWindow(app, test.info().outputPath('official-failed.png'))
+  await action('书店店长').click()
+  await expect(page.getByLabel('实体名称')).toHaveValue('书店店长')
+  await page.getByRole('button', { name: '创建实体与会话' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect((await load()).entities.some(e => e.name === '书店店长')).toBe(true)
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1240, 800))
+  await page.setViewportSize({ width: 1240, height: 800 })
+  await open.click()
+  await action('读书会').click()
+  await expect(page.getByRole('alertdialog')).toContainText('读书会')
+  await page.keyboard.press('Escape')
+  await expect(main).toBeVisible()
+  expect((await load()).scenes).toHaveLength(0)
+  await action('读书会').click()
+  await page.getByRole('button', { name: '确认导入' }).click()
+  await expect(main).toHaveCount(0)
+  expect((await load()).scenes.find(s => s.name === '读书会')?.memberIds).toHaveLength(2)
+})
+
 test('场景分享往返创建独立成员，素材损坏时回滚', async () => {
   const state = await start('rp'), entity = state.currentEntity!
   const other = await command({ type: 'entity.create', name: '访客', presetId: null })
@@ -303,7 +377,7 @@ test('配套资源随实体和场景跨库导入，参考录音需选择，冲�
   await page.reload()
   await page.getByRole('navigation', { name: '实体和会话' }).getByRole('button', { name: '新建实体', exact: true }).click()
   await page.getByRole('radio', { name: /从文件导入/ }).click()
-  await page.getByLabel('导入实体 JSON 文件').setInputFiles(path)
+  await pickEntityFile(app, page, path)
   const dialog = page.getByRole('dialog', { name: '新建实体', exact: true })
   await expect(dialog).toContainText('1 个状态面板'); await expect(dialog).toContainText('1 段参考录音')
   await captureWindow(app, test.info().outputPath('entity-resources.png'))
@@ -352,7 +426,8 @@ test('旧文件缺资源只提示并跳过，保留可用选书、说话人和�
   await page.reload()
   await page.getByRole('navigation', { name: '实体和会话' }).getByRole('button', { name: '新建实体', exact: true }).click()
   await page.getByRole('radio', { name: /从文件导入/ }).click()
-  await page.getByLabel('导入实体 JSON 文件').setInputFiles({ name: '旧实体.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) })
+  await writeFile(join(profile, '旧实体.json'), JSON.stringify(file))
+  await pickEntityFile(app, page, join(profile, '旧实体.json'))
   const dialog = page.getByRole('dialog', { name: '新建实体', exact: true })
   await expect(dialog.getByRole('alert')).toContainText('缺少 1 本世界书、1 个状态面板、1 个绘图预设、1 个语音预设、2 个音色')
   await expect(dialog.getByRole('alert')).toContainText('跳过缺失的面板资料')
@@ -604,11 +679,12 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
     await page.getByRole('navigation', { name: '实体和会话' }).getByRole('button', { name: '新建实体', exact: true }).click()
     await dialog.getByRole('radio', { name: /从文件导入/ }).click()
   }
-  const input = dialog.getByLabel('导入实体 JSON 文件'), submit = dialog.getByRole('button', { name: '创建实体与会话' })
+  const submit = dialog.getByRole('button', { name: '创建实体与会话' })
   await openImport()
-  await input.setInputFiles({ name: '损坏.json', mimeType: 'application/json', buffer: Buffer.from('{') })
+  await writeFile(join(profile, '损坏.json'), '{')
+  await pickEntityFile(app, page, join(profile, '损坏.json'))
   await expect(dialog.getByRole('alert')).toContainText('有效的 UTF-8 JSON'); await expect(submit).toBeDisabled()
-  await input.setInputFiles(path); await expect(dialog.getByLabel('实体名称')).toHaveValue('海岛向导')
+  await pickEntityFile(app, page, path); await expect(dialog.getByLabel('实体名称')).toHaveValue('海岛向导')
   await expect(dialog).toContainText('5 个初始模块 · 1 张图片素材')
   await captureWindow(app, test.info().outputPath('import-entity-preview.png'))
   await dialog.getByRole('button', { name: '取消', exact: true }).click()
@@ -618,10 +694,11 @@ test('实体文件从新建入口预览、取消与同名导入，还原图片�
   await openImport()
   const bad = structuredClone(exported), badId = randomUUID()
   bad.content.images[badId] = 'invalid'; bad.content.imageLibrary!.push({ id: badId, name: '损坏素材' })
-  await input.setInputFiles({ name: '损坏素材.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bad)) }); await submit.click()
+  await writeFile(join(profile, '损坏素材.json'), JSON.stringify(bad))
+  await pickEntityFile(app, page, join(profile, '损坏素材.json')); await submit.click()
   await expect(dialog.getByRole('alert')).toContainText('PNG 素材')
   expect(await readdir(assetDir)).toEqual([asset + '.png']); expect((await load()).sessions).toHaveLength(1)
-  await input.setInputFiles(path); await submit.click(); await expect(dialog).toHaveCount(0)
+  await pickEntityFile(app, page, path); await submit.click(); await expect(dialog).toHaveCount(0)
   const catalog = await load(), copy = catalog.entities.find(item => item.name === '海岛向导' && item.id !== entity.id)!
   expect(catalog.entities.map(item => item.name)).toEqual(['ChatsuPi 向导', '海岛向导', '海岛向导']); expect(catalog.sessions).toHaveLength(2)
   expect(copy.replyDisplayMode).toBe('compact'); expect(copy.instances.map(item => item.enabled)).toEqual(instances.map(item => item.enabled))

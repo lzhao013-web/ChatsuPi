@@ -4,6 +4,7 @@ import type { CacheKind, StorageDirectory, StorageUsage, UsageCategory } from '@
 import { Button } from '../../components/ui/button'
 import { useConfirm } from '../../components/ui/confirm-dialog'
 import { ComposerImages, loadStoredDrafts } from '../useComposerDraft'
+import { formatBytes as size } from '../../lib/format-bytes'
 import './local-data.css'
 
 const categories: Record<UsageCategory, string> = {
@@ -12,10 +13,6 @@ const categories: Record<UsageCategory, string> = {
 }
 const locations: Record<StorageDirectory, string> = { config: '配置目录', data: '数据目录', state: '状态目录', cache: '缓存目录', legacy: '旧版数据库目录' }
 const format = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 1 })
-function size(bytes: number) {
-  const index = bytes ? Math.min(4, Math.floor(Math.log(bytes) / Math.log(1024))) : 0
-  return `${format.format(bytes / 1024 ** index)} ${['B', 'KiB', 'MiB', 'GiB', 'TiB'][index]}`
-}
 function percentage(bytes: number, total: number) {
   const value = total ? 100 * bytes / total : 0
   return value > 0 && value < 0.1 ? '<0.1%' : `${format.format(value)}%`

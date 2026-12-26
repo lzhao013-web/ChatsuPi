@@ -1,5 +1,5 @@
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
-import { BookUser, ChevronDown, ChevronRight, FileInput, PanelLeftClose, PanelsTopLeft, Pin, Plus, Search, Settings2, Sparkles, TriangleAlert, UsersRound, X } from 'lucide-react'
+import { BookUser, ChevronDown, ChevronRight, CloudDownload, FileInput, PanelLeftClose, PanelsTopLeft, Pin, Plus, Search, Settings2, Sparkles, TriangleAlert, UsersRound, X } from 'lucide-react'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import type { ChatState, ActiveRun, Scene, Entity, SessionSummary, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { useChat } from './useChat'
@@ -204,6 +204,7 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
       <div className="navigation-resources" role="group" aria-label="资源管理">
         <button type="button" className="navigation-action" onClick={() => setEditor({ kind: 'library' })}><BookUser size={15} aria-hidden="true" /><span>实体库</span></button>
         <button type="button" className="navigation-action" onClick={() => setEditor({ kind: 'presets' })}><PanelsTopLeft size={15} aria-hidden="true" /><span>预设库</span></button>
+        <button type="button" className="navigation-action" onClick={() => setEditor({ kind: 'official' })}><CloudDownload size={15} aria-hidden="true" /><span>官方资源</span></button>
       </div>
       <div className="navigation-list" role="region" aria-label="实体与会话列表">
         {sections.map(({ id, label, items }, index) => {

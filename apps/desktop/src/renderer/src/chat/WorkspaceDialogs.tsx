@@ -7,7 +7,8 @@ import { InitialDialog } from './InitialSessions'
 import { SettingsWorkspace } from './SettingsWorkspace'
 import { EntityLibrary } from './EntityLibrary'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
-import { CreateEditor, type CreateSource } from './CreateEditor'
+import { CreateEditor, type CreateSource, type EntityDraft } from './CreateEditor'
+import { OfficialResources } from './OfficialResources'
 import { PresetManager } from './PresetManager'
 import { moduleSources, type SettingsTarget } from './settings-targets'
 import type { useSessionVisuals } from './SessionVisuals'
@@ -32,7 +33,8 @@ export type Editor =
   | { kind: 'illustration'; messageId: string; sessionId: string }
   | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true }
   | { kind: 'compression'; throughMessageId?: string; advanced?: boolean; fromUsage?: true }
-  | { kind: 'create'; initialSource?: CreateSource; scene?: Scene }
+  | { kind: 'create'; initialSource?: CreateSource; scene?: Scene; initialDraft?: EntityDraft }
+  | { kind: 'official' }
   | { kind: 'library'; sceneId?: string }
   | { kind: 'presets'; presetId?: string }
   | { kind: 'message'; session: Session; target: EditableMessage | null }
@@ -58,6 +60,7 @@ interface Props {
   openScene: (id: string) => void
   deleteScene: (scene: Scene) => Promise<boolean>
   openGuide: OpenGuide
+  openPractice: () => Promise<void>
   replySpeech: Pick<ReturnType<typeof useReplySpeech>, 'clips'>
   draftState: Pick<ReturnType<typeof useComposerDraft>, 'draftImages' | 'attachImages' | 'composerRef' | 'hasDraft'>
   sessionVisuals: ReturnType<typeof useSessionVisuals>
@@ -65,7 +68,7 @@ interface Props {
 }
 
 export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, send }, perform, remove,
-  choose, openScene, deleteScene, openGuide, replySpeech, draftState, sessionVisuals, nextBooks }: Props) {
+  choose, openScene, deleteScene, openGuide, openPractice, replySpeech, draftState, sessionVisuals, nextBooks }: Props) {
   const { session, currentEntity: entity } = state
   const { attachImages, composerRef, hasDraft } = draftState
   const bindings = state.preview?.ok ? state.preview.value.bindings : state.preview?.bindings ?? []
@@ -95,7 +98,9 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
     {editor.kind === 'session-title' && <SessionTitleEditor session={editor.session} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'library' && <EntityLibrary state={state} initialScene={editor.sceneId} save={perform} remove={remove} close={() => setEditor(null)} openScene={openScene}
       openSession={id => { setEditor(null); choose(id) }} guide={openGuide} />}
-    {editor.kind === 'create' && <CreateEditor scene={editor.scene} state={state} initialSource={editor.initialSource} close={() => setEditor(null)} create={perform} save={perform} />}
+    {editor.kind === 'official' && <OfficialResources state={state} save={perform} close={() => setEditor(null)} openGuide={openGuide} openPractice={openPractice}
+      openEntity={initialDraft => setEditor({ kind: 'create', initialDraft })} />}
+    {editor.kind === 'create' && <CreateEditor scene={editor.scene} state={state} initialDraft={editor.initialDraft} initialSource={editor.initialSource} close={() => setEditor(null)} create={perform} save={perform} />}
     {editor.kind === 'presets' && <PresetManager state={state} initialPresetId={editor.presetId} guide={p => void openGuide({ target: { kind: 'preset', id: p.id, label: p.name } })} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'message' && <MessageEditor session={editor.session} target={editor.target} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'entry' && <EntryEditor randomSources={state.global.randomSources} session={editor.session} entry={editor.entry} item={editor.item} bindings={bindings} save={perform} close={() => setEditor(null)} />}

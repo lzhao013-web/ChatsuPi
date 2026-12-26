@@ -644,7 +644,7 @@ export function Workspace() {
     />}
     {!previewFromUsage && inputPreview}
     {editor && <WorkspaceDialogs openScene={id => { setEditor(null); setEntityId(id); choose(null) }} {...{ state, editor, setEditor, actions, perform, remove, choose, deleteScene,
-      openGuide, replySpeech, draftState, sessionVisuals, nextBooks }} />}
+      openGuide, openPractice, replySpeech, draftState, sessionVisuals, nextBooks }} />}
     {configConflicts.length > 0 && <ConfigConflictDialog
       conflicts={configConflicts}
       onResolved={(remaining) => {

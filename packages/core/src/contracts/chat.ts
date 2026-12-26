@@ -364,6 +364,7 @@ export interface ChatApi {
   cancelModelRequest: (jobId: string) => Promise<void>
   modelOutputLimits: () => Promise<ModelOutputLimits>
   modelCapabilities: (connectionId: string, provider: ProviderSettings) => Promise<AutomaticModelCapabilities>
+  pickEntityFile: () => Promise<{ name: string; bytes: Uint8Array } | null>
   pickDirectory: (currentPath?: string | null) => Promise<string | null>
   subscribe: (callback: (event: WorkspaceEvent) => void) => () => void
 }

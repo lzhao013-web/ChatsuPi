@@ -12,16 +12,17 @@ import { z } from 'zod'
 import { mediaCredentialScope, cloudService, manualDrawingSchema, imageTarget, sceneDraftSchema } from '@chatsupi/core/illustration'
 import { automaticResourceSchema, contentDraftSchema, contentKind, contentRefSchema } from '@chatsupi/core/entity-content'
 import { ImageAssets } from './image-assets'
+import { OfficialResources } from './official-resources'
 import { createChatNotifier } from './chat-notifications'
 import { zhCN } from 'zod/locales'
 import type { ZodIssue } from 'zod'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { homedir } from 'node:os'
 import { storagePaths } from '@chatsupi/core/paths'
 import { openStorage } from './storage'
 import { cleanOrphanImages, clearTokenizerFiles, compactDatabase, storageDirectories, storageUsage } from './storage-usage'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { mkdtemp, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { logModelFailure } from './provider'
@@ -47,7 +48,7 @@ import { paletteWindowBackground } from '../shared/appearance-palette'
 import { guideModules, upgradeGuideDefaults } from '../presets/guide'
 import { migrateContextText, publicDownload, registerBuiltinModules, importSillyTavernWorldBook, importSillyTavernPreset } from '@chatsupi/modules'
 import { importRemoteImage } from './remote-image'
-import { shareSummary, sceneExportRequestSchema, entityBatchExportSchema, entityExportRequestSchema, nativeFileSchema } from '@chatsupi/core/exchange'
+import { entityFileLimit, shareSummary, sceneExportRequestSchema, entityBatchExportSchema, entityExportRequestSchema, nativeFileSchema } from '@chatsupi/core/exchange'
 import { entityShare, sanitizeExportName, sceneShare, writeNativeJsonFile } from './entity-file'
 import { presetImportLimit, presetImportOptionsSchema } from '@chatsupi/core/preset-contracts'
 import { worldBookImportLimit } from '@chatsupi/core/world-books'
@@ -586,6 +587,31 @@ async function bootstrap(): Promise<void> {
       thinking: resolveAutomaticThinkingCapability(provider),
       imageInput: resolveAutomaticImageInput(provider, imageInputs.get(id, provider.modelId)),
     }
+  })
+  const official = new OfficialResources()
+  ipcMain.handle(desktopChannels.officialCatalog, (event, job: unknown) => {
+    assertSender(event)
+    return official.list(job)
+  })
+  ipcMain.handle(desktopChannels.officialDownload, (event, job: unknown, id: unknown, sha256: unknown) => {
+    assertSender(event)
+    return official.download(job, id, sha256, received => {
+      if (!event.sender.isDestroyed()) event.sender.send(desktopChannels.officialProgress, job, received)
+    })
+  })
+  ipcMain.handle(desktopChannels.officialCancel, (event, job: unknown) => { assertSender(event); official.cancel(job) })
+  ipcMain.handle(chatChannels.pickEntityFile, async (event) => {
+    assertSender(event)
+    const result = await dialog.showOpenDialog(window, {
+      title: '选择实体文件',
+      properties: ['openFile'], filters: [{ name: 'ChatsuPi 实体', extensions: ['json'] }],
+    })
+    const [path] = result.filePaths
+    if (result.canceled || !path) return null
+    const info = await stat(path)
+    if (!info.isFile() || !/\.json$/iu.test(path)) throw new Error('请选择实体 JSON 文件。')
+    if (info.size > entityFileLimit) throw new Error('实体文件不能超过 128 MiB。')
+    return { name: basename(path), bytes: await readFile(path) }
   })
   ipcMain.handle(chatChannels.pickDirectory, async (event, input: unknown) => {
     assertSender(event)

@@ -28,6 +28,10 @@
     "test:live-presets": "bun run build && node scripts/test-live-presets.mjs",
     "build": "bun run --cwd apps/desktop build",
     "package": "bun run build && bun run --cwd apps/desktop package",
+    "resources:split": "bun scripts/official-resources.ts split",
+    "resources:restore": "bun scripts/official-resources.ts restore",
+    "resources:pack": "bun scripts/official-resources.ts pack",
+    "resources:publish": "bun scripts/official-resources.ts publish",
     "rebuild:native": "electron-rebuild -f -w better-sqlite3 -m apps/desktop",
     "postinstall": "bun run install-electron && bun run rebuild:native"
   },
