@@ -41,9 +41,11 @@ export function matchNavigationItem(
   sessions: readonly Pick<SessionSummary, 'id' | 'title'>[],
   names: ReadonlyMap<string, string>,
   words: readonly string[],
+  guideEntityId?: string | null,
 ): { matched: boolean; matchedSessionIds: Set<string> | null } {
   if (!words.length) return { matched: true, matchedSessionIds: null }
   const ownerTerms = [item.name]
+  if (item.id === guideEntityId) ownerTerms.push('AI 向导', 'AI向导')
   if (!('scene' in item) && !('issue' in item) && isPracticeEntity(item)) ownerTerms.push('操作练习')
   if ('scene' in item) for (const id of item.scene.memberIds) {
     const alias = item.scene.options?.members?.[id]?.name
@@ -84,7 +86,7 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
     const entities: NavigationEntry[] = []
     for (const item of entries) {
       const sessions = sessionsByEntity.get(item.id) ?? []
-      const { matched, matchedSessionIds } = matchNavigationItem(item, sessions, names, entityFilterWords)
+      const { matched, matchedSessionIds } = matchNavigationItem(item, sessions, names, entityFilterWords, state.guideEntityId)
       if (!matched) continue
       const group = pinOrder.has(item.id) ? pinned : 'scene' in item ? scenes : entities
       group.push({ item, matchedSessionIds, running: sessions.some(s => activeBySession.has(s.id)) })
@@ -95,7 +97,7 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
       { id: 'scenes', label: '场景', items: scenes },
       { id: 'entities', label: '实体', items: entities },
     ].filter(section => section.items.length)
-  }, [entries, sessionsByEntity, names, entityFilterWords, pinOrder, activeBySession])
+  }, [entries, sessionsByEntity, names, entityFilterWords, pinOrder, activeBySession, state.guideEntityId])
   const navFilterLabel = state.scenes.length ? '筛选实体、场景或会话' : '筛选实体或会话'
   const openOwner = (item: NavigationItem) => {
     setEntityId(item.id)
@@ -115,7 +117,8 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
         setEntityId(item.id); choose(entitySessions[0]?.id ?? null)
       }}><TriangleAlert className="shrink-0 text-warning" size={16} aria-hidden="true" /><span className="truncate">{item.name}</span><span className="ui-pill is-warning ml-auto shrink-0">配置异常</span></button>
     </div>
-    const displayName = item.id === state.guideEntityId && item.name === 'ChatsuPi 向导' ? 'AI 向导'
+    const isGuide = item.id === state.guideEntityId
+    const displayName = isGuide && item.name === 'ChatsuPi 向导' ? 'AI 向导'
       : !('scene' in item) && isPracticeEntity(item) ? item.name.replace(PRACTICE_ENTITY_NAME, '操作练习') : item.name
     const start = () => { setCollapsed(undefined); startSession(item.id) }
     const exportItem = () => {
@@ -133,7 +136,7 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
     }
     const itemLabel = 'scene' in item ? '场景' : '实体'
     const togglePin = () => send({ type: 'scene' in item ? 'scene.pin' : 'entity.pin', id: item.id, pinned: !pinned })
-    return <section key={item.id} className="entity-group" data-pinned={pinned ? 'true' : undefined}>
+    return <section key={item.id} className="entity-group" data-pinned={pinned || undefined} data-guide={isGuide || undefined}>
       <div className={`entity-row ${selectedGroupId === item.id ? 'selected' : ''}`}
         onContextMenu={(event) => {
           void openNativeContextMenu(event, [
@@ -160,7 +163,15 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
             setExpanded(next)
             if (selectedGroupId === item.id) setCollapsed(expandSessions ? item.id : undefined)
           }}><ChevronRight className="entity-disclosure" size={13} aria-hidden="true" /></button>
-        <button className="entity-button" aria-label={displayName} aria-description={pinned ? '已置顶' : undefined} onClick={() => openOwner(item)} aria-pressed={selectedGroupId === item.id} title={pinned ? `${item.name}（已置顶）` : item.name}><span className="entity-avatar-slot">{'scene' in item ? <SceneAvatar options={item.scene.options} ids={item.scene.memberIds} entities={state.entities} /> : <EntityAvatar entity={item} />}{pinned && <span className="entity-pin-badge" aria-hidden="true"><Pin size={8} className="entity-pin-mark" /></span>}</span><span className="truncate">{displayName}</span>{!expandSessions && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
+        <button className="entity-button" aria-label={displayName} aria-description={pinned ? '已置顶' : undefined} onClick={() => openOwner(item)} aria-pressed={selectedGroupId === item.id} title={pinned ? `${displayName}（已置顶）` : displayName}>
+          <span className="entity-avatar-slot">
+            {'scene' in item ? <SceneAvatar options={item.scene.options} ids={item.scene.memberIds} entities={state.entities} />
+              : <EntityAvatar entity={item} guide={isGuide} />}
+            {pinned && <span className="entity-pin-badge" aria-hidden="true"><Pin size={8} className="entity-pin-mark" /></span>}
+          </span>
+          <span className="min-w-0"><span className="block truncate">{displayName}</span>{isGuide && pinned && <small className="guide-caption">用法与设置</small>}</span>
+          {!expandSessions && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}
+        </button>
         <button className="icon-button entity-add-session" aria-label={`为${item.name}新建会话`} title={`为「${item.name}」新建会话`} disabled={busy} onClick={start}><Plus size={14} aria-hidden="true" /></button>
         <NavigationActions kind={'scene' in item ? 'scene' : 'entity'} name={item.name} pinned={pinned} busy={busy} deleteDisabled={busy || entityBusy}
           edit={editItem} download={exportItem} guide={guideItem} togglePin={togglePin} remove={deleteItem} />
@@ -236,7 +247,7 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
       </div>
     </div>
     <footer className="navigation-footer">
-      <button type="button" aria-label="打开 ChatsuPi 向导" aria-description="AI 向导需要模型" aria-current={session && !session.scene && session.entityId === state.guideEntityId ? 'page' : undefined} disabled={busy} className="navigation-action" onClick={() => void openGuide()}><Sparkles size={14} aria-hidden="true" />AI 向导 · 需要模型</button>
+      <button type="button" aria-label="打开 ChatsuPi 向导" aria-description="查看操作指引，或继续上次的向导对话" aria-current={session && !session.scene && session.entityId === state.guideEntityId ? 'page' : undefined} disabled={busy} className="navigation-action" onClick={() => void openGuide()}><Sparkles size={14} aria-hidden="true" />AI 向导</button>
       <button className="navigation-action" aria-label="全局设置" title={`全局设置（${formatShortcut(['mod', ','])}）`} {...tooltipProps({ label: '全局设置', shortcut: formatShortcut(['mod', ',']), side: 'top' })} onClick={() => setEditor({ kind: 'global' })}><Settings2 size={14} aria-hidden="true" /><span>全局设置</span></button>
     </footer>
   </nav>

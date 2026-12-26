@@ -14,7 +14,7 @@ import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { SettingsActions, SettingsPane, useSettingsDraft } from '../components/ui/settings-dialog'
 import { Dialog } from '../components/ui/dialog'
-import { configuredModels } from './model-readiness'
+import { configuredModels, firstChatCommand, saveConnectionKey, usesConnectionKey } from './model-readiness'
 import { ProviderModels } from './ProviderModels'
 import { ModelOptions } from './ModelOptions'
 import { ModelPickerSettings } from './ModelPickerSettings'
@@ -156,8 +156,7 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
   }
   const startAssistant = async () => {
     if (!assistant) return
-    await save({ type: 'entity.start', preset: { id: assistant.id, revision: assistant.revision }, name: assistant.name,
-      modelProfileId: config.defaultModelProfileId, userPersonaId: config.defaultUserPersonaId })
+    await save(firstChatCommand(assistant, config.defaultModelProfileId, config.defaultUserPersonaId))
   }
   const submit = (closeAfter = true, listAfterSave?: string, startChat = false) => {
     if (moduleDirty) { setError('请先保存或清空本页尚未保存的凭据。'); return }
@@ -228,9 +227,8 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
       await save({ type: 'global.save', config, ...(modelReassignment ? { modelReassignment } : {}) })
       modelOutputs.markSaved()
       reset()
-      for (const connection of config.connections) if (keys[connection.id]?.trim() && connection.kind !== 'chatgpt-subscription' && connection.authMode !== 'none' && connection.vertex?.mode !== 'adc') {
-        try { await save({ type: 'connection.key', connectionId: connection.id, key: keys[connection.id].trim() }) }
-        catch (cause) { throw new Error(`全局设置已保存，但“${connection.name}”的凭据未保存：${cause instanceof Error ? cause.message : '保存凭据失败'}`) }
+      for (const connection of config.connections) if (keys[connection.id]?.trim() && usesConnectionKey(connection)) {
+        await saveConnectionKey(save, connection, keys[connection.id])
         changeKey(connection.id, '')
       }
       if (listAfterSave) setRequestList(listAfterSave)

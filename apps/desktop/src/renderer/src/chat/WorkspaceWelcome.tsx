@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ChevronUp, Drama, FileInput, FolderOpen, GraduationCap, Layers3, NotebookPen, PanelsTopLeft, PlugZap, Sparkles, TriangleAlert, UserRound } from 'lucide-react'
-import type { ChatState, Entity, UnavailableEntity } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatState, Entity, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset } from '@chatsupi/core/preset-contracts'
 import { onboardingStatus } from './model-readiness'
 import { Button } from '../components/ui/button'
@@ -8,13 +8,8 @@ import { PersonalWorkspace, resolvePersonalWorkspace } from './PersonalWorkspace
 import { findPracticeEntity, hasCurrentCourse } from './practice-guide'
 import type { NavigationItem } from './WorkspaceNavigation'
 import './workspace-home.css'
-
-const GUIDE_IDEAS = [
-  { label: '建一个审稿助手', prompt: '帮我新建一个逐章点评的小说审稿助手，再给它加一本会话记忆本' },
-  { label: '装一块状态面板', prompt: '给我的角色装一块能记录关键状态与进度的交互状态面板' },
-  { label: '导入酒馆世界书', prompt: '怎么导入 SillyTavern 世界书，并在发消息前查看有没有命中条目？' },
-  { label: '给角色更换头像', prompt: '我想在对话里直接更换实体的头像，该怎么操作？' },
-]
+import { ModelSetup } from './ModelSetup'
+import { GuideIdeas } from './GuideStart'
 
 function describePresetTile(preset: GlobalPreset) {
   if (preset.id === 'assistant' && preset.name === '基础助手') {
@@ -38,6 +33,7 @@ interface WelcomeProps {
   create: (source?: CreateSource) => void
   openSession: (id: string) => void
   newScene: () => void
+  save: (command: ChatCommand) => Promise<void>
   openModelSettings: () => void
   openPersonaSettings: () => void
   openPractice: () => void
@@ -68,12 +64,15 @@ function Home(props: WelcomeProps) {
   const practice = findPracticeEntity(state)
   const home = resolvePersonalWorkspace(state, allEntities)
   const showWorkspace = home && !guideOpen
+  const firstSetup = !global.models.length && !global.chatPreferences.hideHomeGuide && !state.unavailableEntities.length
+    && state.sessions.every(session => session.sceneId === state.guideEntityId)
   const modelAlert = !status.selected && <button type="button" className="home-model-alert" disabled={busy} onClick={openModelSettings}>
     <span className="home-model-alert-dot" aria-hidden="true" />{global.connections.length ? status.title : '尚未配置模型'} · 去设置 →
   </button>
   return <div className="home-scroll" key={showWorkspace ? 'personal' : 'welcome'}>
     {showWorkspace ? <PersonalWorkspace {...{ home, state, busy, start, create, newScene, modelAlert }} open={openSession}
       guide={() => guide()} practice={openPractice} showGuide={() => setGuideOpen(true)} />
+      : firstSetup ? <ModelSetup state={state} save={props.save} busy={busy} report={props.report} skip={() => props.setGuideHidden(true)} practice={openPractice} create={() => create()} />
       : <HomeGuide {...props} returning={!!home} modelAlert={modelAlert} status={status} practice={practice} />}
   </div>
 }
@@ -97,6 +96,7 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, status, mod
         {!expanded && <div className="home-hero-actions">
           <button type="button" className="home-guide-toggle" disabled={busy} onClick={() => setGuideHidden(false)}><BookOpen size={14} />入门指引</button>
           {modelAlert}
+          <button type="button" className="home-link" disabled={busy} onClick={openPersonaSettings}>{persona?.name.trim() || '设人设'}<ChevronRight size={15} /></button>
         </div>}
       </div>
       <img src="./guide-welcome.webp" alt="" width={852} height={498} />
@@ -156,12 +156,10 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, status, mod
     </section>
     <footer className="home-footer">
       <div className="home-footer-head">
-        <button type="button" className="home-guide-link" aria-label="问问 ChatsuPi 向导" title="AI 向导需要模型，操作练习无需模型" disabled={busy} onClick={() => guide()}><Sparkles size={19} />问问 AI 向导<ArrowRight size={14} /></button>
-        {expanded ? <span className="hint">需要模型。点示例只填草稿，不会自动发送。</span> : <button type="button" className="home-link" disabled={busy} onClick={openPractice}>{practice ? '继续操作练习课 →' : '开启操作练习课 →'}</button>}
+        <button type="button" className="home-guide-link" aria-label="问问 ChatsuPi 向导" title="查看操作指引，或继续上次的向导对话" disabled={busy} onClick={() => guide()}><Sparkles size={19} />问问 AI 向导<ArrowRight size={14} /></button>
+        {expanded ? <span className="hint">点选示例会填入草稿，不会自动发送。</span> : <button type="button" className="home-link" disabled={busy} onClick={openPractice}>{practice ? '继续操作练习课 →' : '开启操作练习课 →'}</button>}
       </div>
-      <div className="home-idea-list">
-        {GUIDE_IDEAS.map(idea => <button key={idea.label} type="button" className="home-idea-pill" disabled={busy} onClick={() => guide(idea.prompt)}>{idea.label}</button>)}
-      </div>
+      <GuideIdeas busy={busy} pick={guide} />
     </footer>
   </div>
 }

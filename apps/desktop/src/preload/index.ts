@@ -67,6 +67,7 @@ const chat: ChatApi = {
   previewInput: (query) => invoke(chatChannels.previewInput, query),
   previewDraft: (query) => invoke(chatChannels.previewDraft, query),
   connectionModels: (id, jobId) => invoke(chatChannels.connectionModels, id, jobId),
+  initialConnectionModels: (id, jobId) => invoke(chatChannels.initialConnectionModels, id, jobId),
   testConnection: (connection, jobId) => invoke(chatChannels.testConnection, connection, jobId),
   testModel: (id, revision, jobId) => invoke(chatChannels.testModel, id, revision, jobId),
   cancelModelRequest: (jobId) => invoke(chatChannels.cancelModelRequest, jobId),

@@ -40,6 +40,7 @@ import type { GenerationControls } from './session-controls'
 interface Props {
   state: SessionChatState
   finding: boolean
+  emptyGuide?: ReactNode
   readingLayout: ReadingLayout
   actions: Pick<ReturnType<typeof useChat>, 'busy' | 'send' | 'setError' | 'historyState' | 'stream'>
   followBottom: () => void
@@ -89,7 +90,7 @@ const icons = {
   edit: <Pencil size={14} aria-hidden="true" />, included: <Eye size={14} aria-hidden="true" />, excluded: <EyeOff size={14} aria-hidden="true" />,
 }
 
-export const ConversationTimeline = memo(function ConversationTimeline({ state, finding, readingLayout, actions: { busy, send, setError, historyState, stream }, generation, panels, replySpeech, perform, followBottom,
+export const ConversationTimeline = memo(function ConversationTimeline({ state, finding, emptyGuide, readingLayout, actions: { busy, send, setError, historyState, stream }, generation, panels, replySpeech, perform, followBottom,
   activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow }: Props) {
   const { currentEntity: entity, session } = state
   const { canSend, generationBlocked, statusPending, statusFailed } = generation
@@ -204,10 +205,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   const playback = useMemo(() => ({ playId: playingId, consumed: replySpeech.consumed }), [playingId, replySpeech.consumed])
   return <>
     <ResourcePlayback.Provider value={playback}><div ref={column} className="message-column" data-image-gallery>
-      {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor(session.scene
+      {!rows.length && (emptyGuide ?? <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor(session.scene
         ? { kind: 'scene-settings', scene: state.scenes.find(s => s.id === session.scene!.id)! }
         : { kind: 'entity', entity: state.currentEntity })}>{session.scene ? '编辑场景与成员' : '编辑指令与资料'}</button>
-        {lesson && <button className="text-button" onClick={() => choose(lesson.id)}>返回操作练习</button>}</div>}
+        {lesson && <button className="text-button" onClick={() => choose(lesson.id)}>返回操作练习</button>}</div>)}
       <LiveProgress value={liveView}>{messages}</LiveProgress>
       {latestRun?.replyId === null && outcome(state, [latestRun])}
       {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel" data-image-gallery><div className="status-start-header"><h3>{surface.label}</h3></div><MessageResources items={surface.resources} /></section>)}
@@ -224,7 +225,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   </>
 })
 
-type RowProps = Omit<Props, 'finding' | 'generation' | 'actions' | 'panels' | 'replySpeech' | 'followBottom'> & Pick<Props['actions'], 'busy' | 'send' | 'setError'> &
+type RowProps = Omit<Props, 'finding' | 'emptyGuide' | 'generation' | 'actions' | 'panels' | 'replySpeech' | 'followBottom'> & Pick<Props['actions'], 'busy' | 'send' | 'setError'> &
   Pick<GenerationControls, 'active' | 'canSend' | 'generationBlocked' | 'statusPending' | 'statusFailed'> & {
     row: TimelineItem
     rowCount: number

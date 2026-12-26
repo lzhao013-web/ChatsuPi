@@ -36,7 +36,7 @@ import { ChatService } from '@chatsupi/core/chat'
 import { ModelRequests, checkConnection, checkModel } from './model-checks'
 import { connectionProvider, resolveSessionSettings } from '@chatsupi/core/configuration'
 import { mediaModelTarget } from '@chatsupi/core/media-models'
-import { listMediaModels, listConnectionModels, modelCatalog, modelOutputLimits, resolveAutomaticImageInput, resolveAutomaticThinkingCapability, resolveChatModel, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
+import { listMediaModels, builtinConnectionModels, listConnectionModels, modelCatalog, modelOutputLimits, resolveAutomaticImageInput, resolveAutomaticThinkingCapability, resolveChatModel, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
 import { providerSchema } from '@chatsupi/core/model'
 import { ModuleRegistry, ToolError } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, toolCallView, toolGroupIndex, type ChatCommand, type ChatEvent, type WorkspaceEvent } from '@chatsupi/core/chat-contracts'
@@ -551,18 +551,33 @@ async function bootstrap(): Promise<void> {
     const id = z.uuid().parse(job)
     return modelRequests.run(id, signal => checkModel(chatOptions.prepare(model, connection, id), signal, global.runBudget?.requestMilliseconds))
   })
+  function savedConnection(input: unknown) {
+    const id = connectionModelsSchema.parse(input)
+    const global = store.configs.global()
+    const connection = global.connections.find(item => item.id === id)
+    if (!connection) throw new Error('全局连接不存在，请先保存连接')
+    return { connection, timeoutMilliseconds: global.operationTimeouts?.modelList }
+  }
+  ipcMain.handle(chatChannels.initialConnectionModels, (event, input: unknown, job: unknown) => {
+    assertSender(event)
+    const saved = savedConnection(input)
+    return modelRequests.run(z.uuid().parse(job), async signal => {
+      const { connection } = saved
+      const models = builtinConnectionModels(connection)
+      if (models.length || connection.kind === 'google-vertex' || connection.kind === 'chatgpt-subscription') return { source: 'builtin', models }
+      return { source: 'service', models: await loadModels(saved, signal) }
+    })
+  })
   ipcMain.handle(chatChannels.connectionModels, (event, input: unknown, job: unknown) => {
     assertSender(event)
-    const id = connectionModelsSchema.parse(input)
-    return modelRequests.run(z.uuid().optional().parse(job), signal => loadModels(id, signal))
+    const saved = savedConnection(input)
+    return modelRequests.run(z.uuid().optional().parse(job), signal => loadModels(saved, signal))
   })
-  async function loadModels(id: string, signal: AbortSignal) {
-    const global = store.configs.global()
-    const connection = global.connections.find((item) => item.id === id)
-    if (!connection) throw new Error('全局连接不存在，请先保存连接')
+  async function loadModels({ connection, timeoutMilliseconds }: ReturnType<typeof savedConnection>, signal: AbortSignal) {
+    const { id } = connection
     if (connection.kind === 'google-vertex' || connection.kind === 'chatgpt-subscription') return listConnectionModels(connection, {})
     const options = {
-      signal, timeoutMilliseconds: global.operationTimeouts?.modelList,
+      signal, timeoutMilliseconds,
       ...(connection.proxyUrl ? { fetch: modelProxyFetch(connection.proxyUrl) } : {}),
     }
     if (connection.kind === 'opencode-go') return listConnectionModels(connection, {

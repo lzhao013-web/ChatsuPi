@@ -176,6 +176,24 @@
   font-size: var(--ui-small);
 }
 
+.guide-start { max-width: 680px; margin-block: clamp(0px, 16dvh - 94px, 70px) 0; gap: 20px; font-size: var(--ui-body); }
+.guide-start h3 { font-family: var(--font-character); font-size: clamp(22px, 4.5cqi, 30px); }
+.guide-start h3:focus { outline: none; }
+.guide-start .home-hero img { width: 25%; margin: 0; }
+.guide-start .home-tiles { margin-top: 0; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 266px), 1fr)); }
+.guide-start .home-tile { padding: 14px; gap: 12px; }
+.guide-start .home-tile-copy > * { white-space: normal; }
+.guide-start .home-tile-copy strong { font-size: var(--ui-section); }
+.guide-start .home-footer { color: var(--muted-foreground); font-size: var(--ui-small); }
+.guide-steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; }
+.guide-steps li { display: flex; gap: 12px; line-height: 1.75; }
+.guide-steps li span { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+@container (max-width: 540px) {
+  .guide-start .home-hero img { display: none; }
+  .guide-start .home-tile { padding: 10px 12px; }
+  .guide-start .home-tiles { gap: 8px; }
+}
+
 .personal-home > .home-header, .personal-home > .home-model-alert { margin-bottom: 20px; }
 .home-actions [data-ui-button] { font-size: var(--ui-small); padding-inline: 12px; gap: 7px; }
 .home-actions .home-create { background: var(--surface-panel); border: 1px solid var(--composer-border); }

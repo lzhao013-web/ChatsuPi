@@ -892,6 +892,17 @@ button:is(.chat-entity-name, .scene-author):hover, .chat-identity h2 button:hove
 .entity-pin-badge { position: absolute; inset-inline-end: -3px; inset-block-end: -3px; display: grid; place-items: center; width: 13px; height: 13px; border-radius: 999px; background: var(--surface); box-shadow: 0 1px 3px rgb(var(--shadow-rgb) / .18), 0 0 0 1px var(--border); pointer-events: none; }
 .entity-pin-mark { flex: none; color: var(--primary); }
 .entity-row.selected .entity-button { background: var(--primary-soft); font-weight: 600; color: var(--selection-foreground); }
+.avatar.guide-avatar { background: var(--brand-accent); color: var(--primary-foreground); }
+.entity-group[data-guide][data-pinned] .entity-row {
+  padding-block: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface-panel);
+}
+.entity-group[data-guide][data-pinned] .entity-row:is(:hover, :focus-within, .selected) { border-color: var(--composer-border-hover); background: var(--surface); }
+.entity-group[data-guide][data-pinned] .entity-button { font-weight: 600; color: var(--foreground); background: transparent; }
+.entity-group[data-guide][data-pinned] .avatar { width: 30px; height: 30px; }
+.guide-caption { display: block; color: var(--muted-foreground); font-size: var(--ui-meta); font-weight: 400; }
 .entity-disclosure { flex: none; color: var(--muted-foreground); transition: transform .16s ease; }
 [aria-expanded='true'] > .entity-disclosure { transform: rotate(90deg); }
 .entity-action-menu { display: flex; flex: none; align-items: center; anchor-scope: --entity-menu; }

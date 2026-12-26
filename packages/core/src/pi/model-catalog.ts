@@ -1,10 +1,11 @@
 import { getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
 import { getSupportedThinkingLevels, type AnthropicMessagesCompat, type Api, type Model, type OpenAICompletionsCompat, type ThinkingLevelMap } from '@earendil-works/pi-ai'
 import {
-  modelOutputEndpoint, thinkingCapabilityForControl, thinkingLevels, type ModelOutputLimits,
+  modelOutputEndpoint, thinkingCapabilityForControl, thinkingLevels, type AvailableModel, type ModelOutputLimits,
   type ContextWindowInfo, type ImageInputInfo, type ModelSettings, type ProviderSettings, type ThinkingCapabilityInfo, type ThinkingControl, type ThinkingLevel,
 } from '../contracts/model'
 import { opencodeGoModel, opencodeGoOutputLimits } from './opencode-go-catalog'
+import type { GlobalConnection } from '../contracts/configuration'
 
 type CompatibleThinkingCompat = Pick<
   OpenAICompletionsCompat,
@@ -44,6 +45,24 @@ const legacyQwenAddresses = new Map([
 function catalogAddresses(baseUrl: string): string[] {
   const legacy = legacyQwenAddresses.get(baseUrl)
   return legacy === undefined ? [baseUrl] : [baseUrl, legacy]
+}
+
+// 首次接入只能按协议和完整地址列出模型。中转地址不能沿用上游服务商的目录。
+export function builtinConnectionModels(connection: Pick<GlobalConnection, 'kind' | 'baseUrl'>): AvailableModel[] {
+  const { kind, baseUrl } = connection
+  if (kind === 'chatgpt-subscription') return chatGptModelCatalog
+  if (kind === 'google-vertex') return vertexModelCatalog
+  if (kind === 'google-gemini') return geminiModels.map(({ id, name }) => ({ id, name }))
+  if (kind !== 'openai-compatible') return getBuiltinModels(kind).map(({ id, name }) => ({ id, name }))
+  const endpoint = baseUrl && modelOutputEndpoint(baseUrl)
+  if (!endpoint) return []
+  const entries = new Map<string, AvailableModel>()
+  for (const model of models) {
+    if (model.api !== 'openai-completions' && model.api !== 'openai-responses') continue
+    if (!catalogAddresses(model.baseUrl).some(address => modelOutputEndpoint(address) === endpoint)) continue
+    entries.set(model.id, { id: model.id, name: model.name.slice(0, 120) })
+  }
+  return [...entries.values()]
 }
 
 // 只采用精确接口上的模型。目录条目若给出不同上限，不任选一个。

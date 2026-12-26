@@ -12,6 +12,12 @@ function outputLimit(limits: ModelOutputLimits, model: OutputTarget, connections
   return model.capabilities?.maxOutputTokens ?? modelOutputLimit(limits, connectionProvider(connection, model.modelId))
 }
 
+export function newModelProfile(item: AvailableModel, connectionId: string, config: GlobalConfiguration, limits: ModelOutputLimits, unknownTokens = unknownModelOutputTokens): GlobalModelProfile {
+  const model = { id: crypto.randomUUID(), name: item.name, connectionId, modelId: item.id, temperature: null }
+  const limit = outputLimit(limits, model, config.connections)
+  return { ...model, maxTokens: limit === undefined ? unknownTokens : limit }
+}
+
 export function useModelOutputDefaults(config: GlobalConfiguration, setConfig: (config: GlobalConfiguration) => void) {
   const [catalog, setCatalog] = useState<ModelOutputLimits | null>(null)
   const [automatic, setAutomatic] = useState(new Set<string>())
@@ -36,14 +42,14 @@ export function useModelOutputDefaults(config: GlobalConfiguration, setConfig: (
     addModels: async (items: AvailableModel[], connectionId: string, unknownTokens = unknownModelOutputTokens) => {
       const limits = await loadLimits()
       const ids = new Set(automatic)
-      const added = items.map(({ id: modelId, name }): GlobalModelProfile => {
-        const model = { id: crypto.randomUUID(), name, connectionId, modelId, maxTokens: unknownTokens, temperature: null }
+      const added = items.map(item => {
+        const model = newModelProfile(item, connectionId, config, limits, unknownTokens)
         if (unknownTokens === unknownModelOutputTokens || outputLimit(limits, model, config.connections) !== undefined) ids.add(model.id)
         return model
       })
       setAutomatic(ids)
       const first = !config.models.length && added.length === 1 ? added[0].id : config.defaultModelProfileId
-      apply({ ...config, defaultModelProfileId: first, models: [...config.models, ...added] }, ids, limits)
+      setConfig({ ...config, defaultModelProfileId: first, models: [...config.models, ...added] })
       return added
     },
     setMaxTokens: (id: string, maxTokens: number) => {

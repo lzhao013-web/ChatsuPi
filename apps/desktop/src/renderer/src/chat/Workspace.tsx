@@ -18,6 +18,7 @@ import type { AppMenuAction } from '../../../shared/desktop'
 import { useChat } from './useChat'
 import { sessionReference } from './ConfigurationGuide'
 import { WorkspaceWelcome } from './WorkspaceWelcome'
+import { GuideStart } from './GuideStart'
 import { isCoursePanel, openPracticeGuide } from './practice-guide'
 import { PracticeContext } from './PracticeControls'
 import { SessionTitleLabel, SessionTitleStatus } from './SessionTitleMotion'
@@ -65,6 +66,8 @@ export function Workspace() {
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
   const [homeGuideOpen, setHomeGuideOpen] = useState(false)
+  const [focusSessionId, setFocusSessionId] = useState<string>()
+  const guideHeading = useRef<HTMLHeadingElement>(null)
   const [immersiveSession, setImmersiveSession] = useState<string | null>(null)
   const immersive = !!immersiveSession && immersiveSession === state?.session?.id
   const [inlineEditId, setInlineEditId] = useState<string | null>(null)
@@ -134,6 +137,15 @@ export function Workspace() {
   const sessionId = session?.id, sessionVersion = session?.version
   const draftState = useComposerDraft(sessionId, state?.sessions)
   const { text: draft, hasDraft, composerRef, attachImages, guideDraft, intent: composerIntent } = draftState
+  const hasComposerContent = !!draft || hasDraft || !!draftState.references.length
+  useLayoutEffect(() => {
+    if (!focusSessionId || !sessionId) return
+    if (sessionId === focusSessionId) {
+      const target = hasComposerContent ? composerRef.current : guideHeading.current ?? composerRef.current
+      target?.focus({ preventScroll: true })
+    }
+    setFocusSessionId(undefined)
+  }, [composerRef, focusSessionId, hasComposerContent, sessionId])
   const toggleImmersive = useCallback(() => {
     setImmersiveSession(immersive ? null : sessionId ?? null)
     requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }))
@@ -170,12 +182,13 @@ export function Workspace() {
   const activeInlineEdit = inlineEditId && session?.messages.some((item) => item.id === inlineEditId) && !lockedMessage(inlineEditId) ? inlineEditId : null
   const generationBlocked = !!editor || quickOpen || !!activeInlineEdit || sceneTurn !== null
   useEffect(() => { setInlineEditId(null); setImmersiveSession(null); setAtBottom(true); setFindOpen(false) }, [sessionId])
+  const showGuideStart = !!session && !session.scene && session.entityId === state?.guideEntityId && !session.messages.length && !state.executions.length && !active
   const followBottom = useCallback(() => {
     if (follow.current && scroll.current) {
-      scroll.current.scrollTop = scroll.current.scrollHeight
+      scroll.current.scrollTop = showGuideStart ? 0 : scroll.current.scrollHeight
       setAtBottom(true)
     }
-  }, [])
+  }, [showGuideStart])
   // 在浏览器派发上一次滚动事件前跟到新底部，避免把审批卡撑高列表误判为用户上翻。
   useLayoutEffect(followBottom, [followBottom, immersive, session?.settings.readingLayout, appearance?.readingLayout, session?.messages.length, session?.id, state?.toolCalls, state?.runSteps, state?.executions])
   const scrollToBottom = useCallback((smooth = true) => {
@@ -204,9 +217,9 @@ export function Workspace() {
       if (result.kind !== 'session') throw new Error('未打开向导会话')
       if (imageId) attachImages(result.id, [imageId])
       if (prompt || target) guideDraft(result.id, target, prompt)
-      requestAnimationFrame(() => composerRef.current?.focus())
+      setFocusSessionId(result.id)
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法打开向导') }
-  }, [navigationOpen, closeDrawer, execute, attachImages, guideDraft, composerRef, setError])
+  }, [navigationOpen, closeDrawer, execute, attachImages, guideDraft, setError])
   const openPractice = async (newEdition = false) => {
     if (!state) return
     setEditor(null)
@@ -421,7 +434,8 @@ export function Workspace() {
   const typographyStyle = typographyStyleVariables(resolvedTypography)
   const readingLayout = session?.settings.readingLayout ?? appearance?.readingLayout ?? 'chat'
   const owner = selectedScene ?? entity
-  const ownerName = selectedScene ? sceneLabel(selectedScene, names) : entity?.name
+  const ownerName = selectedScene ? sceneLabel(selectedScene, names)
+    : entity?.id === state.guideEntityId && entity?.name === 'ChatsuPi 向导' ? 'AI 向导' : entity?.name
   const setHomeGuideHidden = (hidden: boolean) => {
     send({
       type: 'global.save',
@@ -482,7 +496,7 @@ export function Workspace() {
                   onClick={() => setEditor({ kind: 'session-settings', page: 'members' })}>
                   <SceneAvatar options={session.scene.options} ids={session.scene.memberIds} entities={state.entities} />
                 </button> : <button type="button" aria-label="编辑实体资料" className="shrink-0" onClick={() => setEditor({ kind: 'entity', entity: state.currentEntity, page: 'basic' })}>
-                  <EntityAvatar entity={state.currentEntity} className="header-avatar" />
+                  <EntityAvatar entity={state.currentEntity} guide={session.entityId === state.guideEntityId} className="header-avatar" />
                 </button>}
                 <button type="button" className="chat-entity-name truncate" title={session.scene ? '场景主页' : '实体主页'} aria-label={`打开${ownerName}主页`}
                   onClick={() => { setEntityId(selectedGroupId); choose(null) }}>{ownerName}</button>
@@ -559,10 +573,16 @@ export function Workspace() {
             setAtBottom(nearBottom)
           }}>
             <PracticeContext.Provider value={practicePanel && !session.scene ? {
-              state, canSend, setEditor, followBottom, hasDraft: !!draft || hasDraft || !!draftState.references.length,
+              state, canSend, setEditor, followBottom, hasDraft: hasComposerContent,
               openContext: () => { setImmersiveSession(null); setPortraitOpen(false); setContextOpen(true) },
             } : null}>
-              <ConversationTimeline key={session.id} finding={findOpen} {...{ state, actions, generation, panels, replySpeech, perform, activeInlineEdit, readingLayout,
+              <ConversationTimeline key={session.id} finding={findOpen}
+                emptyGuide={showGuideStart ? <GuideStart key={String(canConnect)} heading={guideHeading} {...{ state, busy, canConnect, setEditor }}
+                  practice={() => void openPractice()} hasDraft={hasComposerContent} prefill={prompt => {
+                    draftState.prefill(session.id, prompt)
+                    composerRef.current?.focus({ preventScroll: true })
+                  }} /> : undefined}
+                {...{ state, actions, generation, panels, replySpeech, perform, activeInlineEdit, readingLayout,
                 setInlineEditId, lockedMessage, setEditor, choose, follow, followBottom }} />
             </PracticeContext.Provider>
           </div>
@@ -595,6 +615,10 @@ export function Workspace() {
           <WorkspaceWelcome
             selected={unavailable}
             state={state}
+            save={async command => {
+              const result = await execute(command)
+              if (result.kind === 'session') setFocusSessionId(result.id)
+            }}
             allEntities={allEntities}
             openSession={choose}
             newScene={() => setEditor({ kind: 'new-scene' })}

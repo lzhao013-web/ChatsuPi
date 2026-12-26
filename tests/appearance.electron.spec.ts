@@ -195,7 +195,7 @@ test('外观调色独立于明暗，浅深色实时预览，保存后覆盖工�
   await expect(reply.locator('.reply-font-color')).toHaveCSS('color', 'rgb(128, 104, 173)')
   const nav = page.getByRole('navigation', { name: '实体和会话', exact: true })
   await page.getByRole('button', { name: '打开导航', exact: true }).click()
-  const pin = nav.locator('.entity-pin-mark')
+  const pin = nav.getByRole('button', { name: entity.name, exact: true }).locator('.entity-pin-mark')
   await expect(pin).toBeVisible()
   const interfaceAccent = await nav.evaluate((element) => {
     const swatch = document.createElement('i')

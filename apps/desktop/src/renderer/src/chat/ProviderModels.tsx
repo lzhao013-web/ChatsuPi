@@ -1,11 +1,12 @@
 import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove } from '../components/ui/settings'
 import { ConnectionSetup, CredentialWarning, LocalAddresses } from './ConnectionSetup'
-import { configuredModels, modelLabel } from './model-readiness'
+import { ApiKeyHint, ApiKeyInput, CompatibleAuth, ProxyField, VertexFields, withConnectionKind } from './ConnectionFields'
+import { configuredModels, modelLabel, usesConnectionKey } from './model-readiness'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronRight, Plus, Search } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import { privateTokenizerBase, type GlobalConfiguration, type GlobalConnection, type GlobalModelProfile } from '@chatsupi/core/configuration'
-import { requiresHttpConsent, unknownModelOutputTokens, type AvailableModel } from '@chatsupi/core/model'
+import { unknownModelOutputTokens, type AvailableModel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { ModelCheck, useModelRequest } from './ModelCheck'
@@ -13,35 +14,6 @@ import { ModelProfileEditor } from './ModelProfileEditor'
 import { RemoveConnectionDialog } from './RemoveConnectionDialog'
 import { outputTokenPresets, type useModelOutputDefaults } from './model-output-defaults'
 import './provider-models.css'
-
-function withConnectionKind(connection: GlobalConnection, kind: GlobalConnection['kind']): GlobalConnection {
-  const { id, name, proxyUrl } = connection
-  const fields = { id, name, kind }
-  if (kind === 'openai-compatible') return { ...fields, baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false, proxyUrl }
-  if (kind === 'google-vertex') return { ...fields, vertex: { mode: 'express' }, proxyUrl }
-  return { ...fields, proxyUrl }
-}
-
-const vertexLocations = [
-  ['global', '全球'], ['us', '美国多区域'], ['eu', '欧盟多区域'],
-  ['us-central1', '美国中部'], ['us-east4', '美国东部'], ['us-west1', '美国西部'],
-  ['europe-west1', '比利时'], ['europe-west4', '荷兰'], ['asia-northeast1', '东京'], ['asia-southeast1', '新加坡'],
-] as const
-
-function VertexLocationField({ value, change }: { value: string; change: (value: string) => void }) {
-  const [custom, setCustom] = useState(() => !vertexLocations.some(([id]) => id === value))
-  return <div className="grid gap-2">
-    <label>Vertex AI 区域<select className="settings-choice" value={custom ? 'custom' : value} onChange={(event) => {
-      const next = event.target.value
-      setCustom(next === 'custom')
-      change(next === 'custom' ? '' : next)
-    }}>
-      {vertexLocations.map(([id, label]) => <option key={id} value={id}>{label}（{id}）</option>)}
-      <option value="custom">输入其他区域</option>
-    </select></label>
-    {custom && <label>区域代码<input value={value} spellCheck={false} placeholder="例如 asia-east1" onChange={(event) => change(event.target.value.trim())} /></label>}
-  </div>
-}
 
 const outputOptions = outputTokenPresets.map((value) => <option key={value} value={value}>{value / 1024}K</option>)
 
@@ -66,13 +38,12 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const saved = state.global.connections.find((item) => item.id === selected)
   const connectionDirty = !saved || JSON.stringify(saved) !== JSON.stringify(connection)
   const vertex = connection?.vertex
-  const usesAdc = vertex?.mode === 'adc'
   const subscription = connection?.kind === 'chatgpt-subscription'
   const loginNeedsSave = !saved || saved.proxyUrl !== connection?.proxyUrl?.trim()
   const signedIn = state.connectionCredentials[selected] === true
   const go = connection?.kind === 'opencode-go'
   const localCatalog = subscription || !!vertex
-  const usesApiKey = connection?.authMode !== 'none' && !usesAdc && !subscription
+  const usesApiKey = connection && usesConnectionKey(connection)
   const models = config.models.filter((model) => model.connectionId === selected)
   const filterWords = modelFilter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   const visibleModels = filterWords.length
@@ -195,28 +166,9 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           {connection.kind === 'openai-compatible' && <>
             {!saved && <LocalAddresses select={baseUrl => { if (baseUrl !== connection.baseUrl) changeKey(selected, ''); updateConnection({ baseUrl }) }} />}
             {!saved && <label>接口地址<input value={connection.baseUrl ?? ''} onChange={(event) => updateConnection({ baseUrl: event.target.value })} /></label>}
-            <label className="setting-row">此接口不需要 API Key<input type="checkbox" className="settings-switch" checked={connection.authMode === 'none'} onChange={(event) => { updateConnection({ authMode: event.target.checked ? 'none' : 'api-key' }); if (event.target.checked) changeKey(selected, '') }} /></label>
-            {(connection.allowInsecureHttp || requiresHttpConsent(connection.baseUrl ?? '')) &&
-              <label className="check-label"><input type="checkbox" checked={connection.allowInsecureHttp === true} onChange={(event) => updateConnection({ allowInsecureHttp: event.target.checked })} />明确允许远程 HTTP（未加密传输）</label>}
+            <CompatibleAuth connection={connection} updateConnection={updateConnection} clearKey={() => changeKey(selected, '')} />
           </>}
-          {vertex && <>
-            <label className="setting-row">Vertex AI 鉴权方式<select className="settings-choice" disabled={!!saved} value={vertex.mode} onChange={(event) => {
-              const mode = event.target.value
-              updateConnection({ vertex: mode === 'adc' ? { mode, project: '', location: 'global' } : { mode: 'express' } })
-              if (mode === 'adc') changeKey(selected, '')
-            }}>
-              <option value="express">Express API Key</option>
-              <option value="adc">应用默认凭据（ADC）</option>
-            </select></label>
-            {vertex.mode === 'adc' && <>
-              <div className="settings-field-grid">
-                <label>Google Cloud 项目 ID<input disabled={!!saved} value={vertex.project} onChange={(event) => updateConnection({ vertex: { ...vertex, project: event.target.value.trim() } })} /></label>
-                <VertexLocationField value={vertex.location} change={(location) => updateConnection({ vertex: { ...vertex, location } })} />
-              </div>
-              <p className="hint">区域可随时修改，保存后用于该连接的下一次请求。请按模型与项目的实际可用区域选择。</p>
-              <p className="hint">请先在本机配置 ADC，例如运行 <code>gcloud auth application-default login</code>。应用不保存 ADC 或访问令牌。</p>
-            </>}
-          </>}
+          {vertex && <VertexFields vertex={vertex} saved={!!saved} updateConnection={updateConnection} clearKey={() => changeKey(selected, '')} />}
           {showFields && (subscription || usesApiKey) && <CredentialWarning />}
           {subscription && <>
             <div className="flex flex-wrap gap-2">
@@ -231,7 +183,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           </>}
           {usesApiKey && <>
             <div className="settings-credential-row">
-              <label>API Key<input type="password" autoComplete="off" placeholder={signedIn ? '输入新 Key 以替换已保存凭据' : '输入 API Key'} value={keys[selected] ?? ''} onChange={(event) => changeKey(selected, event.target.value)} /></label>
+              <ApiKeyInput signedIn={signedIn} value={keys[selected] ?? ''} change={value => changeKey(selected, value)} />
               {saved && <Button type="button" variant="secondary" disabled={connectionDirty || !keys[selected]?.trim()} onClick={() => void act(async () => { await save({ type: 'connection.key', connectionId: selected, key: keys[selected].trim() }); changeKey(selected, '') })}>保存凭据</Button>}
               {saved && signedIn && <Button type="button" variant="danger-quiet" onClick={() => void (async () => {
                 if (await ask({
@@ -243,14 +195,11 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
                 })) await act(async () => { await save({ type: 'connection.key', connectionId: selected, key: '' }); changeKey(selected, '') })
               })()}>删除凭据</Button>}
             </div>
-            <p className="hint">{connection.kind === 'google-gemini' && '使用 Google AI Studio 创建的 Gemini API Key。'}{vertex?.mode === 'express' && '使用 Google Cloud Vertex AI Express API Key，不使用 AI Studio Key。'}密钥在本机加密保存，同一连接下的模型共用。</p>
+            <ApiKeyHint connection={connection} />
           </>}
           <details className="settings-disclosure settings-fold advanced-connection">
             <summary><span>高级连接设置</span><small>{[connection.proxyUrl && '已设置代理', tokenizerAvailable && connection.tokenizeWithService && '服务端计数'].filter(Boolean).join(' · ')}</small></summary>
-            <div className="grid gap-1">
-              <label>请求代理<input value={connection.proxyUrl ?? ''} spellCheck={false} autoComplete="off" placeholder="http://127.0.0.1:7890" onChange={(event) => updateConnection({ proxyUrl: event.target.value || undefined })} /></label>
-              <p className="hint">留空使用默认网络。仅支持无账号密码的 HTTP(S) 代理。{usesAdc ? '此设置不影响 ADC 获取或刷新令牌。' : subscription ? '登录时换取令牌、自动刷新凭据和模型请求共用此代理。浏览器授权使用浏览器的网络设置。' : ''}</p>
-            </div>
+            <ProxyField connection={connection} updateConnection={updateConnection} />
             {tokenizerAvailable && <div className="grid gap-1">
               <label className="check-label"><input type="checkbox" checked={connection.tokenizeWithService === true} aria-describedby="service-tokenizer-description" onChange={(event) => updateConnection({ tokenizeWithService: event.target.checked || undefined })} />使用该服务估算上下文</label>
               <p id="service-tokenizer-description" className="hint">启用后，应用会将参与上下文的文本（含预览中的未发送草稿）提交给此本机或私网服务的分词接口。服务无法计数时改用本地估算。</p>

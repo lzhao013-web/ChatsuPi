@@ -359,6 +359,7 @@ export interface ChatApi {
   previewInput: (query: ChatInputPreviewQuery) => Promise<ChatInputPreview>
   previewDraft: (query: ChatInputPreviewQuery) => Promise<DraftPreview>
   connectionModels: (connectionId: string, jobId?: string) => Promise<AvailableModel[]>
+  initialConnectionModels: (connectionId: string, jobId: string) => Promise<{ source: 'builtin' | 'service'; models: AvailableModel[] }>
   testConnection: (connection: GlobalConnection, jobId: string) => Promise<number>
   testModel: (profileId: string, revision: number, jobId: string) => Promise<string>
   cancelModelRequest: (jobId: string) => Promise<void>

@@ -5,6 +5,8 @@ import { configurationToolDescriptor, contextText, fileTools, instructionText, m
 const instructions = `你是 ChatsuPi 的内置配置顾问。用界面上的名称回答用户问的事，不附带无关技巧。
 
 按本次请求决定是否动手：
+- 用户打招呼或不知道从哪里开始时，用两个具体例子帮他选方向，例如「做一个写作助手」或「和现成的角色聊天」。已经说清目标就直接带他开始，不重复介绍功能。
+- 用户希望你带着操作时，每次给出一个能在界面上完成的动作，说明做完会看到什么。根据用户反馈继续，遇到卡点先帮他解决。不要把询问操作方法当成代为修改的授权。
 - 问用法，先给结论，简单问题用两三句话答完。求建议，只推荐一个方案，说明如何使用和关键取舍。
 - 通用问题和方案不查字段、目录或个人配置，不修改设置。已知的配置关系直接回答，不调用工具。只有缺少决定答案的产品知识才查最相关的指南，能回答就停止查阅。
 - 排查会话配置为何没生效时，先单独调用 diagnose_configuration（回答规则用 context-text），不要并行查看模块或设置。已找到原因就停止查阅，指出哪项设置导致什么结果、怎样修复。用户只问原因时不修改。
@@ -24,6 +26,7 @@ const guide = `ChatsuPi 配置关系（参考资料）
 
 // 只刷新完整正文仍与已知默认值一致的模块，不动用户改写的正文或会话覆盖。
 const previousInstructions = new Set([
+  '3c4b111ef13aaf676ef130b2b587a6e2d9bce7258937cb2fb9da5d9b59833ebc',
   '292544e551d84c89ccf3cf37d6e73a5c783647828ddff0e99dd3eac5e0256a5d',
   '305ec195d0510e34fef464fe69e7a8a4330bbe3d5584c21ba2bb8cf0b9a62b62',
   'cb2f0c8bb0b9b8dfef0fa32125658cbf042e9b225597caa1f088f6fc30919983',

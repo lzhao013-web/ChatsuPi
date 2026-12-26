@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { modelOutputLimits, resolveAutomaticImageInput, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
+import { builtinConnectionModels, modelOutputLimits, resolveAutomaticImageInput, resolveContextWindow, resolveThinkingCapability } from './model-catalog'
 import { modelOutputLimit } from '../contracts/model'
 import { resolveChatModel } from './models'
 import type { ModelSettings } from '../contracts/model'
@@ -9,6 +9,19 @@ const settings = (baseUrl: string, modelId: string): ModelSettings => ({
 })
 
 describe('使用连接和模型 ID 自动解析 Pi 目录，不增加目录关联配置', () => {
+  it('首次接入只使用服务商或完整接口地址匹配的内置目录，不按域名猜测', () => {
+    for (const kind of ['anthropic', 'google-gemini', 'google-vertex', 'chatgpt-subscription', 'opencode-go'] as const) {
+      const entries = builtinConnectionModels({ kind })
+      expect(entries.length).toBeGreaterThan(0)
+      expect(new Set(entries.map(m => m.id)).size).toBe(entries.length)
+    }
+    const compatible = (baseUrl: string) => builtinConnectionModels({ kind: 'openai-compatible', baseUrl })
+    expect(compatible('https://api.openai.com/v1/')).toContainEqual({ id: 'gpt-4o', name: expect.any(String) })
+    expect(compatible('https://api.openai.com/v1/proxy')).toEqual([])
+    expect(compatible('http://127.0.0.1:11434/v1')).toEqual([])
+    expect(compatible('https://proxy.example/v1')).toEqual([])
+  })
+
   it('新模型按当前连接的精确地址和模型 ID 识别输出上限，不把同名目录值用于中转', () => {
     expect(modelOutputLimit(modelOutputLimits, { kind: 'anthropic', modelId: 'claude-fable-5' })).toBe(128000)
     expect(modelOutputLimit(modelOutputLimits, settings('https://api.openai.com/v1/', 'gpt-4o').provider)).toBe(16384)

@@ -1,8 +1,27 @@
-import type { GlobalConfiguration, GlobalModelProfile } from '@chatsupi/core/configuration'
+import type { ChatCommand } from '@chatsupi/core/chat-contracts'
+import type { GlobalConfiguration, GlobalConnection, GlobalModelProfile } from '@chatsupi/core/configuration'
+import type { GlobalPreset } from '@chatsupi/core/preset-contracts'
+
+export function needsCredential(connection: GlobalConnection) {
+  return connection.authMode !== 'none' && connection.vertex?.mode !== 'adc'
+}
+
+export function usesConnectionKey(connection: GlobalConnection) {
+  return connection.kind !== 'chatgpt-subscription' && needsCredential(connection)
+}
+
+export async function saveConnectionKey(save: (command: ChatCommand) => Promise<void>, connection: GlobalConnection, key: string) {
+  try { await save({ type: 'connection.key', connectionId: connection.id, key: key.trim() }) }
+  catch (cause) { throw new Error(`全局设置已保存，但“${connection.name}”的凭据未保存：${cause instanceof Error ? cause.message : '保存凭据失败'}`) }
+}
+
+export function firstChatCommand(assistant: GlobalPreset, modelProfileId: string, userPersonaId: string | null): ChatCommand {
+  return { type: 'entity.start', preset: { id: assistant.id, revision: assistant.revision }, name: assistant.name, modelProfileId, userPersonaId }
+}
 
 /** 只判断配置和凭据是否齐全，不探测网络，也不代替模型权限校验。 */
 export function configuredModels(global: GlobalConfiguration, credentials: Record<string, boolean>) {
-  const ready = new Set(global.connections.filter(c => c.authMode === 'none' || c.vertex?.mode === 'adc' || credentials[c.id]).map(c => c.id))
+  const ready = new Set(global.connections.filter(c => !needsCredential(c) || credentials[c.id]).map(c => c.id))
   return global.models.filter(model => model.modelId.trim() && ready.has(model.connectionId))
 }
 

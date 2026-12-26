@@ -1,6 +1,6 @@
 import { SettingsSection } from '../components/ui/settings'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ImagePlus, RotateCcw, Search, X } from 'lucide-react'
+import { ImagePlus, RotateCcw, Search, Sparkles, X } from 'lucide-react'
 import {
   defaultReadingTypography,
   maxBackgroundBlur,
@@ -73,8 +73,9 @@ function avatarTone(name: string): number {
   return Math.abs(hash) % 5
 }
 
-export function EntityAvatar({ entity, className = '' }: { entity: Pick<Entity, 'name' | 'appearance'>; className?: string }) {
+export function EntityAvatar({ entity, className = '', guide = false }: { entity: Pick<Entity, 'name' | 'appearance'>; className?: string; guide?: boolean }) {
   const hasAvatar = !!entity.appearance?.avatar
+  if (guide && !hasAvatar) return <span className={`avatar guide-avatar ${className}`} aria-hidden="true"><Sparkles size={17} /></span>
   return <span className={`avatar ${className}`} data-tone={hasAvatar ? undefined : avatarTone(entity.name)} aria-hidden="true">{hasAvatar
     ? <AssetImage id={entity.appearance!.avatar!} alt="实体头像" fallback={entity.name.slice(0, 1)} /> : entity.name.slice(0, 1)}</span>
 }

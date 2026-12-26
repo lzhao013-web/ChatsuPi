@@ -290,6 +290,7 @@ export class EntityManagement {
     this.store.insertEntity(entity)
     this.seedMemory(entity.instances, entity.id, null)
     this.store.registerGuide(entity.id)
+    this.store.pinEntity(entity.id, true)
     return entity
   }
   private openGuide(global: GlobalConfiguration, requested?: string, fresh?: true): string {

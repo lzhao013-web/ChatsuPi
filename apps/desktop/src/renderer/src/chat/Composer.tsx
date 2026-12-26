@@ -50,6 +50,10 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
   const [draggingImages, setDraggingImages] = useState(false)
   const dragDepth = useRef(0)
   const modelBlockerId = useId()
+  const placeholder = !session.scene && session.entityId === state.guideEntityId && !session.messages.length
+    ? '比如：我想创建一个写作助手，该从哪里开始？'
+    : session.messages.length === 1 && session.messages[0].author === 'initial' && state.executions.length === 0
+      ? '输入回应，或留空点击右侧「生成回复」继续…' : '输入消息…'
   const attachFiles = (files: File[]) => {
     if (importingImages) return
     const targetSessionId = session.id
@@ -165,7 +169,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
       {images.map((id, i) => <div key={id} className="composer-image"><AssetImage id={id} alt={`待发送图片 ${i + 1}`} className="composer-image-thumb" /><button type="button" aria-label={`移除图片 ${i + 1}`} onClick={() => draftState.removeImage(session.id, id)}><X size={13} /></button></div>)}
       {references.map(ref => <div key={`${ref.kind}:${ref.id}`} className="composer-attachment-chip"><span>{referenceLabel(ref)}</span><button type="button" className="text-button" aria-label={`移除草稿引用：${referenceLabel(ref)}`} onClick={() => draftState.removeReference(session.id, ref)}>移除</button></div>)}
     </div>}
-    <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder={session.messages.length === 1 && session.messages[0].author === 'initial' && state.executions.length === 0 ? '输入回应，或留空点击右侧「生成回复」继续…' : '输入消息…'} value={draft}
+    <textarea ref={composerRef} aria-label="输入消息" aria-description={submitHint} title={submitHint} rows={1} placeholder={placeholder} value={draft}
       onChange={(event) => draftState.setText(session.id, event.target.value)}
       onPaste={handlePaste}
       onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
