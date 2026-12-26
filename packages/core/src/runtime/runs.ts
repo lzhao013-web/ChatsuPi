@@ -23,7 +23,7 @@ import { requestMapper } from '../pi/request-mapping'
 import type { ChatStore } from '../storage/chat-store'
 import { createSnapshotPacker } from '../storage/run-snapshots'
 import { StatusStore, type StatusTurn } from '../storage/status-store'
-import { sessionStatus, settlementInput, stagePanelBatch, settleStatus, statusBudget, statusFinishIssue, statusTurn } from './status-panel'
+import { archiveStatusIssue, sessionStatus, settlementInput, stagePanelBatch, settleStatus, statusBudget, statusFinishIssue, statusTurn } from './status-panel'
 import { publishReply, type ReplyWrite } from './publish-reply'
 import { syncSceneVersion, type SceneVersion } from './scene-status'
 import type { SceneMemberActions } from './scene-member-actions'
@@ -576,7 +576,7 @@ export class RunService {
     const optionKinds = turn.optionKinds?.filter(kind => frame.optionKinds.includes(kind))
     const slots = turn.slots?.filter(slot => frame.slots?.some(active => active.slot === slot.slot && active.type === slot.type))
     const candidates = turn.candidates?.filter(resource => slots?.some(slot => slot.type === resource.type))
-    const pending: StatusTurn = { ...turn, protectedFields, optionKinds, slots, candidates, state: 'pending', issue: undefined }
+    const pending: StatusTurn = { ...turn, ...archiveStatusIssue(current.current), protectedFields, optionKinds, slots, candidates, state: 'pending' }
     this.status.save(runId, pending)
     const target = { sessionId: session.id, replyId: current.current.messageId, runId }
     const done = Promise.resolve().then(() => this.finishStatus(target, pending, prepared, controller.signal, budget)).finally(() => {

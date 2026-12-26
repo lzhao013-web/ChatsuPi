@@ -162,6 +162,10 @@ function StatusPicker({ all, selected, expanded, body, show }: {
   </div>
 }
 
+function issueSummary(issue?: string) {
+  return issue && issue.length > 160 ? `${issue.slice(0, 160)}…（详情见本轮「状态变化」）` : issue
+}
+
 export function StatusDock({ panels, session, send, locked }: {
   panels: ReturnType<typeof useSessionPanels>; session: Session; send: (command: ChatCommand) => void; locked: boolean
 }) {
@@ -182,13 +186,13 @@ export function StatusDock({ panels, session, send, locked }: {
       {panel.label} · 此前版本未结算：{panel.previousTurn.issue}
     </p>)}
     {turn?.state === 'failed' && <>
-      <p className="warning-box status-current-notice" role="alert">状态未结算：{turn.issue}</p>
+      <p className="warning-box status-current-notice" role="alert">状态未结算：{issueSummary(turn.issue)}</p>
       <div className="status-current-actions">
         {turn.retryable && <Button type="button" variant="secondary" size="sm" disabled={locked || !!pending} onClick={() => send({ type: 'status.retry', sessionId: session.id, version: session.version, instanceId: panel.instanceId, runId: turn.runId })}>只重试结算</Button>}
         <Button type="button" variant="secondary" size="sm" disabled={locked || !!pending} onClick={() => send({ type: 'status.skip', sessionId: session.id, version: session.version, instanceId: panel.instanceId, runId: turn.runId })}>跳过，保留原状态</Button>
       </div>
     </>}
-    {turn?.optionsIssue && <p className="hint status-current-notice" role="status">{turn.optionsIssue}</p>}
+    {turn?.optionsIssue && <p className="hint status-current-notice" role="status">{issueSummary(turn.optionsIssue)}</p>}
     <div id={body} hidden={!expanded} className="status-reply-body">
       <CurrentStatusContent key={`${panelKey(panel)}:${panel.groupId}`} panel={panel} locked={locked || !!pending} operations={statusOperations} />
     </div>

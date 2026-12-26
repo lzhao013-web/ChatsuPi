@@ -1,3 +1,4 @@
+import type { AssistantMessage, ToolResultMessage } from '@earendil-works/pi-ai'
 import { acceptsCurrentResource, currentResources } from '../contracts/entity-content'
 import { z } from 'zod'
 import { savedModelReply, type Entity, type ResultTarget, type Session } from '../contracts/chat'
@@ -6,7 +7,8 @@ import { statusResourcePresentation, resolvePanelContent, applyStatusChanges, pa
   matchesStatus, parseStatusTemplate, sceneMemberFields, panelUpdateInstructions, type PanelTarget, type PanelProposal, type StatusActionRecord, type StatusPanelView, type StatusTemplateNode, type StatusTurnView, type StatusValues } from '../contracts/status-panel'
 import type { ModuleRegistry } from '../modules/registry'
 import { toolPreferenceKey } from '../contracts/tools'
-import { executeOnce, formatRunLimit, type ExecuteInput } from '../pi/execute'
+import { executeOnce, formatRunLimit, type ExecuteInput, type ExecutionResult, type ModelFailureDiagnostic } from '../pi/execute'
+import { sanitizeFailureDetail } from '../pi/failure-diagnostic'
 import type { StatusStore, StatusTurn } from '../storage/status-store'
 import { sceneStart, type SceneVersion } from './scene-status'
 
@@ -131,7 +133,7 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
         const interrupted = turn.state === 'pending' && settling !== message.runId
         const displayed = interrupted ? statusFinishIssue(turn, '上次回复后处理中断，未改动状态。') : turn
         turns.push({ resources: turn.resources, optionsIssue: displayed.optionsIssue, content: turn.content, messageId: message.id, runId: message.runId, base: turn.base, values: { ...turn.values, ...corrections },
-          state: displayed.state, issue: displayed.issue,
+          state: displayed.state, issue: displayed.issue, previousIssues: displayed.previousIssues,
           ...((turn.settlementActions?.length || afterActions.length) ? { actions: [...turn.settlementActions ?? [], ...afterActions] } : {}),
           retryable: binding.update.mode === 'external' && turn.material !== null && fields.some((field) => field.model && turn.fields.some((prior) => prior.id === field.id && prior.model) && !turn.protectedFields.includes(field.id)) })
       } else if (corrections) {
@@ -217,6 +219,11 @@ export function statusFinishIssue(turn: StatusTurn, issue: string): StatusTurn {
   if (hasStatusSettlement(turn)) return { ...turn, state: 'failed', issue }
   // 仅选项或资源投递失败时没有待入账的变化，不阻止继续对话。
   return { ...turn, state: 'applied', material: null, optionsIssue: issue }
+}
+
+export function archiveStatusIssue(current: StatusTurnView) {
+  const { previousIssues, issue } = current
+  return { issue: undefined, previousIssues: issue ? [...previousIssues ?? [], issue] : previousIssues }
 }
 
 function statusSnapshot(frame: SettlementInput): StatusTurn {
@@ -323,9 +330,51 @@ const optionsPrompt = [
 ].join('\n')
 
 type ModelRequest = Omit<ExecuteInput, 'messages'>
+
+function settlementToolIssue(failed: ToolResultMessage, message: AssistantMessage, key?: string): string {
+  if (failed.toolName !== panelToolName) {
+    const name = sanitizeFailureDetail(failed.toolName, key) ?? '未命名'
+    return `结算模型调用了未提供的工具「${name}」，应调用 ${panelToolName}。`
+  }
+  if (message.content.some(block => block.type === 'toolCall' && block.id === failed.toolCallId && block.argumentsError)) {
+    return `${panelToolName} 参数校验失败：参数不是有效的 JSON 对象。`
+  }
+  // SDK 会在校验错误后附上全部实参，只保留字段路径和原因。
+  const part = failed.content[0]
+  const text = part?.type === 'text' ? part.text.split('\n\nReceived arguments:')[0] : undefined
+  const detail = sanitizeFailureDetail(text?.replace(/^Validation failed for tool "[^"]+":\s*/, ''), key)
+  return `${panelToolName} 参数校验失败${detail ? `：${detail}` : '。'}`
+}
+
+function settlementIssue(result: ExecutionResult, diagnostic?: ModelFailureDiagnostic, toolIssue?: string): string {
+  if (result.status === 'cancelled') return '回复后处理已停止'
+  if (result.status === 'succeeded') {
+    if (result.stopReason === 'toolUse') return `${panelToolName} 未提交面板更新结果。`
+    return `结算模型${result.text.trim() ? '只返回了文字' : '未返回可见内容'}，未调用 ${panelToolName}。`
+  }
+  switch (result.error) {
+    case 'provider':
+    case 'execution': {
+      const title = result.error === 'provider' ? '结算模型接口错误' : '结算请求执行失败'
+      const reason = diagnostic?.stopReason ? `（${diagnostic.stopReason}）` : ''
+      const detail = [diagnostic?.detail, result.error === 'provider' && result.hint].filter(Boolean).join('\n')
+      return `${title}${reason}${detail ? `：${detail}` : '。'}`
+    }
+    case 'limit':
+      // 校验失败后 Pi 会尝试再请求一次。单次结算没有第二次请求，不能用预算提示覆盖原始错误。
+      if (result.limit.kind === 'requests' && toolIssue) return toolIssue
+      if (result.limit.kind === 'calls' && result.limit.maximum === 1) return `结算模型发起了多次工具调用，本轮只允许调用一次 ${panelToolName}。`
+      return formatRunLimit(result.limit)
+    case 'output-limit': return '结算模型的输出达到长度上限，结果被截断。'
+    case 'unsupported-response': return toolIssue ?? `结算模型返回了不支持的响应，未收到完整的 ${panelToolName} 调用。`
+    case 'missing-reply': return '结算模型未返回要求的回复内容。'
+  }
+}
+
 export async function settleStatus(turn: StatusTurn, request: ModelRequest): Promise<StatusTurn> {
   let next: StatusTurn | undefined
-  let issue: string | undefined, optionsIssue = turn.optionsIssue
+  let diagnostic: ModelFailureDiagnostic | undefined
+  let toolIssue: string | undefined, optionsIssue = turn.optionsIssue
   let calls = 0
   const settles = hasStatusSettlement(turn)
   const offers = turn.optionKinds?.length ? replyActionDeclarationSchema(turn.optionKinds) : undefined
@@ -336,33 +385,39 @@ export async function settleStatus(turn: StatusTurn, request: ModelRequest): Pro
   const places = !!turn.slots?.length
   const result = await executeOnce({
     ...request, terminalTool: toolName,
+    onFailure: failure => {
+      diagnostic = failure
+      request.onFailure?.(failure)
+    },
+    onEvent: (event, duration) => {
+      if (event.type === 'turn_end' && event.message.role === 'assistant') {
+        const failed = event.toolResults.find(item => item.isError)
+        if (failed) toolIssue = settlementToolIssue(failed, event.message, request.diagnosticKey?.() ?? request.options.apiKey)
+      }
+      return request.onEvent?.(event, duration)
+    },
     tools: [{ name: toolName, label: '更新状态面板', description: '提交对已定稿回复的处理结果，不执行按钮。',
       parameters: z.toJSONSchema(output, { io: 'input' }),
       prepareArguments: raw => {
         const problem = panelChangeInputIssue(turn, raw)
-        if (problem) { issue = problem; throw new Error(problem) }
+        if (problem) throw new Error(problem)
         if (!offers || !raw || typeof raw !== 'object' || Array.isArray(raw)) return raw
         const { actions, ...rest } = raw as Record<string, unknown>
         if ((settles || places) && actions === undefined) return raw
         const parsed = offers.safeParse({ actions })
         if (parsed.success) return { ...rest, actions: parsed.data.actions }
         const message = `选项未应用：${statusValidationMessage(parsed.error)}`
-        if (!settles && !places) { issue = message; throw new Error(message) }
+        if (!settles && !places) throw new Error(message)
         // SDK 校验前只剔除无效的可选按钮，保留原始调用及 changes。
         optionsIssue = message
         return rest
       },
       execute: async (_id, raw, signal) => {
         signal?.throwIfAborted()
-        try {
-          if (++calls !== 1) throw new Error('回复后处理只接受一个结果')
-          const proposal = output.safeParse(raw)
-          if (!proposal.success) throw new Error(statusValidationMessage(proposal.error))
-          next = applyPanelProposal({ ...turn, optionsIssue }, proposal.data)
-        } catch (error) {
-          issue = error instanceof Error ? error.message : '回复后处理结果无效'
-          throw error
-        }
+        if (++calls !== 1) throw new Error('回复后处理只接受一个结果')
+        const proposal = output.safeParse(raw)
+        if (!proposal.success) throw new Error(statusValidationMessage(proposal.error))
+        next = applyPanelProposal({ ...turn, optionsIssue }, proposal.data)
         return { content: [{ type: 'text', text: '结果已校验，等待应用保存。' }], details: undefined }
       },
     }],
@@ -379,11 +434,8 @@ export async function settleStatus(turn: StatusTurn, request: ModelRequest): Pro
         ...turn.material }), timestamp: now },
     ],
   })
-  if (result.status === 'succeeded' && result.stopReason === 'toolUse' && next && !issue) {
-    return next
-  }
-  return statusFinishIssue(turn, issue ?? (result.status === 'cancelled' ? '回复后处理已停止'
-    : result.status === 'failed' && result.error === 'limit' ? formatRunLimit(result.limit) : '没有收到有效的回复后处理结果'))
+  if (result.status === 'succeeded' && result.stopReason === 'toolUse' && next && !toolIssue) return next
+  return statusFinishIssue(turn, settlementIssue(result, diagnostic, toolIssue))
 }
 
 export function statusBudget(budget: RunBudget | undefined, usage: { requests: number; calls: number; milliseconds: number }): RunBudget | null {

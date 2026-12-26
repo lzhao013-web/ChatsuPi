@@ -23,6 +23,7 @@ let placements: unknown[] | undefined, mainUpdate = false, holdAfterUpdate = fal
 let declaredActions: unknown[] | undefined, updates: unknown[] | undefined
 let reply: string, thinking: string, finalized: string | undefined
 let holdSettlement = false, holdDesign = false, holdMain = false
+let settlementError: string | undefined
 let release: (() => void) | undefined
 const load = () => inspectChat(page, sessionId)
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
@@ -75,7 +76,7 @@ async function launch() {
 }
 
 test.beforeEach(async () => {
-  mainUpdate = false; holdAfterUpdate = false; holdMain = false; placements = undefined; updates = undefined
+  mainUpdate = false; holdAfterUpdate = false; holdMain = false; placements = undefined; updates = undefined; settlementError = undefined
   requests = []; changes = []; drafts = []; declaredActions = undefined; reply = '她赶到了栈桥。'; thinking = ''; finalized = undefined; holdSettlement = false; holdDesign = false; release = undefined
   profile = await mkdtemp(join(tmpdir(), 'chatsupi-status-panel-'))
   server = createServer(async (request, response) => {
@@ -90,6 +91,11 @@ test.beforeEach(async () => {
       await new Promise<void>((done) => { release = done; response.once('close', done) })
     }
     if (response.destroyed) return
+    if (updating && settlementError) {
+      response.writeHead(429, { 'content-type': 'application/json' })
+      response.end(JSON.stringify({ error: { message: settlementError, type: 'rate_limit_error' } }))
+      return
+    }
     response.writeHead(200, { 'content-type': 'text/event-stream' })
     if (holdMain && !updating) {
       response.write(`data: ${JSON.stringify({ id: 'status', choices: [{ index: 0, delta: { role: 'assistant', reasoning_content: thinking }, finish_reason: null }] })}\n\n`)
@@ -974,6 +980,57 @@ test('回复快照独立展开，状态变化与思考共用未裁切的底板',
   expect(requests).toHaveLength(4)
 })
 
+test('外部结算失败显示简短原因，重试和跳过后仍可按次查看脱敏详情', async () => {
+  const { global } = await load()
+  await command({ type: 'global.save', config: { ...global, appearance: { ...global.appearance, theme: 'light', background: null } } })
+  settlementError = `请求频率过高 Bearer secret-token ${'服务诊断信息'.repeat(100)}请求编号 A123`
+  await command({ type: 'send', ...await target(), text: '确认体力。' })
+  await expect.poll(current).toBe('failed')
+  const dock = page.locator('#session-status')
+  const notice = dock.getByRole('alert')
+  await expect(page.locator('.workspace-body')).toHaveAttribute('data-theme', 'light')
+  await expect(notice).toContainText(/接口错误.*请求频率过高.*详情见本轮/)
+  await expect(notice).not.toContainText('A123')
+  const first = (await load()).statusPanel!.current!
+  expect(first.issue).toContain('请求编号 A123')
+  expect(first.issue).not.toContain('secret-token')
+  expect(requests).toHaveLength(2)
+
+  const background = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#192537'; ctx.fillRect(0, 0, 300, 150)
+    return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+  })
+  const config = (await load()).global
+  await command({ type: 'global.save', config: { ...config, appearance: { ...config.appearance, theme: 'dark', background } } })
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(500, 690))
+  await page.reload(); await openSession(page, '面板会话')
+  await expect(page.locator('.workspace-body')).toHaveAttribute('data-theme', 'dark')
+  await expect(notice).toContainText('请求频率过高')
+  settlementError = undefined
+  changes = [{ field: 'hp', value: 900 }]
+  await dock.getByRole('button', { name: '只重试结算' }).press('Enter')
+  await expect(notice).toContainText(/参数校验失败.*体力.*900/)
+  await expect(notice).not.toContainText('请求频率过高')
+  await dock.getByRole('button', { name: '跳过，保留原状态' }).press('Space')
+  await expect.poll(current).toBe('skipped')
+  await page.reload(); await openSession(page, '面板会话')
+  await expect(notice).toHaveCount(0)
+  const row = page.locator(`[data-message-id="${first.messageId}"]`)
+  await row.getByRole('button', { name: /状态变化/ }).press('Enter')
+  const details = row.locator('.status-reply-panel .thinking-text')
+  await expect(details).toContainText(/第 1 次结算未完成.*请求编号 A123.*第 2 次结算未完成.*参数校验失败/s)
+  await expect(details).not.toContainText('secret-token')
+  await details.press('End')
+  await expect.poll(() => details.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  for (const container of [details, row, page.locator('.message-list')]) {
+    expect(await container.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  }
+  expect((await load()).statusPanel?.values.hp).toBe(72)
+  expect(requests).toHaveLength(3)
+  expect(JSON.stringify(requests[2])).not.toContain('请求编号 A123')
+})
+
 test('越界提议不会部分保存，可用同一回复单独重试或跳过', async () => {
   changes = [{ field: 'scene', value: '战斗' }, { field: 'hp', value: 900 }]
   await command({ type: 'send', ...await target(), text: '继续。' })
@@ -989,8 +1046,11 @@ test('越界提议不会部分保存，可用同一回复单独重试或跳过',
   await page.getByRole('button', { name: '只重试结算' }).click()
   await settle()
   expect(requests).toHaveLength(3)
-  expect((await load()).statusPanel?.values.hp).toBe(52)
-  expect((await load()).session!.messages).toEqual(before.session!.messages)
+  const retried = await load()
+  expect(retried.statusPanel?.values.hp).toBe(52)
+  expect(retried.statusPanel?.current?.issue).toBeUndefined()
+  expect(retried.statusPanel?.current?.previousIssues).toEqual([before.statusPanel!.current!.issue])
+  expect(retried.session!.messages).toEqual(before.session!.messages)
 
   holdSettlement = true
   await command({ type: 'generate', ...await target() })

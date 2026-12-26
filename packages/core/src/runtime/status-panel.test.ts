@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { getCurrentTools, type ToolCall } from '@earendil-works/pi-ai'
 import { settleStatus, stagePanelBatch, stagePanelProposal, statusBudget, statusTurn } from './status-panel'
 import type { SettlementInput } from '../contracts/processing-resume'
 import type { StatusTurn } from '../storage/status-store'
 import { assistant, responseStream, testModel } from '../../test-fixtures/pi'
 
-function settle(withChanges: boolean, args: ToolCall['arguments']) {
+function pendingTurn(withChanges = true) {
   const turn: StatusTurn = {
     instanceId: 'panel', groupId: 'status', state: 'pending', protectedFields: [],
     base: { hp: 5, stance: '慢步' }, origin: { hp: 5, stance: '慢步' }, values: { hp: 5, stance: '慢步' }, optionKinds: ['chat.send', 'status.change'],
@@ -15,7 +15,11 @@ function settle(withChanges: boolean, args: ToolCall['arguments']) {
     ],
     material: { user: null, reply: '体力消耗 1。' },
   }
-  return settleStatus(turn, { model: testModel, signal: new AbortController().signal, options: {}, budget: { requests: 1, calls: 1 },
+  return turn
+}
+
+function settle(withChanges: boolean, args: ToolCall['arguments']) {
+  return settleStatus(pendingTurn(withChanges), { model: testModel, signal: new AbortController().signal, options: {}, budget: { requests: 1, calls: 1 },
     streamFn: (_model, context) => {
       const [tool] = getCurrentTools(context.messages)
       expect(tool.name).toBe('update_panel')
@@ -28,6 +32,88 @@ function settle(withChanges: boolean, args: ToolCall['arguments']) {
     },
   })
 }
+
+describe('外部结算诊断', () => {
+  function request() {
+    return { model: testModel, signal: new AbortController().signal, options: {}, budget: { requests: 1, calls: 1 } }
+  }
+
+  it('保留接口错误、停止原因与既有诊断回调，不保存密钥和部分回复', async () => {
+    const onFailure = vi.fn()
+    const streamFn = vi.fn(() => responseStream({ ...assistant('未完成的模型正文'), stopReason: 'error', rawStopReason: 'RATE_LIMIT',
+      errorMessage: '429 Too Many Requests: private-key, Bearer private-token' }))
+    const turn = pendingTurn()
+    const result = await settleStatus(turn, { ...request(), streamFn, diagnosticKey: () => 'private-key', onFailure })
+    expect(result).toMatchObject({ state: 'failed', values: turn.base, material: turn.material })
+    expect(result.issue).toContain('接口错误')
+    expect(result.issue).toContain('429 Too Many Requests')
+    expect(result.issue).toContain('RATE_LIMIT')
+    expect(onFailure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'provider', detail: expect.stringContaining('429') }))
+    expect(JSON.stringify([result, onFailure.mock.calls])).not.toMatch(/private-key|private-token|未完成的模型正文/)
+    expect(streamFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('保留请求异常的底层原因，即使没有提供日志回调', async () => {
+    const result = await settleStatus(pendingTurn(), { ...request(), options: { apiKey: 'test-secret' },
+      streamFn: () => { throw new Error('fetch failed: test-secret', { cause: new Error('ECONNREFUSED') }) } })
+    expect(result.issue).toMatch(/执行失败.*fetch failed.*ECONNREFUSED/)
+    expect(result.issue).not.toContain('test-secret')
+  })
+
+  it.each([
+    [assistant('已完成，未发生变化。'), /只返回了文字.*未调用 update_panel/],
+    [assistant(''), /未返回.*未调用 update_panel/],
+    [{ ...assistant(''), stopReason: 'toolUse' as const }, /不支持的响应/],
+    [{ ...assistant(''), stopReason: 'length' as const }, /输出.*上限/],
+    [{ ...assistant(''), stopReason: 'aborted' as const }, /已停止/],
+  ] as const)('区分无工具结果的响应 %#', async (message, reason) => {
+    const result = await settleStatus(pendingTurn(), { ...request(), streamFn: () => responseStream(message) })
+    expect(result).toMatchObject({ state: 'failed', issue: expect.stringMatching(reason), values: { hp: 5 } })
+    expect(result.issue).not.toContain('已完成，未发生变化。')
+  })
+
+  it('保留接口没有给出错误正文时的上下文超限提示', async () => {
+    const result = await settleStatus(pendingTurn(), { ...request(), streamFn: () => responseStream({
+      ...assistant(''), stopReason: 'error', rawStopReason: 'context_length_exceeded',
+    }) })
+    expect(result.issue).toMatch(/接口错误.*context_length_exceeded.*上下文窗口/)
+  })
+
+  it('截断和超出调用次数的响应都不采纳看似有效的第一项', async () => {
+    const call: ToolCall = { type: 'toolCall', id: 'first', name: 'update_panel', arguments: { changes: [{ field: 'hp', delta: -1 }] } }
+    const truncated = await settleStatus(pendingTurn(), { ...request(), streamFn: () => responseStream({
+      ...assistant(), stopReason: 'length', content: [call],
+    }) })
+    expect(truncated).toMatchObject({ state: 'failed', values: { hp: 5 }, issue: expect.stringContaining('截断') })
+    const multiple = await settleStatus(pendingTurn(), { ...request(), streamFn: () => responseStream({
+      ...assistant(), stopReason: 'toolUse', content: [call, { ...call, id: 'second' }],
+    }) })
+    expect(multiple).toMatchObject({ state: 'failed', values: { hp: 5 }, issue: expect.stringMatching(/多次.*update_panel/) })
+  })
+
+  it('SDK 在执行前拒绝的参数指出路径，不被下一步的请求预算错误覆盖，也不回显整份参数', async () => {
+    const result = await settle(true, { changes: [{ value: '不能回显的内容' }] })
+    expect(result.issue).toMatch(/update_panel 参数校验失败[\s\S]*changes[\s\S]*field/)
+    expect(result.issue).not.toMatch(/不能回显的内容|Received arguments|预算|已达/)
+  })
+
+  it.each([
+    ['other_tool', undefined, /other_tool.*update_panel/],
+    ['update_panel', 'Invalid JSON\n\nReceived arguments:\nsecret-argument', /update_panel 参数.*JSON/],
+  ] as const)('区分工具名错误和无法解析的参数：%s', async (name, argumentsError, reason) => {
+    const message = assistant('')
+    message.stopReason = 'toolUse'
+    message.content = [{ type: 'toolCall', id: 'call', name, arguments: {}, argumentsError }]
+    const result = await settleStatus(pendingTurn(), { ...request(), streamFn: () => responseStream(message) })
+    expect(result.issue).toMatch(reason)
+    expect(result.issue).not.toContain('secret-argument')
+  })
+
+  it('仅拟定选项时也报告未调用工具，但不阻塞对话', async () => {
+    const result = await settleStatus(pendingTurn(false), { ...request(), streamFn: () => responseStream(assistant('不需要按钮')) })
+    expect(result).toMatchObject({ state: 'applied', material: null, optionsIssue: expect.stringContaining('未调用 update_panel') })
+  })
+})
 
 it('回复后结算指出原始类型，不把布尔值 false 当作数字 0 写入状态', async () => {
   const result = await settle(true, { changes: [{ field: 'hp', value: false }] })

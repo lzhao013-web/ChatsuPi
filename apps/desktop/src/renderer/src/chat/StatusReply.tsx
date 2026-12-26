@@ -65,6 +65,7 @@ export function StatusReply({ snapshots, nested = false, direct = false }: { sna
             <dt>{label}</dt>{' '}
             <dd>{format(before)} <ArrowRight size={14} aria-hidden="true" /><span className="sr-only">改为</span> {format(after)}</dd>
           </div>)}</dl> : <p>{turn.state === 'applied' ? '本轮没有状态变化。' : '本轮没有已应用的状态变化。'}</p>}
+          {turn.previousIssues?.map((issue, index) => <p key={index}>第 {index + 1} 次结算未完成：{issue}</p>)}
           {turn.issue && <p>{turn.issue}</p>}
           {turn.optionsIssue && <p>{turn.optionsIssue}</p>}
         </section>))}

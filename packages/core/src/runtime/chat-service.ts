@@ -35,7 +35,7 @@ import { toolPreferenceKey } from '../contracts/tools'
 import { resolveSessionSettings, normalizeSessionSettings, nonDisplaySettings, connectionProvider, withSessionThinkingOverride, sessionThinkingOverride } from '../contracts/configuration'
 import { StatusStore } from '../storage/status-store'
 import { actionStartsReply, applyStatusChanges, evaluateStatusAction, statusActionEffect, statusActionEvent, statusStateKey, type StatusDesignRequest, type RenderStatusPreview } from '../contracts/status-panel'
-import { sessionStatus } from './status-panel'
+import { archiveStatusIssue, sessionStatus } from './status-panel'
 import { designStatusPanel } from './status-design'
 import { statusDesignCharacter } from './status-design-characters'
 import { sameIds, sceneDeletionImpact } from '../contracts/configuration-impact'
@@ -575,7 +575,7 @@ export class ChatService {
         if (command.type === 'status.skip') {
           if (view.current?.runId !== command.runId || view.current.state !== 'failed') throw new Error('只能跳过当前回复未完成的结算')
           const turn = this.status.selected([command.runId]).get(command.runId)!.find(t => t.instanceId === view.instanceId)!
-          this.status.save(command.runId, { ...turn, state: 'skipped', material: null, issue: undefined })
+          this.status.save(command.runId, { ...turn, ...archiveStatusIssue(view.current), state: 'skipped', material: null })
         } else {
           if (view.instanceId !== command.instanceId || view.groupId !== command.groupId) throw new Error('状态面板已变更，请重新打开')
           if (view.current?.state === 'failed') throw new Error('请先跳过或重试未完成的结算')

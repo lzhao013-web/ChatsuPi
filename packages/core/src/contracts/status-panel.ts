@@ -636,7 +636,7 @@ export interface StatusTurnView {
   resources?: SlottedResource[]
   content?: ContentSnapshot
   messageId: string; runId: string; base: StatusValues; values: StatusValues
-  state: 'pending' | 'failed' | 'applied' | 'skipped'; issue?: string; retryable?: boolean; actions?: StatusActionRecord[]; optionsIssue?: string
+  state: 'pending' | 'failed' | 'applied' | 'skipped'; issue?: string; previousIssues?: string[]; retryable?: boolean; actions?: StatusActionRecord[]; optionsIssue?: string
 }
 export interface StatusPanelView {
   previousTurn?: Pick<StatusTurnView, 'state' | 'issue'>
