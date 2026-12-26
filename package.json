@@ -29,7 +29,7 @@
     "build": "bun run --cwd apps/desktop build",
     "package": "bun run build && bun run --cwd apps/desktop package",
     "rebuild:native": "electron-rebuild -f -w better-sqlite3 -m apps/desktop",
-    "postinstall": "bun run rebuild:native"
+    "postinstall": "bun run install-electron && bun run rebuild:native"
   },
   "trustedDependencies": ["esbuild"],
   "devDependencies": {

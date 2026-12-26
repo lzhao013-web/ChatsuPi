@@ -29,9 +29,11 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-依赖通过 `bun.lock` 锁定，请勿混用 npm、pnpm 或 yarn（`postinstall` 会针对 Electron 内置的 Node ABI 重新编译 `better-sqlite3`）。
+依赖通过 `bun.lock` 锁定，请勿混用 npm、pnpm 或 yarn。`postinstall` 会先检查当前平台的 Electron 可执行文件，缺失且无缓存时需联网下载，再针对 Electron 内置的 Node ABI 重新编译 `better-sqlite3`。
 
-首次运行 `bun run dev` 或 `bun run build` 时，需要联网从官方来源获取 MiSans、霞鹜文楷和 JetBrains Mono。构建脚本按[字体清单](apps/desktop/build-tools/fonts.ts)校验版本，并在后续运行时复用本地文件。CI 可缓存 `apps/desktop/src/renderer/public/fonts/` 下的字体，以清单版本作为缓存键。`bun run package` 会将字体与各自的许可证一起打包，安装后的应用不需要下载字体。
+`bun run dev` 默认不下载字体。已有的项目字体可直接使用，缺失时回退到系统字体。若需要预览内置字体，可设置环境变量 `CHATSUPI_DOWNLOAD_FONTS=1` 后启动开发模式。字体会在后台下载，失败不影响启动，下载完成后刷新窗口即可。
+
+`bun run build` 按[字体清单](apps/desktop/build-tools/fonts.ts)校验 MiSans、霞鹜文楷和 JetBrains Mono，仅在文件缺失或校验不通过时从官方来源下载。下载或校验失败会中止构建。CI 可缓存 `apps/desktop/src/renderer/public/fonts/` 下的字体，以清单版本作为缓存键。`bun run package` 会将字体与各自的许可证一起打包，安装后的应用不需要下载字体。
 
 点左上角 **ChatsuPi** 回到主页。第一次使用时，主页会显示「快速上手」。收起后，点 **入门指引** 可以重新展开。
 

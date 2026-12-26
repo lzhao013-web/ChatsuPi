@@ -21,7 +21,15 @@ export default defineConfig({
     build: { rollupOptions: { input: { index: resolve('src/renderer/index.html'), 'status-preview': resolve('src/renderer/status-preview.html') } } },
     resolve: { alias: { '@': resolve('src/renderer/src') } },
     plugins: [
-      { name: 'chatsupi-bundled-fonts', configResolved: (config) => prepareFonts(config.publicDir) },
+      {
+        name: 'chatsupi-bundled-fonts',
+        configResolved(config) {
+          if (config.command === 'build') return prepareFonts(config.publicDir)
+          if (process.env.CHATSUPI_DOWNLOAD_FONTS === '1') {
+            void prepareFonts(config.publicDir).catch((error: Error) => config.logger.warn(error.message))
+          }
+        },
+      },
       react(), tailwindcss(),
     ],
   },
