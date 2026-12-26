@@ -244,11 +244,11 @@ export class SessionQuery {
     const statusPanels = panels.map(p => p.view)
     const options = session.scene?.options
     const environment = options?.instances ?? []
-    // 环境只读公共字段和场景默认配置，切换下一位不应切换公共画面。
+    // 本场情况属于整段会话。公共画面不读取下一位成员的私人覆盖。
     const sceneRegistry = session.scene && registry.withRuntimeContext({
       imageLibrary: options?.imageLibrary, entityAppearance: options?.appearance, publicField: undefined,
       statusCurrent: new Map(environment.map(i => [i.instanceId, sceneStatus[session.scene!.id]?.[i.instanceId] ?? {}])),
-    }).withEntityContent({ name: session.scene.name, appearance: options?.appearance, imageLibrary: options?.imageLibrary, instances: environment })
+    }).withEntityContent({ name: session.scene.name, sceneSituation: session.scene.situation, appearance: options?.appearance, imageLibrary: options?.imageLibrary, instances: environment })
     const visuals = sceneRegistry
       ? environment.filter(i => i.enabled).map(i => sceneRegistry.visuals(i)).find(Boolean)
       : entity.instances.filter(i => activeInstance(session.context, i)).map(i => registry.visuals(i)).find(Boolean)

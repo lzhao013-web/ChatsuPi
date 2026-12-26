@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react'
 import { Play } from 'lucide-react'
-import { isMemberStatusField } from '@chatsupi/core/status-panel'
 import { contentKindLabels, contentRefKey, type ContentDraft, type ContentItem } from '@chatsupi/core/entity-content'
-import { acceptsCondition, operatorLabels, visualDesignSchema, visualDesignShape, type VisualCondition, type VisualDesign } from '@chatsupi/core/visuals'
+import { acceptsCondition, operatorLabels, visualConditionFields, visualDesignSchema, visualDesignShape, type VisualCondition, type VisualDesign } from '@chatsupi/core/visuals'
 import { useEntityContentPreview } from './EntityContentPicker'
 import { LookFields } from './VisualLook'
 import { IconButton } from '../components/ui/button'
@@ -52,7 +51,7 @@ export function VisualEditor({ sceneMemberFields, draft, value, change, reset }:
   const shape = visualDesignShape.safeParse(value)
   if (!shape.success && shape.error.issues.some(i => i.code !== 'too_small')) return <div className="error-box">无法读取联动方案。<button type="button" className="text-button" onClick={reset}>恢复默认配置</button></div>
   const design = value as VisualDesign, { scenes, rules } = design, library = draft.imageLibrary ?? []
-  const fields = preview?.items.filter(item => item.kind !== 'image' && item.kind !== 'audio' && !isMemberStatusField(draft, item.ref, sceneMemberFields)) ?? []
+  const fields = visualConditionFields(preview?.items ?? [], draft, sceneMemberFields)
   const checked = visualDesignSchema.safeParse(value)
   const describe = visualSummary(design, preview ? fields : undefined, library)
   const simulate = (rule: Rule) => {
@@ -63,7 +62,7 @@ export function VisualEditor({ sceneMemberFields, draft, value, change, reset }:
     panel.scrollIntoView({ block: 'start' })
   }
   return <div className="visual-editor">
-    {sceneMemberFields ? <p className="hint">公共画面使用场景默认配置和公共状态，不随点名切换。立绘和动作由成员的视觉联动控制。</p> : <>
+    {sceneMemberFields ? <p className="hint">公共画面根据本场情况、场景默认配置和公共状态切换，不随点名改变。立绘和动作由成员的视觉联动控制。</p> : <>
       <p className="hint">单聊中按从上到下的顺序，立绘、背景等各取首个命中值。可直接设规则，也可先做可复用的方案。图片来自「外观 → 图片素材」。</p>
       <p className="hint">需要从回复判断表情？在「处理流程」的主模型应答后添加「提取表情」，选择模型并公开表情。也可让向导按一句描述配置。</p>
     </>}

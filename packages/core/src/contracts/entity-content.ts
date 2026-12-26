@@ -17,6 +17,7 @@ export const contentValueSchema = z.discriminatedUnion('kind', [
 export type ContentValue = z.infer<typeof contentValueSchema>
 export type ContentResult = ContentValue | { issue: string }
 export interface ContentItem { ref: ContentRef; kind: ContentKind; label: string; automatic?: false }
+export const sceneSituationField = { ref: { source: 'entity', key: 'sceneSituation' }, kind: 'text', label: '本场情况' } as const satisfies ContentItem
 export interface EntityContentReader {
   /** 当前成员已启用的来源在所选回复版本上的产出。 */
   replies(kind?: ContentKind): readonly ReplyResource[]

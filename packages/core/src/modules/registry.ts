@@ -1,8 +1,8 @@
 import { MacroRuntime } from '../context/macros'
 import type { VisualResult } from '../contracts/visuals'
-import type { ContentDraft, DisplayResource, ReplyResource, ResourcePresentation, ResourcePublication, ResourceSlot } from '../contracts/entity-content'
+import type { DisplayResource, ReplyResource, ResourcePresentation, ResourcePublication, ResourceSlot } from '../contracts/entity-content'
 import type { SessionContext } from '../contracts/chat'
-import { entityContentReader, type PublishedContent } from './entity-content'
+import { entityContentReader, type ContentSource, type PublishedContent } from './entity-content'
 import { characterProfileId, moduleFieldValues } from '../contracts/character'
 import type { MemoryConfig } from '../contracts/memory'
 import { inspectStatusStyle, statusStyleEntry, statusValidationMessage, statusRangeIssue, statusStyle, statusValues, statusValueIssue, panelUpdateMode, type PanelBatch, type PanelProposal, type StatusPanelBinding } from '../contracts/status-panel'
@@ -178,7 +178,7 @@ export class ModuleRegistry {
     return new ModuleRegistry({ ...this.scope, ...context }, this.definitions, this.bindings)
   }
 
-  contentFor(entity: ContentDraft, context?: SessionContext, replies?: readonly ReplyResource[]) {
+  contentFor(entity: ContentSource, context?: SessionContext, replies?: readonly ReplyResource[]) {
     // 发布者从自身配置和当前作用域产出叶子值，不递归读取其他模块。
     const scope = { ...this.scope, entityAppearance: entity.appearance, imageLibrary: entity.imageLibrary, content: undefined }
     return entityContentReader(entity, context, instance => {
@@ -191,7 +191,7 @@ export class ModuleRegistry {
       return { items, context: id => resolve().contributions.find(c => c.contributionId === id), variable: name => resolve().variables.find(v => v.name === name)?.value }
     }, replies)
   }
-  withEntityContent(entity: ContentDraft, context?: SessionContext, replies?: readonly ReplyResource[]) {
+  withEntityContent(entity: ContentSource, context?: SessionContext, replies?: readonly ReplyResource[]) {
     return new ModuleRegistry({ ...this.scope, content: this.contentFor(entity, context, replies) }, this.definitions, this.bindings)
   }
 

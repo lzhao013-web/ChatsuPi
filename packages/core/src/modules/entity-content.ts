@@ -1,7 +1,7 @@
 import { stepEnabled } from '../contracts/processing'
 import { allowsImage } from '../contracts/illustration'
 import type { ModuleEntry, ModuleInstance, SessionContext, VariableName } from '../contracts/chat'
-import { contentRefKey, type ContentDraft, type ContentItem, type ContentKind, type ContentRef, type ContentResult, type ContentValue, type EntityContentReader, type ReplyResource } from '../contracts/entity-content'
+import { contentRefKey, sceneSituationField, type ContentDraft, type ContentItem, type ContentKind, type ContentRef, type ContentResult, type ContentValue, type EntityContentReader, type ReplyResource } from '../contracts/entity-content'
 
 /** 贡献正文与名称引用由宿主应用会话覆盖。普通值来自模块显式声明的只读输出。 */
 export type PublishedContent = { key: string; label: string; step?: { id: string; enabled: boolean } } & (ContentValue | { kind: ContentKind; issue: string } | { kind: 'text'; contribution: string } | { kind: 'text'; variable: VariableName })
@@ -11,7 +11,9 @@ export interface ContentProvider {
   variable: (name: VariableName) => string | undefined
 }
 
-export function entityContentReader(entity: ContentDraft, context: SessionContext | undefined, provider: (instance: ModuleInstance) => ContentProvider | undefined, replies: readonly ReplyResource[] = []): EntityContentReader {
+export type ContentSource = ContentDraft & { sceneSituation?: string }
+
+export function entityContentReader(entity: ContentSource, context: SessionContext | undefined, provider: (instance: ModuleInstance) => ContentProvider | undefined, replies: readonly ReplyResource[] = []): EntityContentReader {
   type Entry = ContentItem & { get: () => ContentResult }
   let index: Map<string, Entry> | undefined
   function entries() {
@@ -24,6 +26,8 @@ export function entityContentReader(entity: ContentDraft, context: SessionContex
       result.set(id, { ref, kind, label, get, ...(imageId && hidden.has(imageId) && { automatic: false as const }) })
     }
     add({ source: 'entity', key: 'name' }, 'text', '实体名称', () => ({ kind: 'text', value: entity.name }))
+    const { sceneSituation } = entity
+    if (sceneSituation !== undefined) add(sceneSituationField.ref, sceneSituationField.kind, sceneSituationField.label, () => ({ kind: 'text', value: sceneSituation }))
     for (const [key, label] of [['avatar', '实体头像'], ['portrait', '实体立绘'], ['background', '实体氛围背景']] as const) {
       const id = entity.appearance?.[key]
       add({ source: 'entity', key }, 'image', label, () => id ? { kind: 'image', value: id } : { issue: `尚未设置${label}` }, id)

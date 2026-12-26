@@ -1,13 +1,12 @@
 import { isDeepStrictEqual } from 'node:util'
-import { isMemberStatusField } from '@chatsupi/core/status-panel'
 import { contentRefKey, type ContentDraft } from '@chatsupi/core/entity-content'
 import type { GlobalConfiguration } from '@chatsupi/core/configuration'
 import { ToolError, type ModuleRegistry } from '@chatsupi/core/modules'
 import { processingFlowId, processingFlowSchema } from '@chatsupi/core/processing'
-import { acceptsCondition, operatorLabels, visualAssets, visualDesignSchema, visualOptions, visualReferences, type VisualTrialData } from '@chatsupi/core/visuals'
+import { acceptsCondition, operatorLabels, visualAssets, visualConditionFields, visualDesignSchema, visualOptions, visualReferences, type VisualTrialData } from '@chatsupi/core/visuals'
 
 function conditions(registry: ModuleRegistry, draft: ContentDraft, personal?: string[]) {
-  return registry.contentFor(draft).list().filter(f => f.kind !== 'image' && f.kind !== 'audio' && !isMemberStatusField(draft, f.ref, personal))
+  return visualConditionFields(registry.contentFor(draft).list(), draft, personal)
 }
 
 /** 只列字段定义、素材元数据和现有联动配置。不读取字段值、图片正文或处理指令。 */

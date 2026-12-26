@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { appearancePaletteSchema } from './appearance'
-import { contentRefKey, contentRefSchema, type ContentItem, type ContentRef, type ContentResult } from './entity-content'
+import { contentRefKey, contentRefSchema, sceneSituationField, type ContentDraft, type ContentItem, type ContentRef, type ContentResult } from './entity-content'
+import { isMemberStatusField } from './status-panel'
 import { allowsImage, type ImageLibrary } from './illustration'
 
 const image = z.strictObject({ $image: z.uuid() })
@@ -60,6 +61,11 @@ export interface VisualResult {
 }
 export function visualAssets(library: ImageLibrary) {
   return library.filter(item => allowsImage(item, 'visual'))
+}
+export function visualConditionFields(items: readonly ContentItem[], draft: ContentDraft, memberFields?: string[]) {
+  const fields = items.filter(item => item.kind !== 'image' && item.kind !== 'audio' && !isMemberStatusField(draft, item.ref, memberFields))
+  if (memberFields) fields.push(sceneSituationField)
+  return fields
 }
 export function acceptsCondition(kind: ContentItem['kind'], { op, value }: VisualCondition) {
   if (op === 'contains' || op === 'notContains') return (kind === 'list' || kind === 'text') && typeof value === 'string'
