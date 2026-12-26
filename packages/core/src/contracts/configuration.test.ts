@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import {
-  globalConfigurationSchema, normalizeSessionSettings, resolveReplyDisplayMode, resolveSessionSettings, sessionSettingsSchema,
+  globalConfigurationSchema, normalizeSessionSettings, resolveReplyDisplayMode, resolveSessionScope, resolveSessionSettings, sessionSettingsSchema,
   sessionThinkingOverride, withSessionThinkingOverride, type GlobalConfiguration,
 } from './configuration'
 
@@ -13,6 +13,16 @@ function fixture() {
   return { global, settings: { modelProfileId: modelId, userPersonaId: personaId, workspaceDirectory: null } }
 }
 describe('全局资源与会话引用契约', () => {
+  it('空配置可以创建离线会话，不能执行模型请求或接受悬空引用', () => {
+    const { global, settings } = fixture()
+    const empty = globalConfigurationSchema.parse({ ...global, connections: [], models: [], defaultModelProfileId: '' })
+    const offline = sessionSettingsSchema.parse({ ...settings, modelProfileId: '' })
+    expect(resolveSessionScope(empty, offline).userPersona?.name).toBe('用户 A')
+    expect(() => resolveSessionSettings(empty, offline)).toThrow('请先为会话选择模型')
+    expect(() => resolveSessionScope(empty, settings)).toThrow('模型已不存在')
+    expect(() => globalConfigurationSchema.parse({ ...empty, defaultModelProfileId: randomUUID() })).toThrow('默认模型配置不存在')
+    expect(resolveSessionScope(global, offline).modelProfileId).toBeUndefined()
+  })
   it('语音预设按 ID 传入会话，拒绝重复 ID、悬空的默认选择及夹带凭据', () => {
     const { global, settings } = fixture()
     const preset = { id: randomUUID(), name: '晚班', provider: 'compatible', model: 'tts', baseUrl: 'https://example.test/v1' }

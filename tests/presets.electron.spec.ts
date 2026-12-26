@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import type { ChatCommand, FullChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset, PresetLibrary } from '@chatsupi/core/preset-contracts'
-import { createDefaultPersona, configureRpOpening } from './fixtures/global-config'
+import { createDefaultPersona, configureModel, configureRpOpening } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import type { EntityFile, SceneFile } from '@chatsupi/core/exchange'
 import { openEntityMenu, openEntityModules, openEntitySettings, pickEntityFile } from './fixtures/entity-actions'
@@ -113,7 +113,13 @@ test('初始会话：场景中用键盘复制起点、调序和删除，主页�
   await page.keyboard.press('Escape')
 })
 
+// 只有需要验证模型引用不会随文件导出的用例才配置模型，其他用例从空配置开始。
+const configureExportModel = () => configureModel(page, {
+  provider: { kind: 'openai-compatible', modelId: 'draft', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'none' }, maxTokens: 512, temperature: null,
+})
+
 test('初始会话：单聊和场景分享全部起点，继续聊天不改变导出内容', async () => {
+  await configureExportModel()
   await createDefaultPersona(page)
   await configureRpOpening(page)
   const state = await start('rp'), entity = state.currentEntity!, session = state.session!
@@ -247,6 +253,7 @@ test('官方资源：离线浏览、刷新、取消与校验后分别导入实�
 })
 
 test('场景分享往返创建独立成员，素材损坏时回滚', async () => {
+  await configureExportModel()
   const state = await start('rp'), entity = state.currentEntity!
   const other = await command({ type: 'entity.create', name: '访客', presetId: null })
   if (other.kind !== 'entity') throw new Error('未创建成员')
@@ -306,6 +313,7 @@ function bookModule(...bookIds: string[]) {
 }
 
 test('配套资源随实体和场景跨库导入，参考录音需选择，冲突副本不影响本机绑定', async () => {
+  await configureExportModel()
   const sender = await start(), entity = sender.currentEntity!
   const book = { id: randomUUID(), name: '风土志', entries: [] }
   const style = { id: randomUUID(), name: '航海日志', html: '<panel-field ref="day"></panel-field>' }

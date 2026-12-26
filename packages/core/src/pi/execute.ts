@@ -2,6 +2,7 @@ import { runAgentLoop, type AgentTool, type AgentEvent, type AgentEventSink, typ
 import { isContextOverflow, type Api, type Message, type Model, type SimpleStreamOptions } from '@earendil-works/pi-ai'
 import type { RunBudget } from '../contracts/configuration'
 import { withCauseDetail } from '@earendil-works/pi-ai/utils/error-body'
+import { modelHttpError, modelNetworkError } from './request-error'
 import { sanitizeFailureDetail } from './failure-diagnostic'
 import { requestsTurnEnd } from './tool-turn'
 import { assistantDisplay } from './messages'
@@ -86,6 +87,18 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
   // 未显式声明 executionMode 的工具默认按串行保护，避免有副作用的工具在并行模式下产生竞态。
   const tools = (input.tools ?? []).map(tool => tool.executionMode ? tool : { ...tool, executionMode: 'sequential' as const })
   let failure: ModelFailureDiagnostic | undefined
+  let requestHint: string | undefined
+  const request = input.options.fetch ?? fetch
+  const fetchModel: NonNullable<ExecuteInput['options']['fetch']> = async (url, init) => {
+    try {
+      const response = await request(url, init)
+      requestHint = response.ok ? undefined : modelHttpError(response.status)
+      return response
+    } catch (error) {
+      requestHint = modelNetworkError(error)
+      throw error
+    }
+  }
   let mismatch: NonStreamingMismatch | undefined
   const streamFn = input.outputCarrier ? withOutputCarrier(input.streamFn, input.outputCarrier.tool, input.outputCarrier.onResponse) : input.streamFn
   try {
@@ -145,9 +158,10 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
         const maximum = budget.requestMilliseconds
         requestTimer = setTimeout(() => stopForLimit('requestMilliseconds', Math.floor(performance.now() - requestStartedAt), maximum), maximum)
       }
+      requestHint = undefined
       mismatch = undefined
       input.onRequestStart?.()
-      const requestOptions = { ...options, onNonStreamingMismatch: (issue: NonStreamingMismatch) => { mismatch = issue } }
+      const requestOptions = { ...options, fetch: fetchModel, onNonStreamingMismatch: (issue: NonStreamingMismatch) => { mismatch = issue } }
       // 只修改本次请求的副本，避免把预算快照累积到工具循环或会话历史中。
       if (hasBudget) {
         const notice = budgetNotice(budget, requests, calls, elapsed(), input.terminalTool)
@@ -175,7 +189,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
       if (overflow) {
         return { status: 'failed', text, error: 'provider', hint: '本次输入超过模型上下文窗口或服务请求大小限制。请打开「上下文预览」压缩历史、批量排除大项，或切换到更大窗口的模型后重试。未自动重试。' }
       }
-      return { status: 'failed', text, error: 'provider', ...(mismatch ? { hint: nonStreamingHint(mismatch) } : {}) }
+      return { status: 'failed', text, error: 'provider', ...(mismatch ? { hint: nonStreamingHint(mismatch) } : requestHint ? { hint: `${requestHint}未自动重试。` } : {}) }
     }
     if (response.stopReason === 'length') return { status: 'failed', text, error: 'output-limit' }
     if (endedWithTools) return { status: 'succeeded', text, stopReason: 'toolUse' }
@@ -186,6 +200,7 @@ export async function executeOnce(input: ExecuteInput): Promise<ExecutionResult>
     if (input.signal.aborted) return { status: 'cancelled', text }
     if (limited) return { status: 'failed', text, error: 'limit', limit: limited }
     if (input.onFailure) failure = { kind: 'execution', requests, detail: error instanceof Error ? withCauseDetail(error) : typeof error === 'string' ? error : undefined }
+    if (requestHint) return { status: 'failed', text, error: 'provider', hint: `${requestHint}未自动重试。` }
     return { status: 'failed', text, error: 'execution' }
   } finally {
     clearTimeout(timeout); clearTimeout(requestTimer)

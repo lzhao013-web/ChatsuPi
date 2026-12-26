@@ -14,6 +14,7 @@ import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { SettingsActions, SettingsPane, useSettingsDraft } from '../components/ui/settings-dialog'
 import { Dialog } from '../components/ui/dialog'
+import { configuredModels } from './model-readiness'
 import { ProviderModels } from './ProviderModels'
 import { ModelOptions } from './ModelOptions'
 import { ModelPickerSettings } from './ModelPickerSettings'
@@ -41,6 +42,7 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
   const [pickerTarget, setPickerTarget] = useState<GlobalTarget>()
   const showModelPicker = pickerTarget === target
   const [budgetFocus, setBudgetFocus] = useState<{ field: BudgetField } | null>(null)
+  const [requestList, setRequestList] = useState('')
   const [keys, setKeys] = useState<Record<string, string>>({})
   const changeKey = (id: string, key: string) => setKeys((current) => ({ ...current, [id]: key }))
   const [moduleDirty, setModuleDirty] = useState(false)
@@ -106,6 +108,12 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
   const addingConnection = config.connections.some(connection =>
     !state.global.connections.some(item => item.id === connection.id) && !config.models.some(model => model.connectionId === connection.id))
   const configuringConnection = page === 'models' && !showModelPicker && (addingConnection || Object.values(keys).some(key => key.trim()))
+  const firstConnection = configuringConnection && !state.global.connections.length && config.connections.length === 1 && !config.models.length
+    ? config.connections[0] : null
+  const canList = firstConnection && firstConnection.kind !== 'chatgpt-subscription' && (firstConnection.authMode === 'none' || firstConnection.vertex?.mode === 'adc' || !!keys[firstConnection.id]?.trim())
+  const assistant = target.onboarding && page === 'models' && !showModelPicker && !state.session && !configuringConnection
+    && configuredModels(config, state.connectionCredentials).some(m => m.id === config.defaultModelProfileId)
+    ? state.presets.find(p => p.id === 'assistant') : undefined
   const pageDirty = (id: SettingsPage): boolean => {
     if (id === 'models') return modelsDirty
     if (id === 'chat') return chatDirty
@@ -146,9 +154,18 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
     if (chatGptLogin) void window.chatsupiChat.command({ type: 'connection.chatgpt', connectionId: chatGptLogin, action: 'cancel' })
       .catch(() => setError('无法取消登录，请关闭浏览器授权页后重试'))
   }
-  const submit = (closeAfter = true) => {
+  const startAssistant = async () => {
+    if (!assistant) return
+    await save({ type: 'entity.start', preset: { id: assistant.id, revision: assistant.revision }, name: assistant.name,
+      modelProfileId: config.defaultModelProfileId, userPersonaId: config.defaultUserPersonaId })
+  }
+  const submit = (closeAfter = true, listAfterSave?: string, startChat = false) => {
     if (moduleDirty) { setError('请先保存或清空本页尚未保存的凭据。'); return }
-    if (!dirty) { if (closeAfter) scope.finish(); return }
+    if (!dirty) {
+      if (startChat) return act(async () => { await startAssistant(); scope.finish() })
+      if (closeAfter) scope.finish()
+      return
+    }
     const field = firstInvalidBudgetField(config)
     if (field) {
       setError(''); setNotice(''); setPage('budget'); setBudgetFocus({ field })
@@ -204,9 +221,9 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
       setModelRemoval({ sessions: affected, closeAfter })
       return
     }
-    return commit(closeAfter)
+    return commit(closeAfter, undefined, listAfterSave, startChat)
   }
-  const commit = (closeAfter: boolean, modelReassignment?: Extract<ChatCommand, { type: 'global.save' }>['modelReassignment']) => {
+  const commit = (closeAfter: boolean, modelReassignment?: Extract<ChatCommand, { type: 'global.save' }>['modelReassignment'], listAfterSave?: string, startChat = false) => {
     return act(async () => {
       await save({ type: 'global.save', config, ...(modelReassignment ? { modelReassignment } : {}) })
       modelOutputs.markSaved()
@@ -216,22 +233,37 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
         catch (cause) { throw new Error(`全局设置已保存，但“${connection.name}”的凭据未保存：${cause instanceof Error ? cause.message : '保存凭据失败'}`) }
         changeKey(connection.id, '')
       }
+      if (listAfterSave) setRequestList(listAfterSave)
+      if (startChat) await startAssistant()
       if (closeAfter) scope.finish()
     }, '全局设置已保存')
   }
   const dismiss = scope.close
-  const onlyClose = (independent || page === 'local-data') && !dirty
+  const choosingFirstConnection = page === 'models' && !config.connections.length && !dirty
+  const onlyClose = choosingFirstConnection || ((independent || page === 'local-data') && !dirty)
+  const saveLabel = canList ? '保存并获取模型' : configuringConnection ? '保存并继续'
+    : assistant ? dirty ? '保存并开始聊天' : '开始聊天' : '保存全局设置'
+  const saveState = () => {
+    if (busy) return '正在处理…'
+    if (choosingFirstConnection) return target.onboarding && <button type="button" className="text-button" onClick={target.onboarding.practice}>暂不接入，先做操作练习 →</button>
+    if (assistant) return `创建「${assistant.name}」和首个会话，不自动发送消息`
+    if (configuringConnection) return '保存所有全局修改，留在此页继续配置'
+    if (page === 'local-data') return dirty ? '其他页面有未保存的修改' : ''
+    if (moduleDirty) return '凭据尚未保存'
+    if (independent) return dirty ? '其他页面仍有未保存的修改，可直接保存全局设置' : '凭据独立保存'
+    return dirty ? '有未保存的修改' : '修改后保存生效'
+  }
   return <><SettingsPane title="全局设置" className="global-settings-dialog" category={current.label} busy={busy}
     leavePage={leavePage} modified={all.filter(item => pageDirty(item.id)).map(item => item.id)} onSave={() => { if (!onlyClose && dirty) void submit(false) }}
     headingClass={page === 'models' ? 'model-settings-heading' : undefined}
     heading={page === 'models' ? <>
       <h3>{current.label}</h3>
-      <div className="ui-segments" role="group" aria-label="模型配置视图">
+      {config.models.length > 0 && <div className="ui-segments" role="group" aria-label="模型配置视图">
         <button type="button" aria-pressed={!showModelPicker} onClick={() => setPickerTarget(undefined)}>连接与模型</button>
         <button type="button" aria-pressed={showModelPicker} onClick={() => setPickerTarget(target)}>快捷列表</button>
-      </div>
-      {!showModelPicker && <label className="setting-row" title="只用于新会话，不切换已有会话的模型">新会话默认模型
-        <select value={config.defaultModelProfileId} onChange={(event) => setConfig({ ...config, defaultModelProfileId: event.target.value })}><ModelOptions config={config} /></select>
+      </div>}
+      {!showModelPicker && config.models.length > 0 && <label className="setting-row" title="只用于新会话，不切换已有会话的模型">新会话默认模型
+        <select value={config.defaultModelProfileId} onChange={(event) => setConfig({ ...config, defaultModelProfileId: event.target.value })}>{!config.defaultModelProfileId && <option value="" disabled>请选择模型</option>}<ModelOptions config={config} /></select>
       </label>}
     </> : <div><h3>{current.label}</h3>{modulePage && <p>{modulePage.description}</p>}</div>}>
       {error && <p role="alert" className="error-box settings-feedback">{error}</p>}
@@ -239,7 +271,7 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
       <div className="settings-content" key={page}>
         {page === 'models' && <>
           <div className="model-settings-connections" hidden={showModelPicker}>
-            <ProviderModels key={`${initialConnectionId ?? ''}-${!!showModelConnection}`} state={state} config={config} outputs={modelOutputs} keys={keys} changeKey={changeKey} save={save} act={act} loginChatGpt={loginChatGpt} showConnection={showModelConnection} initialConnectionId={initialConnectionId} />
+            <ProviderModels key={`${initialConnectionId ?? ''}-${!!showModelConnection}`} state={state} config={config} outputs={modelOutputs} keys={keys} changeKey={changeKey} save={save} act={act} loginChatGpt={loginChatGpt} showConnection={showModelConnection} requestList={requestList} clearRequest={() => setRequestList('')} initialConnectionId={initialConnectionId} />
           </div>
           {showModelPicker && <ModelPickerSettings config={config} change={setConfig} />}
         </>}
@@ -325,10 +357,10 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
         {modulePage && <ModuleSettings key={credentialReset} createDrawingPreset={target.createDrawingPreset} definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
       </div>
       <footer className="settings-footer">
-        <p className="settings-save-state">{busy ? '正在处理…' : configuringConnection ? '保存所有全局修改，留在此页继续配置' : page === 'local-data' ? dirty ? '其他页面有未保存的修改' : '' : moduleDirty ? '凭据尚未保存' : independent ? dirty ? '其他页面仍有未保存的修改，可直接保存全局设置' : '凭据独立保存' : dirty ? '有未保存的修改' : '修改后保存生效'}</p>
+        <p className="settings-save-state">{saveState()}</p>
         {onlyClose ? <Button type="button" variant="secondary" onClick={dismiss}>关闭</Button> :
-          <SettingsActions label={configuringConnection ? '保存并继续' : '保存全局设置'} disabled={busy} changed={!configuringConnection && dirty}
-            cancel={dismiss} submit={finish => void submit(finish && !configuringConnection)} />}
+          <SettingsActions label={saveLabel} disabled={busy} changed={!configuringConnection && dirty}
+            cancel={dismiss} submit={finish => void submit(finish && !configuringConnection, finish && canList ? firstConnection?.id : undefined, finish && !!assistant)} />}
       </footer>
   </SettingsPane>
   {chatGptLogin && <Dialog title="登录 ChatGPT" className="context-compact-dialog" onClose={cancelChatGpt} footer={<div className="app-dialog-actions">

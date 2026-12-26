@@ -12,6 +12,8 @@ import { randomSourcesSchema, type RandomSource } from './random-sources'
 import { statusPanelLibrarySchema, type StatusPanelGroup } from './status-panel'
 
 const id = z.uuid()
+// 空字符串表示尚未选择模型，仅允许用于全局默认值和会话选择，不是可引用的资源 ID。
+export const modelSelectionSchema = id.or(z.literal(''))
 const name = z.string().trim().min(1).max(120)
 const proxyUrl = z.string().trim().max(2048).refine((value) => {
   const url = URL.parse(value)
@@ -80,8 +82,8 @@ export const globalConfigurationSchema = z.object({
   schemaVersion: z.literal(1), revision: z.number().int().positive(),
   hideExperimentalModules: z.boolean().default(true), autoApproveAllTools: z.boolean().default(false),
   chatPreferences: chatPreferencesSchema,
-  defaultModelProfileId: id, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(), operationTimeouts: operationTimeoutsSchema.optional(), appearance: globalAppearanceSchema.optional(),
-  connections: z.array(globalConnectionSchema).min(1), models: z.array(globalModelProfileSchema).min(1), personas: z.array(globalUserPersonaSchema),
+  defaultModelProfileId: modelSelectionSchema, defaultUserPersonaId: id.nullable(), runBudget: runBudgetSchema.optional(), operationTimeouts: operationTimeoutsSchema.optional(), appearance: globalAppearanceSchema.optional(),
+  connections: z.array(globalConnectionSchema), models: z.array(globalModelProfileSchema), personas: z.array(globalUserPersonaSchema),
   webProxyUrl: proxyUrl.optional(),
   imagePresets: z.array(imagePresetSchema).optional(),
   speechPresets: z.array(speechPresetSchema).optional(), defaultSpeechPresetId: z.uuid().optional(),
@@ -94,7 +96,7 @@ export const globalConfigurationSchema = z.object({
 }).strict().superRefine((value, ctx) => {
   for (const items of [value.connections, value.models, value.personas, value.characterProfiles ?? [], value.worldBooks ?? [], value.imagePresets ?? [], value.speechPresets ?? [], value.voiceLibrary ?? []]) if (new Set(items.map((item) => item.id)).size !== items.length) ctx.addIssue({ code: 'custom', message: '全局资源 ID 重复' })
   const modelIds = new Set(value.models.map((model) => model.id))
-  if (!modelIds.has(value.defaultModelProfileId)) ctx.addIssue({ code: 'custom', message: '默认模型配置不存在' })
+  if (value.defaultModelProfileId && !modelIds.has(value.defaultModelProfileId)) ctx.addIssue({ code: 'custom', message: '默认模型配置不存在' })
   if (value.defaultSpeechPresetId && !value.speechPresets?.some(p => p.id === value.defaultSpeechPresetId)) ctx.addIssue({ code: 'custom', path: ['defaultSpeechPresetId'], message: '默认语音预设不存在。' })
   for (const preset of value.imagePresets ?? []) {
     if (preset.draftModelProfileId && !modelIds.has(preset.draftModelProfileId)) ctx.addIssue({ code: 'custom', path: ['imagePresets'], message: `绘图预设「${preset.name}」引用的画面描述模型不存在，请更换模型或选择跟随会话。` })
@@ -184,7 +186,7 @@ export const portableSessionSettingsSchema = z.strictObject({
   autoReplyLimit: z.number().int().min(1).max(maxAutoReplyLimit).optional(),
 })
 export const sessionSettingsSchema = portableSessionSettingsSchema.extend({
-  modelProfileId: id, userPersonaId: id.nullable(),
+  modelProfileId: modelSelectionSchema, userPersonaId: id.nullable(),
   workspaceDirectory: z.string().trim().max(4096).nullable().transform((value) => value || null),
   visualPins: visualLookSchema.optional(),
   sceneBackgroundId: imageAssetIdSchema.optional(),
@@ -223,12 +225,19 @@ export function connectionProvider(connection: Pick<GlobalConnection, 'kind' | '
     ...(connection.allowInsecureHttp === undefined ? {} : { allowInsecureHttp: connection.allowInsecureHttp }),
   }
 }
+export function resolveSessionScope(global: GlobalConfiguration, settings: SessionSettings): ModuleSessionScope {
+  const { modelProfileId } = settings
+  if (modelProfileId && !global.models.some(item => item.id === modelProfileId)) throw new Error('会话引用的全局模型已不存在，请重新选择')
+  const persona = settings.userPersonaId === null ? null : global.personas.find((item) => item.id === settings.userPersonaId)
+  if (persona === undefined) throw new Error('会话引用的全局用户人设已不存在，请重新选择')
+  return { randomSources: global.randomSources, webProxyUrl: global.webProxyUrl, modelProfileId: modelProfileId || undefined, characterProfiles: global.characterProfiles, imagePresets: global.imagePresets, speechPresets: global.speechPresets, defaultSpeechPresetId: global.defaultSpeechPresetId, voiceLibrary: global.voiceLibrary, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] }
+}
+
 export function resolveSessionSettings(global: GlobalConfiguration, settings: SessionSettings): { model: ModelSettings; profile: GlobalModelProfile; connection: GlobalConnection; scope: ModuleSessionScope } {
+  if (!settings.modelProfileId) throw new Error('请先为会话选择模型')
   const model = global.models.find((item) => item.id === settings.modelProfileId)
   if (!model) throw new Error('会话引用的全局模型已不存在，请重新选择')
   const connection = global.connections.find((item) => item.id === model.connectionId)!
-  const persona = settings.userPersonaId === null ? null : global.personas.find((item) => item.id === settings.userPersonaId)
-  if (persona === undefined) throw new Error('会话引用的全局用户人设已不存在，请重新选择')
   const override = sessionThinkingOverride(settings)
   const thinkingLevel = override === undefined ? model.thinkingLevel : override === 'auto' ? undefined : override
   return {
@@ -239,6 +248,6 @@ export function resolveSessionSettings(global: GlobalConfiguration, settings: Se
       ...(model.capabilities ? { capabilities: model.capabilities } : {}),
     },
     profile: model, connection,
-    scope: { randomSources: global.randomSources, webProxyUrl: global.webProxyUrl, modelProfileId: model.id, characterProfiles: global.characterProfiles, imagePresets: global.imagePresets, speechPresets: global.speechPresets, defaultSpeechPresetId: global.defaultSpeechPresetId, voiceLibrary: global.voiceLibrary, statusPanels: global.statusPanels ?? [], userPersona: persona, workspaceDirectory: settings.workspaceDirectory, worldBooks: global.worldBooks ?? [] },
+    scope: resolveSessionScope(global, settings),
   }
 }

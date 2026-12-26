@@ -33,7 +33,7 @@ import { memoryWriteMessageIds } from './memory-sync'
 import { ToolStore } from '../storage/tool-store'
 import { toolGroupIndex } from '../contracts/tool-view'
 import { toolConnectionKey } from './tool-permissions'
-import { resolveSessionSettings, connectionProvider, sessionThinkingOverride } from '../contracts/configuration'
+import { resolveSessionScope, resolveSessionSettings, connectionProvider, sessionThinkingOverride } from '../contracts/configuration'
 import { StatusStore } from '../storage/status-store'
 import { panelResourceReceiver } from './status-panel'
 import type { ChatDependencies } from './chat-dependencies'
@@ -63,7 +63,7 @@ export class SessionQuery {
       return this.contextGroups(session).filter(group => !group.otherVersion).map(({ id, enabled, beforeMessageId }) => ({ id, enabled, beforeMessageId }))
     }
     const entity = this.scenes.speaker(session)
-    const { scope } = resolveSessionSettings(this.store.configs.global(), speakerSettings(session))
+    const scope = resolveSessionScope(this.store.configs.global(), speakerSettings(session))
     const base = this.dependencies.registry.forSession(scope).forInstances(entity.instances)
     if (field === 'context') {
       const { includedInstances, instanceStates, readOnlyMemory, customMacros, variableOverrides, resourceSelections } = session.context
@@ -89,8 +89,9 @@ export class SessionQuery {
     const member = session.scene?.options?.members?.[session.entityId]
     if (capability === 'preset') return { ...result, inherited: false, reason: '预设只在创建实体时复制模块，不持续继承。改预设不会更新已有实体或会话。' }
     const global = this.store.configs.global()
-    const { scope, profile } = resolveSessionSettings(global, speakerSettings(session))
-    if (capability === 'model') return { ...result, modelProfileId: profile.id, source: member?.modelProfileId ? 'member' : 'session',
+    const scope = resolveSessionScope(global, speakerSettings(session))
+    if (capability === 'model' && !scope.modelProfileId) return { ...result, reason: '会话尚未选择模型。' }
+    if (capability === 'model') return { ...result, modelProfileId: scope.modelProfileId, source: member?.modelProfileId ? 'member' : 'session',
       ...(member?.modelProfileId && { sessionModelProfileId: session.settings.modelProfileId }),
       reason: member?.modelProfileId ? '场景成员指定的模型优先于会话选择，对已有会话也生效。' : '使用本会话已选模型。场景和全局默认模型只用于初始化新会话。',
     }
@@ -164,8 +165,10 @@ export class SessionQuery {
     const session = sessionId ? this.settingsSession(sessionId) : null
     const original = session && entities.find(item => item.id === session.entityId)
     const entity = session && original && participatingEntity(original, session.scene?.options, this.dependencies.registry, session.context)
-    const resolved = entity && session ? resolveSessionSettings(global, speakerSettings(session)) : null
-    const scoped = entity && resolved ? this.dependencies.registry.forSession(resolved.scope).forInstances(entity.instances) : this.dependencies.registry.forGlobal(global)
+    const settings = entity && session ? speakerSettings(session) : null
+    const resolved = settings?.modelProfileId ? resolveSessionSettings(global, settings) : null
+    const scope = settings && (resolved?.scope ?? resolveSessionScope(global, settings))
+    const scoped = entity && scope ? this.dependencies.registry.forSession(scope).forInstances(entity.instances) : this.dependencies.registry.forGlobal(global)
     const modelThinking = Object.fromEntries(global.models.map((item) => {
       const connection = global.connections.find((entry) => entry.id === item.connectionId)!
       return [item.id, resolveThinkingCapability({
@@ -197,7 +200,7 @@ export class SessionQuery {
       connectionCredentials: Object.fromEntries(global.connections.map((connection) => [connection.id, this.dependencies.credentials.has(connectionProvider(connection, 'credential'), connection.id)])),
       searchCredentials: { tavily: this.dependencies.searchCredentials.has('tavily'), exa: this.dependencies.searchCredentials.has('exa') },
     }
-    if (!session || !entity || !resolved) return { ...catalog,
+    if (!session || !entity || !scope) return { ...catalog,
       ...(session ? { selection: 'unavailable', unavailableSessionEntityId: session.entityId } as const : { selection: 'none', unavailableSessionEntityId: null } as const),
       session: null, currentEntity: null, sessionModel: null, sessionThinking: null, hasCredential: false, contextUsage: null, preview: null,
       generation: { regenerate: null, continue: null, retry: null, resume: null }, worldBookPreview: null, statusPanel: null, moduleIssues: {}, replyRegex: { rules: [], issue: null },
@@ -258,7 +261,8 @@ export class SessionQuery {
       const context = this.store.scenes.context(session.id, id)!
       const member = participatingEntity(entities.find(e => e.id === id)!, options, scoped, context)
       const memberSession = { ...session, entityId: id, context: { ...context, entries: [...context.entries, ...publicMessages] } }
-      const scopedMember = id === session.entityId ? { panels, registry, dice } : scopeMember(member, memberSession, this.dependencies.registry.forSession(resolveSessionSettings(global, speakerSettings(memberSession)).scope))
+      const scopedMember = id === session.entityId ? { panels, registry, dice }
+        : scopeMember(member, memberSession, this.dependencies.registry.forSession(resolveSessionScope(global, speakerSettings(memberSession))))
       const look = member.instances.filter(i => !environment.includes(i) && activeInstance(context, i)).map(i => scopedMember.registry.visuals(i)).find(Boolean)?.look
       const views = scopedMember.panels.map(p => p.view)
       return [id, { dice: scopedMember.dice, entity: member, look, context, rules: session.scene!.rulesBySpeaker![id], panels: views, panel: views[0] ?? null }]
@@ -271,9 +275,9 @@ export class SessionQuery {
     const toolCalls = history?.calls ?? this.tools.calls(session.id)
     const retained = latest && canRetry(latest) ? checkpoint(session, relations, latest,
       !history && session.scene && latest.speakerId !== entity.id ? this.tools.groups(session.id, latest.speakerId) : savedGroups, toolCalls, dismissedRunIds) : null
-    let estimate = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), this.counter({
+    let estimate = preview.ok ? estimateInput(preview.value, tools.filter((tool) => tool.enabled && !tool.issue && !tool.afterReply), resolved ? this.counter({
       modelId: resolved.model.provider.modelId, connection: resolved.connection, download: global.chatPreferences.downloadTokenizers !== false,
-    })) : null
+    }) : undefined) : null
     let pendingId: string | undefined
     if (estimate instanceof Promise) {
       if (deferUsage) {
@@ -286,10 +290,10 @@ export class SessionQuery {
     }
     return { ...catalog, memberViews, selection: 'session', unavailableSessionEntityId: null, messageEntries,
       session: { ...session, context: { ...session.context, entries } }, currentEntity: { ...entity, instances: entity.instances.map(i => scoped.normalize(i)) },
-      sessionModel: resolved.model, hasCredential: this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id),
-      sessionThinking: { capability: modelThinking[resolved.profile.id], modelDefault: resolved.profile.thinkingLevel ?? null,
+      sessionModel: resolved?.model ?? null, hasCredential: !!resolved && this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id),
+      sessionThinking: resolved && { capability: modelThinking[resolved.profile.id], modelDefault: resolved.profile.thinkingLevel ?? null,
         sessionOverride: sessionThinkingOverride(speakerSettings(session)) ?? null, effective: resolved.model.thinkingLevel ?? null, issue: thinkingIssue(resolved.model) },
-      preview, contextUsage: { ...resolveContextWindow(resolved.model), ...(pendingId && { pendingId }), estimatedInputTokens: estimate?.total ?? null, tokensBySource: estimate?.tokensBySource ?? {} },
+      preview, contextUsage: { ...(resolved ? resolveContextWindow(resolved.model) : { contextWindow: null, source: 'unknown' as const }), ...(pendingId && { pendingId }), estimatedInputTokens: estimate?.total ?? null, tokensBySource: estimate?.tokensBySource ?? {} },
       generation: { regenerate: target ? { messageId: target } : null, continue: continuation ? { messageId: continuation } : null,
         retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result, ...(latest.processing?.recovery === 'compression' ? { compressionFailed: true } : {}) } : null,
         resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },
@@ -297,7 +301,7 @@ export class SessionQuery {
       dice, moduleIssues, replyRegex, tools, executions, dismissedRunIds, replySelections: selections, statusPanels, statusPanel: statusPanels[0] ?? null,
       memoryWriteMessageIds: memoryWriteMessageIds(session, relations, toolCalls), memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
       ...(visuals && { visuals }), replyResources: publications, ...presentation.distribute(visible), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
-      toolConnectionKey: toolConnectionKey(resolved.connection),
+      toolConnectionKey: resolved && toolConnectionKey(resolved.connection),
       toolGrants: [...this.runs.rules(session.id), ...this.tools.grants(session.id, session.scene ? undefined : entity.id)], runSteps: this.tools.steps(session.id),
     }
   }

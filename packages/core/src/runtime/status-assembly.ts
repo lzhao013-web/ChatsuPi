@@ -9,7 +9,7 @@ import { instantiatePreset } from '../modules/presets'
 import type { ChatStore } from '../storage/chat-store'
 import { MemoryStore } from '../storage/memory-store'
 import { sessionModules } from './session-modules'
-import { emptyModuleScope, resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { emptyModuleScope, resolveSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 import { StatusStore } from '../storage/status-store'
 import { panelUpdateMode, describeStatusAutomaticResources, statusResourcePresentation, resolvePanelContent, preserveStatusActionPermissions, statusPanelConfigVersion, statusStyleEntry, inspectStatusStyle, statusValues, statusPanelBindingSchema, statusPanelLibrarySchema, statusValidationMessage, type StatusAssembly, type StatusAssemblyTarget, type StatusPanel, type StatusPreviewRequest } from '../contracts/status-panel'
 import type { EntityManagement } from './entity-management'
@@ -156,7 +156,7 @@ export class StatusAssemblyService {
       includedInstances: [...new Set([...session.context.includedInstances, instance.instanceId])],
       instanceStates: { ...session.context.instanceStates, [instance.instanceId]: true },
     } }
-    const view = draftSession && sessionModules(this.memory, this.status, this.registry.forSession(resolveSessionSettings(nextGlobal, draftSession.settings).scope), nextEntity, draftSession, { processing: new ProcessingStore(this.store.db) }).panels.find(p => p.view.instanceId === instance.instanceId)!.view
+    const view = draftSession && sessionModules(this.memory, this.status, this.registry.forSession(resolveSessionScope(nextGlobal, draftSession.settings)), nextEntity, draftSession, { processing: new ProcessingStore(this.store.db) }).panels.find(p => p.view.instanceId === instance.instanceId)!.view
     const values = view ? view.values : statusValues(fields, initialValues)
     const reader = this.entityContentDefaults(nextGlobal, nextEntity)
     const content = view ? view.content : resolvePanelContent(html, contentBindings, reader)

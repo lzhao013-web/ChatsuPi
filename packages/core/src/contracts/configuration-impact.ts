@@ -11,7 +11,7 @@ export function moduleRemovalImpact(entity: Entity, next: Entity['instances'], s
 
 export function modelRemovalImpact(models: GlobalConfiguration['models'], sessions: SessionSummary[]) {
   const remaining = new Set(models.map(model => model.id))
-  return { remaining, affected: sessions.filter(session => !remaining.has(session.modelProfileId)) }
+  return { remaining, affected: sessions.filter(session => session.modelProfileId && !remaining.has(session.modelProfileId)) }
 }
 
 /** 移出默认名册不会解除专属归属。转为专属前的单聊和其他场景会话不在删除范围内。 */

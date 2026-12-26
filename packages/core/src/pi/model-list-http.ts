@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { modelHttpError, modelNetworkError } from './request-error'
 
 export interface ModelListOptions { fetch?: typeof fetch; timeoutMilliseconds?: number; signal?: AbortSignal }
 const responseLimit = 2 * 1024 * 1024
@@ -12,7 +13,7 @@ export function modelPageReader(options: ModelListOptions) {
   return async <T>(url: URL, headers: Record<string, string>, schema: z.ZodType<T>, format: 'json' | 'text' = 'json'): Promise<T> => {
     try {
       const response = await (options.fetch ?? globalThis.fetch)(url.href, { headers, redirect: 'error', signal })
-      if (!response.ok) { await response.body?.cancel(); throw new ModelListError(`获取模型列表失败（HTTP ${response.status}），请检查接口和凭据。`) }
+      if (!response.ok) { await response.body?.cancel(); throw new ModelListError(modelHttpError(response.status, '获取模型列表失败')) }
       const reader = response.body?.getReader()
       if (!reader) throw new ModelListError('模型列表格式不合法')
       const chunks: Uint8Array[] = []; let size = 0
@@ -38,7 +39,7 @@ export function modelPageReader(options: ModelListOptions) {
       if (timeout?.aborted) throw new Error(`获取模型列表达到 ${ms! / 1000} 秒超时上限`)
       if (signal?.aborted) throw new Error('已取消获取模型列表')
       if (error instanceof ModelListError) throw error
-      throw new Error('无法获取模型列表，请检查连接和网络后重试。')
+      throw new Error(`无法获取模型列表。${modelNetworkError(error)}`)
     }
   }
 }

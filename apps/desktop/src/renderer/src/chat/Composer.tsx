@@ -203,6 +203,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
         <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} chatGptSubscription={state.sessionModel?.provider.kind === 'chatgpt-subscription'} thinkingIssue={thinkingIssue}
           canResetThinking={state.sessionThinking?.sessionOverride !== null && state.sessionThinking?.sessionOverride !== undefined}
           blockerId={modelBlockerId} state={state} openSettings={setEditor}
+          switchModel={!memberModel && !busy && !generationBlocked && !active && !statusPending ? updateSessionModel : undefined}
           resetThinking={() => updateSessionThinking(undefined, memberModel ?? session.settings.modelProfileId)}
           openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true,
             initialConnectionId: state.global.models.find(m => m.id === (memberModel ?? session.settings.modelProfileId))?.connectionId })} />
@@ -215,7 +216,8 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
       <div className="composer-actions">
         {!exitImmersive && memberModel && scene && <button type="button" className="composer-choice" onClick={() => setEditor({ kind: 'scene-settings', scene, memberId: session.entityId, focus: 'model' })}
           title="修改此成员在本场景中的发言模型" aria-haspopup="dialog"><span className="truncate">{session.scene?.names[session.entityId]} · {state.global.models.find(m => m.id === memberModel)?.name}</span><ArrowUpRight size={13} aria-hidden="true" /></button>}
-        {!exitImmersive && !memberModel && <ComposerModelPicker key={session.id} openSettings={() => setEditor({ kind: 'session-settings', page: 'basic', focus: 'model' })} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled && !group.otherVersion)} modelProfileId={session.settings.modelProfileId}
+        {!exitImmersive && !memberModel && !state.global.models.length && <button type="button" className="composer-choice" onClick={() => setEditor({ kind: 'global', initialPage: 'models' })}>配置模型</button>}
+        {!exitImmersive && !memberModel && state.global.models.length > 0 && <ComposerModelPicker key={session.id} openSettings={() => setEditor({ kind: 'session-settings', page: 'basic', focus: 'model' })} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled && !group.otherVersion)} modelProfileId={session.settings.modelProfileId}
           sessionThinkingLevels={session.settings.thinkingLevels}
           modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}
           onChange={updateSessionModel}

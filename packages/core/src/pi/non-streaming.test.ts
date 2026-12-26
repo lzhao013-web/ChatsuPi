@@ -116,7 +116,8 @@ it.each([
   const result = await executeOnce({ ...resolveChatModel(settings()), messages: inputMessages(), signal: new AbortController().signal, onFailure,
     options: { apiKey: 'synthetic-key', fetch: async () => Response.json(body, { status }) },
   })
-  expect(result).toEqual({ status: 'failed', text: '', error: 'provider' })
+  expect(result).toEqual({ status: 'failed', text: '', error: 'provider', ...(status === 401 && { hint: expect.stringMatching(/HTTP 401.*认证失败/) }) })
+  expect(JSON.stringify(result)).not.toContain(detail)
   expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({ detail: expect.stringContaining(detail), stopReason: undefined }))
 })
 

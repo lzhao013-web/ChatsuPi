@@ -14,7 +14,7 @@ import type { ChatStore } from '../storage/chat-store'
 import { initializeMessages } from './initialize'
 import { MemoryStore } from '../storage/memory-store'
 import { ToolStore } from '../storage/tool-store'
-import { resolveSessionSettings, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { resolveSessionScope, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
 import { moduleRemovalImpact, sameIds } from '../contracts/configuration-impact'
 import type { ChatDependencies } from './chat-dependencies'
 
@@ -191,7 +191,7 @@ export class EntityManagement {
     }
   }
   private newSession(entity: Entity, title: string, settings: SessionSettings, global: GlobalConfiguration): Session {
-    const registry = this.dependencies.registry.forSession(resolveSessionSettings(global, settings).scope)
+    const registry = this.dependencies.registry.forSession(resolveSessionScope(global, settings))
     const session: Session = { id: randomUUID(), entityId: entity.id, title, version: 1, settings,
       context: memberContext(entity,registry), messages: [] }
     initializeMessages(entity, session, registry)
@@ -318,7 +318,7 @@ export class EntityManagement {
   attachSessionModule(session: Session, revision: number, module: ModuleTemplate) {
     const entity = this.store.entity(session.entityId)
     const [instance] = instantiatePreset({ modules: [module] })
-    const registry = this.dependencies.registry.forSession(resolveSessionSettings(this.store.configs.global(), session.settings).scope)
+    const registry = this.dependencies.registry.forSession(resolveSessionScope(this.store.configs.global(), session.settings))
     this.store.transaction(() => {
       this.saveEntity({ type: 'entity.save', id: entity.id, revision, name: entity.name, instances: [...entity.instances, instance], confirmedRemovedIds: [], confirmedSessionIds: [] })
       this.includeModule(session, instance, registry)

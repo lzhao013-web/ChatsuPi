@@ -39,7 +39,7 @@ import { ToolStore } from '../storage/tool-store'
 import { RunTools } from './tools'
 import { ReplyRelations, resumeParent } from '../contracts/reply-relations'
 import { resolveRegexRules } from '../regex/rules'
-import { resolveSessionSettings, type GlobalConnection } from '../contracts/configuration'
+import { resolveSessionScope, resolveSessionSettings, type GlobalConnection } from '../contracts/configuration'
 import { toolConnectionKey } from './tool-permissions'
 import { vertexEndpoint } from '../contracts/model'
 
@@ -558,7 +558,7 @@ export class RunService {
     if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
     const entity = sceneSpeaker(this.store, this.registry, session)
     const global = this.store.configs.global()
-    const { scope } = resolveSessionSettings(global, speakerSettings(session))
+    const scope = resolveSessionScope(global, speakerSettings(session))
     const { panels } = sessionStatus(this.status, this.registry.forSession(scope), entity, session)
     const frame = panels.find(p => instanceId ? p.view.instanceId === instanceId : panels.length === 1)
     const current = frame?.view
@@ -648,7 +648,7 @@ export class RunService {
       const view = this.store.forMessage(current, replyId)
       const entity = sceneSpeaker(this.store, this.registry, view)
       const instance = entity.instances.find(item => item.instanceId === turn.instanceId)
-      const { scope } = resolveSessionSettings(this.store.configs.global(), speakerSettings(view))
+      const scope = resolveSessionScope(this.store.configs.global(), speakerSettings(view))
       const registry = this.registry.forSession(scope)
       if (!instance || !activeInstance(view.context, instance) || registry.statusPanel(instance)?.group.id !== turn.groupId) {
         this.status.save(runId, statusFinishIssue(turn, '面板或字段组已改变，未应用本次结算。'))

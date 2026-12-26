@@ -206,7 +206,7 @@ export function CreateEditor({ state, initialSource, initialDraft, scene, create
               {scene ? <p className="hint">仅在{scene.name ? `「${scene.name}」` : '当前场景'}使用，不新建单聊，也不加入已有会话。之后可在实体库编辑或转为通用实体。</p> : <>
                 <div className="settings-rows">
                   <label className="setting-row" htmlFor={modelFieldId}>使用模型
-                    <select id={modelFieldId} aria-label={starters?.length ? '初始会话使用模型' : '首个会话使用模型'} value={effectiveModelId} onChange={(event) => setModelId(event.target.value)}><ModelOptions config={state.global} /></select>
+                    <select id={modelFieldId} aria-label={starters?.length ? '初始会话使用模型' : '首个会话使用模型'} value={effectiveModelId} onChange={(event) => setModelId(event.target.value)}>{!effectiveModelId && <option value="" disabled>暂不选择模型</option>}<ModelOptions config={state.global} /></select>
                   </label>
                   <label className="setting-row" htmlFor={personaFieldId}>用户人设
                     <select ref={personaInput} id={personaFieldId} aria-label={starters?.length ? '初始会话用户人设' : '首个会话用户人设'} aria-required={requiresPersona || undefined} aria-describedby={needsPersona ? personaHintId : undefined} value={effectivePersonaId} onChange={(event) => setPersonaId(event.target.value)}>

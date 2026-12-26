@@ -211,7 +211,7 @@ function DrawingEditor({ state, entity, instance, messageId, close, owner, confi
     <details className="settings-disclosure"><summary>拟写设置与上下文</summary>
       <div className="grid gap-3 mt-2">
         <label>本次补充（仅用于拟写）<textarea value={hint} onChange={e => setHint(e.target.value)} placeholder="例如：从车窗里往外看，保留雨夜的灯光" /></label>
-        <label>本次画面描述模型<select value={draftModelOverride} onChange={e => { setDraftModelOverride(e.target.value); setSendReferenceImages(false) }}><option value="">{preset.draftModelProfileId ? '跟随绘图预设' : '跟随会话'} · {defaultDraftModel?.name}</option><ModelOptions config={state.global} /></select></label>
+        <label>本次画面描述模型<select value={draftModelOverride} onChange={e => { setDraftModelOverride(e.target.value); setSendReferenceImages(false) }}><option value="">{preset.draftModelProfileId ? '跟随绘图预设' : '跟随会话'} · {defaultDraftModel?.name ?? '未选择模型'}</option><ModelOptions config={state.global} /></select></label>
         {references.length > 0 && <>
           <label className="check-label"><input type="checkbox" checked={sendReferenceImages} onChange={e => setSendReferenceImages(e.target.checked)} />同时发送图片给拟写模型</label>
           <p className="hint">开启后，即使在本地出图，云端拟写模型也会收到缩略图。更换模型或参考图后需重新勾选。</p>

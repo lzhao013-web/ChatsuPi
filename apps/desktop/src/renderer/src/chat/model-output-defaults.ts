@@ -42,7 +42,8 @@ export function useModelOutputDefaults(config: GlobalConfiguration, setConfig: (
         return model
       })
       setAutomatic(ids)
-      apply({ ...config, models: [...config.models, ...added] }, ids, limits)
+      const first = !config.models.length && added.length === 1 ? added[0].id : config.defaultModelProfileId
+      apply({ ...config, defaultModelProfileId: first, models: [...config.models, ...added] }, ids, limits)
       return added
     },
     setMaxTokens: (id: string, maxTokens: number) => {

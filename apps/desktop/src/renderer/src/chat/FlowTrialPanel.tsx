@@ -44,6 +44,7 @@ export function FlowTrialPanel({ flow, global, invalid, trial, show }: {
     } finally { job.current = null }
   }
   const describe = (id: string) => {
+    if (!id) return '未选择模型'
     const model = global.models.find(m => m.id === id)
     return model ? `${model.name} · ${global.connections.find(c => c.id === model.connectionId)?.name}` : '模型不可用'
   }
@@ -53,7 +54,7 @@ export function FlowTrialPanel({ flow, global, invalid, trial, show }: {
     <details className="flow-trial inspector-disclosure"><summary>试运行整个流程</summary>
       <div className="processor-editor" onChange={() => show(undefined)}>
         <p className="hint">模拟一次发送，条件由实际输出决定，不使用预览选择。仅使用手填样本、步骤指令和专用资料，不读取实际聊天、角色设定或以前回合的字段。不调用工具，不保存回复或投递结果。</p>
-        <label>试运行主模型<select value={modelId} disabled={running} onChange={e => choose(e.target.value)}>{global.models.map(m => <option key={m.id} value={m.id}>{describe(m.id)}</option>)}</select></label>
+        <label>试运行主模型<select value={modelId} disabled={running || !global.models.length} onChange={e => choose(e.target.value)}>{!modelId && <option value="" disabled>{global.models.length ? '请选择模型' : '请先配置模型'}</option>}{global.models.map(m => <option key={m.id} value={m.id}>{describe(m.id)}</option>)}</select></label>
         <label>模拟用户消息<textarea value={sample} disabled={running} onChange={e => input(e.target.value)} /></label>
         <label>模拟历史（可选，每行一条用户消息）<textarea value={history} disabled={running} onChange={e => setHistory(e.target.value)} /></label>
         {mock.map(n => <label key={n.id}>{n.name} · 代替模块资料和公开内容<textarea value={materials[n.id] ?? ''} disabled={running} onChange={e => setMaterials({ ...materials, [n.id]: e.target.value })} /></label>)}

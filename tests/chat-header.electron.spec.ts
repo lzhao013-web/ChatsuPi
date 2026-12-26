@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Loc
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { configureModel } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
 import { openEntityModules } from './fixtures/entity-actions'
 
@@ -45,6 +46,7 @@ test('宽窄窗口均使用单行图标顶栏，会话设置和操作保持可�
     expect(await navigation.getByRole('button', { name: '全局搜索服务', exact: true }).count()).toBe(0)
     await expect(navigation.getByRole('button', { name: '全局设置', exact: true })).toBeVisible()
     await expect(page.locator('.chat-header')).toHaveCount(0)
+    await configureModel(page, { provider: { kind: 'openai-compatible', modelId: 'test-model', baseUrl: 'http://127.0.0.1:12345/v1' }, temperature: null, maxTokens: 256 })
     const models = await page.evaluate(async () => {
       const { global: config } = await window.chatsupiChat.load(null)
       const model = config.models.find((item) => item.id === config.defaultModelProfileId)!

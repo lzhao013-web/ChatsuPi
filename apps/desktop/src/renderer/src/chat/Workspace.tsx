@@ -605,7 +605,8 @@ export function Workspace() {
             report={setError}
             start={item => startSession(item.id)}
             create={(initialSource) => setEditor({ kind: 'create', initialSource })}
-            openModelSettings={() => setEditor({ kind: 'global', initialPage: 'models', showModelConnection: true })}
+            openModelSettings={() => setEditor({ kind: 'global', initialPage: 'models',
+              onboarding: !state.global.models.length && !state.sessions.length ? { practice: () => void openPractice() } : undefined })}
             openPersonaSettings={() => setEditor({ kind: 'global', initialPage: 'module:user-persona' })}
             openPractice={() => void openPractice()}
             startNewEdition={() => void openPractice(true)}

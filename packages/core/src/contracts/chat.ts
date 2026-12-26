@@ -13,7 +13,7 @@ import { entityAppearanceSchema, readingLayoutSchema, type EntityAppearance } fr
 import { presetContentSchema, presetIdSchema, type GlobalPreset, type ModuleDescriptor, type PresetImportPreview, type PresetImportOptions } from './presets'
 import { sessionThinkingLevelSchema } from './model'
 import type { AutomaticModelCapabilities, AvailableModel, ContextWindowInfo, ModelOutputLimits, ModelSettings, ProviderSettings, SessionThinkingState, ThinkingCapabilityInfo } from './model'
-import { type GlobalConnection, globalConfigurationSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
+import { type GlobalConnection, globalConfigurationSchema, modelSelectionSchema, replyDisplayModeSchema, sessionSettingsSchema, type GlobalConfiguration, type ReplyDisplayMode, type SessionSettings } from './configuration'
 import type { Message } from '@earendil-works/pi-ai'
 import type { ContextToolGroup, ToolCallRecord, ToolGrant, ToolGroup, ToolInfo, RunStep, SearchProvider } from './tools'
 import type { ToolCallView, ToolGroupView } from './tool-view'
@@ -136,7 +136,7 @@ export type SessionChatState<Details extends WorkspaceDetails = WorkspaceDetails
   dismissedRunIds: string[]
   replySelections: readonly import('./reply-selection').ReplySelection[]
   selection: 'session'; session: Session; currentEntity: Entity; messageEntries: Record<string, MessageEntry>; unavailableSessionEntityId: null
-  sessionModel: ModelSettings; sessionThinking: SessionThinkingState; contextUsage: ContextWindowInfo & { pendingId?: string; estimatedInputTokens: number | null; tokensBySource: Record<string, number> }
+  sessionModel: ModelSettings | null; sessionThinking: SessionThinkingState | null; contextUsage: ContextWindowInfo & { pendingId?: string; estimatedInputTokens: number | null; tokensBySource: Record<string, number> }
 }
 export type ChatState<Details extends WorkspaceDetails = WorkspaceDetails> = SessionChatState<Details> | (ChatView & Pick<Details, 'toolCalls' | 'toolGroups'> & {
   session: null; currentEntity: null; sessionModel: null; sessionThinking: null; preview: null; contextUsage: null
@@ -200,8 +200,8 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('scene.auto-reply'), ...sessionTarget }),
   z.strictObject({ type: z.literal('scene.stop-turn'), sessionId: id, activityId: id }),
   z.object({ type: z.literal('entity.create'), name, presetId: presetIdSchema.nullable() }).strict(),
-  z.object({ type: z.literal('entity.start'), name, preset: presetRef, modelProfileId: id, userPersonaId: id.nullable() }).strict(),
-  z.strictObject({ type: z.literal('entity.import'), name, file: entityFileSchema, modelProfileId: id, userPersonaId: id.nullable() }),
+  z.object({ type: z.literal('entity.start'), name, preset: presetRef, modelProfileId: modelSelectionSchema, userPersonaId: id.nullable() }).strict(),
+  z.strictObject({ type: z.literal('entity.import'), name, file: entityFileSchema, modelProfileId: modelSelectionSchema, userPersonaId: id.nullable() }),
   z.object({ type: z.literal('module.select-resources'), ...memberTarget, instanceId: id, resourceIds: worldBookIds.nullable() }).strict(),
   z.object({ type: z.literal('preset.save'), id: presetIdSchema.nullable(), revision: z.number().int().nonnegative(), content: presetContentSchema }).strict(),
   z.object({ type: z.literal('preset.copy'), id: presetIdSchema, revision: version, name }).strict(),
@@ -362,6 +362,7 @@ export interface ChatApi {
   testConnection: (connection: GlobalConnection, jobId: string) => Promise<number>
   testModel: (profileId: string, revision: number, jobId: string) => Promise<string>
   cancelModelRequest: (jobId: string) => Promise<void>
+  credentialStorage: () => Promise<string | null>
   modelOutputLimits: () => Promise<ModelOutputLimits>
   modelCapabilities: (connectionId: string, provider: ProviderSettings) => Promise<AutomaticModelCapabilities>
   pickEntityFile: () => Promise<{ name: string; bytes: Uint8Array } | null>

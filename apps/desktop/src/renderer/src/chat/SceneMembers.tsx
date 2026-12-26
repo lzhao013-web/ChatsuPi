@@ -89,7 +89,7 @@ export function SessionMembers({ state, scene, ids, change, modelId, open, disab
         const profile = scene.options?.members?.[id]
         const override = permanent && profile?.modelProfileId
         const model = state.global.models.find(item => item.id === (override || modelId))
-        const label = `${override ? '场景指定' : '跟随会话'} · ${model?.name ?? '模型已移除'}`
+        const label = `${override ? '场景指定' : '跟随会话'} · ${model?.name ?? (override || modelId ? '模型已移除' : '未选择模型')}`
         return <div key={id} className="scene-member-row session-member" {...(order.sortable && order.rowProps(index))}>
           {order.sortable && <DragHandle label={`拖动调整${name}的发言顺序`} />}
           <span className="hint tabular-nums">{index + 1}</span>

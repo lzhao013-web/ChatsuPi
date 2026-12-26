@@ -125,7 +125,7 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
     <div className="settings-field-grid">
       <label>状态面板名称<input maxLength={120} value={name} onChange={(event) => setName(event.target.value)} /></label>
       <label>设计模型<select value={modelId} disabled={working} onChange={(event) => setModelId(event.target.value)}>
-        <option value="">跟随全局默认模型</option><ModelOptions config={global} />
+        <option value="">{global.defaultModelProfileId ? '跟随全局默认模型' : '未设置默认模型'}</option><ModelOptions config={global} />
       </select></label>
     </div>
     {lockedFields && <p className="hint">{lockedBehavior ? '另存样式只修改外观。' : '动作和对话联动对同组所有样式生效。'}可追加字段和扩展范围，不会改写已有会话值。</p>}

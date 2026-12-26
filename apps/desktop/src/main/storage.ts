@@ -5,13 +5,11 @@ import { openDatabase } from '@chatsupi/core/storage'
 import { ConfigConflictError, ConfigFiles, type ConfigConflictResolution, type ConfigPublicationConflict } from '@chatsupi/core/config-files'
 import { migrateConfiguration } from '@chatsupi/core/migrate-configuration'
 import type { StoragePaths } from '@chatsupi/core/paths'
-import type { ModelSettings } from '@chatsupi/core/model'
 import { migrateContextText } from '@chatsupi/modules'
 import { Credentials } from './credentials'
 
 export async function openStorage(
   paths: StoragePaths,
-  initial: ModelSettings,
   resolveStartupConflict?: (conflict: ConfigPublicationConflict) => Promise<ConfigConflictResolution | 'abort'>,
 ) {
   for (const root of [paths.config, paths.data, paths.state, paths.cache, join(paths.data, 'credentials')]) mkdirSync(root, { recursive: true, mode: 0o700 })
@@ -31,7 +29,7 @@ export async function openStorage(
     let voiceLibraryComplete = true
     for (;;) {
       try {
-        ({ voiceLibraryComplete } = migrateConfiguration(db, configs, initial))
+        ({ voiceLibraryComplete } = migrateConfiguration(db, configs))
         break
       } catch (error) {
         if (!(error instanceof ConfigConflictError) || !resolveStartupConflict) throw error

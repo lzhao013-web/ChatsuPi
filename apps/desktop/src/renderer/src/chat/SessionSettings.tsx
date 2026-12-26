@@ -157,7 +157,7 @@ export function SessionSettings({ state, sessionVisuals, save, scope, target, ne
     try {
       if (sceneChanged && (JSON.stringify(initialScene.memberIds) !== JSON.stringify(session.scene?.memberIds) || initialScene.situation !== session.scene?.situation)) throw new Error('本场成员或情况已更新，请重新打开会话设置。')
       if (macros.stale) throw new Error('发言成员已变化，请重新打开会话设置。')
-      if (otherChanged && !selectedModel) throw new Error('所选模型已移除，请重新选择。')
+      if (otherChanged && settings.modelProfileId && !selectedModel) throw new Error('所选模型已移除，请重新选择。')
       const target = { sessionId: session.id, version: session.version }
       if (booksOnly && bookSelection.selection) {
         await save({ type: 'module.select-resources', ...target, ...(session.scene && { memberId }), ...bookSelection.selection })
@@ -207,7 +207,7 @@ export function SessionSettings({ state, sessionVisuals, save, scope, target, ne
       <SettingsSection title="会话模型" action={<ManageLink label="管理模型配置" open={() => link({ kind: 'global', initialPage: 'models', initialConnectionId: selectedConnection?.id })} />}>
         <div className="session-model-fields">
           <SettingSelect aria-label="使用模型" data-settings-focus={target.focus === 'model' || undefined} value={settings.modelProfileId} onChange={event => setSettings({ ...settings, modelProfileId: event.target.value })}>
-            {!selectedModel && <option value={settings.modelProfileId} disabled>模型已移除，请重新选择</option>}
+            {!selectedModel && <option value={settings.modelProfileId} disabled>{settings.modelProfileId ? '模型已移除，请重新选择' : '未选择模型'}</option>}
             <ModelOptions config={state.global} />
           </SettingSelect>
           {(capability?.supported || currentThinking !== undefined) && <label className="setting-row">思考强度<select aria-label="本会话思考强度" className="settings-choice" value={currentThinking ?? ''} onChange={event => updateThinking(event.target.value)}>

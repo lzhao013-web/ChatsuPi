@@ -7,7 +7,7 @@ import { configureScene } from './scene-configuration'
 import { sceneInstances, speaker } from './scene-profile'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatInputPreviewQuery, Entity, Scene, Session, SessionContext } from '../contracts/chat'
-import { resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { resolveSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 import { entriesFor } from '../context/compile'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
 import { resolveRegexRules } from '../regex/rules'
@@ -55,7 +55,7 @@ export class Scenes {
     // 归属变更不妨碍已有会话调整顺序或移除成员，只校验新加入的成员。
     this.store.library.assertScope(ids.filter(id => !session.scene?.memberIds.includes(id)), scene.id)
     const previous = session.scene?.memberIds ?? [session.entityId]
-    const registry = this.registry.forSession(resolveSessionSettings(global, session.settings).scope)
+    const registry = this.registry.forSession(resolveSessionScope(global, session.settings))
     if (!session.scene) {
       const entity = this.store.entity(session.entityId)
       for (const message of session.messages) {
@@ -112,7 +112,7 @@ export class Scenes {
       const ids = sceneSessionMemberIds(scene, initial?.memberIds)
       const entity = this.store.entity(ids[0])
       const settings = { modelProfileId: scene.options?.modelProfileId ?? global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }
-      const context = this.initialContext(entity, scene, this.registry.forSession(resolveSessionSettings(global, settings).scope))
+      const context = this.initialContext(entity, scene, this.registry.forSession(resolveSessionScope(global, settings)))
       const session: Session = { id: randomUUID(), entityId: entity.id, title: initial?.title ?? this.store.nextSessionTitle(scene.id), version: 1, settings, messages: [], context }
       this.store.insertSession(session, initial?.title === undefined)
       this.seedMember(entity, scene, session.id)
@@ -190,7 +190,7 @@ export class Scenes {
     const scene = session.scene
     if (!scene) return
     const ids = new Set([...scene.memberIds, ...session.messages.flatMap(m => m.speaker ? [m.speaker.id] : [])])
-    const registry = this.registry.forSession(resolveSessionSettings(this.store.configs.global(), session.settings).scope)
+    const registry = this.registry.forSession(resolveSessionScope(this.store.configs.global(), session.settings))
     scene.rulesBySpeaker = {}; scene.ruleIssues = {}
     for (const id of ids) {
       if (!scene.memberIds.includes(id)) {

@@ -70,6 +70,7 @@ const chat: ChatApi = {
   testConnection: (connection, jobId) => invoke(chatChannels.testConnection, connection, jobId),
   testModel: (id, revision, jobId) => invoke(chatChannels.testModel, id, revision, jobId),
   cancelModelRequest: (jobId) => invoke(chatChannels.cancelModelRequest, jobId),
+  credentialStorage: () => invoke(chatChannels.credentialStorage),
   modelOutputLimits: () => invoke(chatChannels.modelOutputLimits),
   modelCapabilities: (connectionId, provider) => invoke(chatChannels.modelCapabilities, connectionId, provider),
   pickEntityFile: () => invoke(chatChannels.pickEntityFile),

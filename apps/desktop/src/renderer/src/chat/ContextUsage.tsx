@@ -42,7 +42,7 @@ export function ContextUsage({ state, hasDraft, openPreview, openCompression, bu
   const input = context.estimatedInputTokens
   const capacity = context.contextWindow
   const percent = capacity !== null && input !== null ? input / capacity * 100 : null
-  const budget = contextBudget(state.sessionModel, capacity, input, state.tools.some(t => t.enabled && !t.issue && !t.afterReply))
+  const budget = state.sessionModel && contextBudget(state.sessionModel, capacity, input, state.tools.some(t => t.enabled && !t.issue && !t.afterReply))
   const level = budget?.level ?? 'unknown'
   const unavailable = context.pendingId ? '估算中' : '估算不可用'
   const readout = percent === null ? input === null ? unavailable : '窗口未知' : percent > 0 && percent < 1 ? '<1%' : `${Math.round(percent)}%`

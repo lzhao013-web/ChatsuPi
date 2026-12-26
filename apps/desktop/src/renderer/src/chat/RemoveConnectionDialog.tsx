@@ -13,7 +13,7 @@ export function RemoveConnectionDialog({ config, connection, close, remove }: {
   const remaining = { ...config, connections: config.connections.filter(c => c.id !== connection.id), models: config.models.filter(m => !ids.has(m.id)) }
   const replacesDefault = ids.has(config.defaultModelProfileId)
   const affectedPresets = config.imagePresets?.filter(p => p.draftModelProfileId && ids.has(p.draftModelProfileId)) ?? []
-  const needsReplacement = replacesDefault || affectedPresets.length > 0
+  const needsReplacement = (replacesDefault && remaining.models.length > 0) || affectedPresets.length > 0
   const confirm = () => remove({ ...remaining,
     defaultModelProfileId: replacesDefault ? replacement : config.defaultModelProfileId,
     ...(config.modelPicker && { modelPicker: config.modelPicker.filter(m => !ids.has(m.modelProfileId)) }),

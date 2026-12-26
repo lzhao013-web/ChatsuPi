@@ -78,3 +78,9 @@
 @media (prefers-reduced-motion: reduce) {
   .connection-toggle svg, .model-profile-summary > svg, .settings-category-toggle svg { transition: none; }
 }
+
+.connection-setup { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px 6px 18px 0; }
+.connection-setup h3 { font-size: var(--ui-title); font-weight: 600; }
+.connection-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 305px), 1fr)); gap: 12px; }
+.connection-choices .home-tile-copy > span { white-space: normal; }
+.connection-choices .home-tile { text-align: left; min-width: 0; }

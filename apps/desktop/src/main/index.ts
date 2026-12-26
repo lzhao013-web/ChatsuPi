@@ -19,6 +19,7 @@ import type { ZodIssue } from 'zod'
 import { basename, join } from 'node:path'
 import { homedir } from 'node:os'
 import { storagePaths } from '@chatsupi/core/paths'
+import { credentialStorageIssue } from './credentials'
 import { openStorage } from './storage'
 import { cleanOrphanImages, clearTokenizerFiles, compactDatabase, storageDirectories, storageUsage } from './storage-usage'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
@@ -36,7 +37,7 @@ import { ModelRequests, checkConnection, checkModel } from './model-checks'
 import { connectionProvider, resolveSessionSettings } from '@chatsupi/core/configuration'
 import { mediaModelTarget } from '@chatsupi/core/media-models'
 import { listMediaModels, listConnectionModels, modelCatalog, modelOutputLimits, resolveAutomaticImageInput, resolveAutomaticThinkingCapability, resolveChatModel, restoreOpenCodeGoCatalog } from '@chatsupi/core/pi'
-import { modelOutputLimit, providerSchema, unknownModelOutputTokens } from '@chatsupi/core/model'
+import { providerSchema } from '@chatsupi/core/model'
 import { ModuleRegistry, ToolError } from '@chatsupi/core/modules'
 import { chatCommandSchema, chatHistorySchema, chatInputPreviewSchema, chatLoadSchema, connectionModelsSchema, pickDirectorySchema, toolCallView, toolGroupIndex, type ChatCommand, type ChatEvent, type WorkspaceEvent } from '@chatsupi/core/chat-contracts'
 import { chatChannels, desktopChannels, mediaModelChannels, codeMenuChannel, imageChannels, drawingChannels, speechChannels } from '@chatsupi/core/channels'
@@ -105,9 +106,7 @@ function windowBackground(appearance: GlobalAppearance | undefined): string {
 async function bootstrap(): Promise<void> {
   if (!app.requestSingleInstanceLock()) { app.quit(); return }
   await app.whenReady()
-  const provider = { kind: 'anthropic', modelId: modelCatalog[0].id } as const
-  const maxTokens = modelOutputLimit(modelOutputLimits, provider) ?? unknownModelOutputTokens
-  const store = await openStorage(paths, { provider, maxTokens, temperature: null }, backgroundTest ? undefined : async (conflict) => {
+  const store = await openStorage(paths, backgroundTest ? undefined : async (conflict) => {
     const buttons = conflict.diskValid
       ? ['保留磁盘上的修改', '用应用挂起版本覆盖（保留备份）', '退出应用']
       : ['用应用挂起版本覆盖（保留备份）', '退出应用']
@@ -579,6 +578,7 @@ async function bootstrap(): Promise<void> {
     imageInputs.replace(id, models)
     return models
   }
+  ipcMain.handle(chatChannels.credentialStorage, (event) => { assertSender(event); return credentialStorageIssue() })
   ipcMain.handle(chatChannels.modelOutputLimits, (event) => { assertSender(event); return modelOutputLimits })
   ipcMain.handle(chatChannels.modelCapabilities, (event, connectionId: unknown, input: unknown) => {
     assertSender(event)
@@ -772,6 +772,8 @@ async function bootstrap(): Promise<void> {
       const connection = global.connections.find(item => item.id === connectionId)
       if (connection?.kind !== 'chatgpt-subscription') throw new Error('请先保存 ChatGPT 订阅连接')
       if (action === 'cancel') { chatGpt.cancel(connectionId); return { kind: 'done' } }
+      const storageIssue = action === 'login' && credentialStorageIssue()
+      if (storageIssue) throw new Error(storageIssue)
       const operation = action === 'login' ? chatGpt.login(connection, global.operationTimeouts?.chatGptLogin) : chatGpt.disconnect(connectionId)
       return operation.then(() => ({ kind: 'done' }))
     }

@@ -3,6 +3,7 @@ import { BookUser, ChevronDown, ChevronRight, CloudDownload, FileInput, PanelLef
 import { useActionPopover } from '../components/ui/use-action-popover'
 import type { ChatState, ActiveRun, Scene, Entity, SessionSummary, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { useChat } from './useChat'
+import { isPracticeEntity, lastPracticeSession, PRACTICE_ENTITY_NAME } from './practice-guide'
 import { NavigationActions } from './EntityActions'
 import { sidebarEntities } from './entity-library'
 import { SessionRow } from './SessionRow'
@@ -43,6 +44,7 @@ export function matchNavigationItem(
 ): { matched: boolean; matchedSessionIds: Set<string> | null } {
   if (!words.length) return { matched: true, matchedSessionIds: null }
   const ownerTerms = [item.name]
+  if (!('scene' in item) && !('issue' in item) && isPracticeEntity(item)) ownerTerms.push('操作练习')
   if ('scene' in item) for (const id of item.scene.memberIds) {
     const alias = item.scene.options?.members?.[id]?.name
     const name = names.get(id)
@@ -99,6 +101,7 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
     setEntityId(item.id)
     setCollapsed(undefined)
     if (item.id === state.guideEntityId) void openGuide()
+    else if (!('scene' in item) && !('issue' in item) && isPracticeEntity(item)) choose(lastPracticeSession(state, item.id)?.id ?? null)
     else choose(null)
   }
   const goTo = (target: Editor) => { setEntityQuery(''); setEditor(target) }
@@ -112,6 +115,8 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
         setEntityId(item.id); choose(entitySessions[0]?.id ?? null)
       }}><TriangleAlert className="shrink-0 text-warning" size={16} aria-hidden="true" /><span className="truncate">{item.name}</span><span className="ui-pill is-warning ml-auto shrink-0">配置异常</span></button>
     </div>
+    const displayName = item.id === state.guideEntityId && item.name === 'ChatsuPi 向导' ? 'AI 向导'
+      : !('scene' in item) && isPracticeEntity(item) ? item.name.replace(PRACTICE_ENTITY_NAME, '操作练习') : item.name
     const start = () => { setCollapsed(undefined); startSession(item.id) }
     const exportItem = () => {
       if ('scene' in item) {
@@ -148,14 +153,14 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
             delete: deleteItem,
           }, { allowOnEditable: true })
         }}>
-        <button type="button" className="icon-button" disabled={!!matchedSessionIds} aria-label={`${expandSessions ? '收起' : '展开'}${item.name}的会话`}
+        <button type="button" className="icon-button" disabled={!!matchedSessionIds} aria-label={`${expandSessions ? '收起' : '展开'}${displayName}的会话`}
           aria-controls={`entity-sessions-${item.id}`} aria-expanded={expandSessions} onClick={() => {
             const next = new Set(expanded)
             if (expandSessions) next.delete(item.id); else next.add(item.id)
             setExpanded(next)
             if (selectedGroupId === item.id) setCollapsed(expandSessions ? item.id : undefined)
           }}><ChevronRight className="entity-disclosure" size={13} aria-hidden="true" /></button>
-        <button className="entity-button" aria-label={item.name} aria-description={pinned ? '已置顶' : undefined} onClick={() => openOwner(item)} aria-pressed={selectedGroupId === item.id} title={pinned ? `${item.name}（已置顶）` : item.name}><span className="entity-avatar-slot">{'scene' in item ? <SceneAvatar options={item.scene.options} ids={item.scene.memberIds} entities={state.entities} /> : <EntityAvatar entity={item} />}{pinned && <span className="entity-pin-badge" aria-hidden="true"><Pin size={8} className="entity-pin-mark" /></span>}</span><span className="truncate">{item.name}</span>{!expandSessions && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
+        <button className="entity-button" aria-label={displayName} aria-description={pinned ? '已置顶' : undefined} onClick={() => openOwner(item)} aria-pressed={selectedGroupId === item.id} title={pinned ? `${item.name}（已置顶）` : item.name}><span className="entity-avatar-slot">{'scene' in item ? <SceneAvatar options={item.scene.options} ids={item.scene.memberIds} entities={state.entities} /> : <EntityAvatar entity={item} />}{pinned && <span className="entity-pin-badge" aria-hidden="true"><Pin size={8} className="entity-pin-mark" /></span>}</span><span className="truncate">{displayName}</span>{!expandSessions && entityBusy && <span className="activity-dot" role="status" aria-label="有会话正在生成" title="有会话正在生成" />}</button>
         <button className="icon-button entity-add-session" aria-label={`为${item.name}新建会话`} title={`为「${item.name}」新建会话`} disabled={busy} onClick={start}><Plus size={14} aria-hidden="true" /></button>
         <NavigationActions kind={'scene' in item ? 'scene' : 'entity'} name={item.name} pinned={pinned} busy={busy} deleteDisabled={busy || entityBusy}
           edit={editItem} download={exportItem} guide={guideItem} togglePin={togglePin} remove={deleteItem} />
@@ -231,7 +236,7 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
       </div>
     </div>
     <footer className="navigation-footer">
-      <button type="button" aria-label="打开 ChatsuPi 向导" aria-current={session && !session.scene && session.entityId === state.guideEntityId ? 'page' : undefined} disabled={busy} className="navigation-action" onClick={() => void openGuide()}><Sparkles size={14} aria-hidden="true" />ChatsuPi 向导</button>
+      <button type="button" aria-label="打开 ChatsuPi 向导" aria-description="AI 向导需要模型" aria-current={session && !session.scene && session.entityId === state.guideEntityId ? 'page' : undefined} disabled={busy} className="navigation-action" onClick={() => void openGuide()}><Sparkles size={14} aria-hidden="true" />AI 向导 · 需要模型</button>
       <button className="navigation-action" aria-label="全局设置" title={`全局设置（${formatShortcut(['mod', ','])}）`} {...tooltipProps({ label: '全局设置', shortcut: formatShortcut(['mod', ',']), side: 'top' })} onClick={() => setEditor({ kind: 'global' })}><Settings2 size={14} aria-hidden="true" /><span>全局设置</span></button>
     </footer>
   </nav>

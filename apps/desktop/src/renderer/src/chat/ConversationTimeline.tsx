@@ -10,6 +10,7 @@ import { useConfirm } from '../components/ui/confirm-dialog'
 import { openNativeContextMenu } from '../lib/context-menu'
 import type { DesktopContextMenuEntry } from '../../../shared/desktop'
 import type { useChat } from './useChat'
+import { findPracticeEntity, isPracticeEntity, lastPracticeSession } from './practice-guide'
 import { configurationDestinations } from './ConfigurationGuide'
 import { InlineMessageEditor } from './ContentEditors'
 import { ReplyActivity, runStatusTones } from './ExecutionTrace'
@@ -160,6 +161,10 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
       const count = calls?.filter(call => call.runId === run.id && call.status === 'unknown').length
       return count ? [<UnknownToolNotice key={run.id} run={run} attempt={index + 1} current={run.id === currentId} count={count} />] : []
     })
+    const fixModel = unfinished && latest.status === 'failed' && !latest.processing && <button type="button" className="text-button" onClick={() => {
+      const id = state.session.scene?.options?.members?.[state.session.entityId]?.modelProfileId ?? state.session.settings.modelProfileId
+      setEditor({ kind: 'global', initialPage: 'models', showModelConnection: true, initialConnectionId: state.global.models.find(m => m.id === id)?.connectionId })
+    }}>检查当前模型连接</button>
     const recovery = unfinished && latest.processing && <>
       <Recovery run={latest} state={state} send={send} openCompression={() => setEditor({ kind: 'compression' })} />
       <ActivityFold key={latest.id} summary="查看这次处理记录"><ProcessingTrace run={latest} /></ActivityFold>
@@ -172,12 +177,12 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
           <Button type="button" variant="danger-soft" size="sm" disabled={busy} title="移除卡片并排除本轮工具历史，不再从断点继续。执行记录和历史请求仍保留。" onClick={dismiss}><Trash2 size={13} aria-hidden="true" />从聊天中移除</Button>
         </div>
         {latest.error && <p className={`run-notice ${runStatusTones[latest.status]}`}>{latest.error}</p>}
-        {recovery}{warning}
+        {fixModel}{recovery}{warning}
       </header>
     }
     return unfinished || warning.length ? <div className="reply-outcome">
       {unfinished && <p className={`run-notice my-2 ${runStatusTones[latest.status]}`}>本次尝试：{statusNames[latest.status]}。{latest.error || '未完成输出默认不参与上下文。'}</p>}
-      {recovery}{warning}
+      {fixModel}{recovery}{warning}
     </div> : null
   }, [send, busy, activity, active?.runId, setEditor])
   // 只有当前运行所在行订阅流式正文和工具增量。用量回填不重建历史元素。
@@ -193,12 +198,16 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
     busy, send, setError, readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow,
     active, canSend, generationBlocked, statusPending, statusFailed, statusTurns, closeInlineEdit, copyMessage, outcome, ask,
   ])
+  const practice = !rows.length && !session.scene && !isPracticeEntity(state.currentEntity) && session.entityId !== state.guideEntityId
+    ? findPracticeEntity(state) : undefined
+  const lesson = practice && lastPracticeSession(state, practice.id)
   const playback = useMemo(() => ({ playId: playingId, consumed: replySpeech.consumed }), [playingId, replySpeech.consumed])
   return <>
     <ResourcePlayback.Provider value={playback}><div ref={column} className="message-column" data-image-gallery>
       {!rows.length && <div className="empty-conversation"><Sparkles size={28} /><h3>开始这一段对话</h3><p>模块提供默认内容，你决定实际发送什么。</p><button className="text-button" onClick={() => setEditor(session.scene
         ? { kind: 'scene-settings', scene: state.scenes.find(s => s.id === session.scene!.id)! }
-        : { kind: 'entity', entity: state.currentEntity })}>{session.scene ? '编辑场景与成员' : '编辑指令与资料'}</button></div>}
+        : { kind: 'entity', entity: state.currentEntity })}>{session.scene ? '编辑场景与成员' : '编辑指令与资料'}</button>
+        {lesson && <button className="text-button" onClick={() => choose(lesson.id)}>返回操作练习</button>}</div>}
       <LiveProgress value={liveView}>{messages}</LiveProgress>
       {latestRun?.replyId === null && outcome(state, [latestRun])}
       {state.resourceSurfaces?.map(surface => <section key={surface.instanceId} aria-label={surface.label} className="status-start-panel" data-image-gallery><div className="status-start-header"><h3>{surface.label}</h3></div><MessageResources items={surface.resources} /></section>)}

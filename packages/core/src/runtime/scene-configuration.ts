@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { sceneMemberFields } from '../contracts/status-panel'
 import { entriesFor } from '../context/compile'
 import type { Scene } from '../contracts/chat'
-import { resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { resolveSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
 import { MemoryStore } from '../storage/memory-store'
@@ -90,7 +90,7 @@ export function configureScene(store: ChatStore, base: ModuleRegistry, global: G
       }
       const added = [...modules, ...options?.members?.[id]?.instances ?? []].filter(i => !context.includedInstances.includes(i.instanceId))
       if (!added.length && !removed.size) continue
-      const scoped = base.forSession(resolveSessionSettings(global, store.session(sessionId, id).settings).scope)
+      const scoped = base.forSession(resolveSessionScope(global, store.session(sessionId, id).settings))
       for (const i of added) {
         context.includedInstances.push(i.instanceId)
         context.entries.push(...entriesFor(i, scoped))

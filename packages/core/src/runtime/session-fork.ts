@@ -2,7 +2,7 @@ import { participatingEntity } from './scene-profile'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { sessionTitleMaxLength, type ChatMessage, type Entity, type RunSummary, type Session } from '../contracts/chat'
-import { resolveSessionSettings, type GlobalConfiguration } from '../contracts/configuration'
+import { resolveSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 import { statusStateKey } from '../contracts/status-panel'
 import type { ToolCallRecord } from '../contracts/tools'
 import { referenceEntryId } from '../context/references'
@@ -118,7 +118,7 @@ export function forkSession(store: ChatStore, registry: ModuleRegistry, global: 
   const views = (source.scene ? store.scenes.contextOwners(source.id) : [source.entityId]).map((owner) => {
     const view = owner === source.entityId ? source : store.session(source.id, owner)
     const entity = store.configs.readEntity(owner)
-    const scoped = registry.forSession(resolveSessionSettings(global, view.settings).scope)
+    const scoped = registry.forSession(resolveSessionScope(global, view.settings))
     const context = { ...view.context, entries: view.context.entries.flatMap((entry) => {
       if (entry.source.kind === 'message') return kept.has(entry.source.messageId) ? [entry] : []
       const { mode } = entry

@@ -72,7 +72,7 @@ export function ProcessorEditor({ step, stage, peers, currentId, global, change,
     </details>
     {!check.success && <p className="error-box">{check.error.issues.map(i => i.message).join('、')}</p>}
     <details className="inspector-disclosure"><summary>试跑此步</summary><p className="hint">用手填素材代替会话和上游字段，仍会发送专用资料。不执行触发条件，不保存或投递结果。点击试跑会实际请求一次模型，可能产生费用。</p>
-      {!step.model && <label>试跑模型<select value={trialModel} onChange={e => setTrialModel(e.target.value)}>{models}</select></label>}
+      {!step.model && <label>试跑模型<select value={trialModel} disabled={!models.length} onChange={e => setTrialModel(e.target.value)}>{!trialModel && <option value="" disabled>{models.length ? '请选择模型' : '请先配置模型'}</option>}{models}</select></label>}
       <label>测试素材<textarea value={sample} onChange={e => setSample(e.target.value)} /></label>
       <Button type="button" variant="secondary" disabled={!check.success || !trial || testing} onClick={() => void test()}>试跑此步</Button>{testing && <button type="button" className="text-button" onClick={() => job.current && void window.chatsupiChat.cancelProcessorTrial(job.current)}>停止试跑</button>}
       {error && <p className="error-box">{error}</p>}{attempt && <div><p>{attempt.profile} · {attempt.connection}</p><p className={attempt.state === 'failed' ? 'error-box' : 'hint'}>{attempt.note}</p><pre>{attempt.rawOutput}</pre><details><summary>实际指令和素材</summary><pre>{attempt.instruction}{'\n'}{JSON.stringify(attempt.material,null,2)}</pre></details></div>}

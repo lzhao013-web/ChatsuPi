@@ -12,7 +12,7 @@ import { openSession } from './fixtures/session-navigation'
 import { goCatalogEntry } from '../packages/core/test-fixtures/opencode-go'
 
 let app: ElectronApplication, page: Page, profile: string, endpoint: string, sessionId: string, otherSessionId: string
-let primaryId: string, alternateId: string, backupId: string, initialMaxTokens: number | null
+let primaryId: string, alternateId: string, backupId: string
 let server: ReturnType<typeof createServer>, requests: { path: string; model: string; max_tokens: number; stream: boolean; headers: IncomingHttpHeaders }[]
 let nonStreamingResponse: 'normal' | 'event-stream' | 'auth-error'
 let lists: { path: string; headers: IncomingHttpHeaders }[], listMode: 'ok' | 'empty' | 'denied' | 'invalid' | 'redirect' | 'hold', hold: boolean, release: (() => void) | undefined
@@ -79,7 +79,7 @@ test.beforeEach(async () => {
   endpoint = `http://127.0.0.1:${address.port}/v1`
   await launch()
   const initial = (await load(null)).global
-  initialMaxTokens = initial.models.find((model) => model.id === initial.defaultModelProfileId)!.maxTokens
+  expect(initial).toMatchObject({ connections: [], models: [], defaultModelProfileId: '' })
   primaryId = await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
   const config = (await load(null)).global, primary = config.models.find((model) => model.id === primaryId)!
   primary.name = '日常模型'; config.connections.find((connection) => connection.id === primary.connectionId)!.name = '本地推理'
@@ -177,7 +177,7 @@ test('地址草稿不带已存密钥，非流式测试模型使用保存配置�
   expect(await testModel(revision)).toBe('test-model 的回复')
   expect(requests[0]).toMatchObject({ path: '/other/v1/chat/completions', stream: false, headers: { authorization: 'Bearer synthetic-provider-private-key' } })
   nonStreamingResponse = 'auth-error'
-  await expect(testModel(revision)).rejects.toThrow(/模型请求失败（HTTP 401）.*凭据/)
+  await expect(testModel(revision)).rejects.toThrow(/模型请求失败（HTTP 401）.*认证失败/)
   const next = (await load()).global
   await command({ type: 'global.save', config: { ...next, operationTimeouts: { modelList: 500 }, runBudget: { requestMilliseconds: 500 } } })
   listMode = 'hold'; hold = true
@@ -224,7 +224,7 @@ test('模型请求方式独立保存，非流式返回正文，接口忽略时�
 
   nonStreamingResponse = 'auth-error'
   await generate.click(); await idle()
-  await expect(page.getByTestId('execution-message').getByText(/^供应商返回错误/).filter({ visible: true })).toBeVisible()
+  await expect(page.getByTestId('execution-message').getByText(/^模型请求失败（HTTP 401）.*认证失败/).filter({ visible: true })).toBeVisible()
   await expect(page.getByText(/切回「流式」/)).toHaveCount(0)
 
   nonStreamingResponse = 'event-stream'
@@ -249,8 +249,7 @@ test('本地数据把生成的请求快照和步骤单列，不把聊天库总�
   expect(report.groups.every((g) => g.bytes === g.items.reduce((sum, item) => sum + item.bytes, 0))).toBe(true)
 })
 
-test('首次初始化按官方模型输出上限预填，重启保留已保存模型的独立参数', async () => {
-  expect(initialMaxTokens).toBe(128000)
+test('空配置接入模型后，重启保留已保存模型的独立参数', async () => {
   const before = (await load()).global.models
   expect(before.find((model) => model.id === primaryId)!.maxTokens).toBe(256)
   expect(before.find((model) => model.id === alternateId)!.maxTokens).toBe(384)
@@ -345,6 +344,7 @@ test('快捷列表跨连接排序并折叠模型，当前模型仍直接显示�
   await openSettings()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   const shortcut = settings.getByRole('button', { name: '快捷列表', exact: true })
+  await settings.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
   const shortcutLeft = await shortcut.evaluate((button) => button.getBoundingClientRect().left)
   await shortcut.click()
   const editor = settings.getByRole('region', { name: '快捷列表', exact: true })
@@ -396,6 +396,7 @@ test('快捷列表跨连接排序并折叠模型，当前模型仍直接显示�
   await expect(more).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('ArrowDown')
   await expect(more).toBeFocused()
+  await picker.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
   const mainBox = (await picker.boundingBox())!
   await page.keyboard.press('ArrowRight')
   await expect(more).toHaveAttribute('aria-expanded', 'true')
@@ -501,7 +502,8 @@ test('输入区提示合并显示，缺少模型凭据时可直接打开当前�
   await blocked.press('Enter')
   await expect(notice.getByRole('heading', { name: '输入区提示', exact: true })).toBeFocused()
   await expect(notice.getByText(/保存 API Key/)).toBeVisible()
-  await expect(notice.getByRole('listitem')).toHaveCount(2)
+  await expect(notice.getByRole('listitem')).toHaveText([/读取文本文件、列出目录/])
+  await expect(notice.getByRole('button', { name: '切换到 日常模型 · 本地推理' })).toBeVisible()
   const box = (await notice.boundingBox())!
   expect(box.x).toBeGreaterThanOrEqual(0)
   expect(box.x + box.width).toBeLessThanOrEqual(480)
@@ -527,9 +529,8 @@ test('输入区提示合并显示，缺少模型凭据时可直接打开当前�
   await expect(draft).toHaveValue('保留草稿')
   await info.click()
   await expect(notice.getByRole('heading', { name: '未配置的工具不会提供给模型', exact: true })).toBeVisible()
-  await expect(notice.getByRole('listitem')).toHaveCount(2)
-  await expect(notice.getByText('读取文本文件', { exact: true })).toBeVisible()
-  await expect(notice.getByText('列出目录', { exact: true })).toBeVisible()
+  await expect(notice.getByRole('listitem')).toHaveText([/读取文本文件、列出目录/])
+  await expect(notice.getByText('读取文本文件、列出目录', { exact: true })).toBeVisible()
   await expect(notice.getByRole('button', { name: '配置模型连接', exact: true })).toHaveCount(0)
   await page.keyboard.press('Escape')
   await submit.click(); await idle()
@@ -961,7 +962,7 @@ test('Vertex AI 失败原因仅打印到主进程 stderr，不回传鉴权信息
     expect(stderr).not.toContain(key)
     const run = (await load()).runs[0]
     expect(run.status).toBe('failed')
-    expect(run.error).toContain('供应商返回错误')
+    expect(run.error).toContain('HTTP 403')
     expect(JSON.stringify(run)).not.toMatch(/PERMISSION_DENIED|synthetic-private-vertex-key/)
   } finally { stream.off('data', append) }
 })
@@ -1090,7 +1091,6 @@ test('手动添加按模型 ID 更新输出预填，手动改过的值不再跟�
   await expect(presets).toHaveCount(0)
   await settings.getByRole('button', { name: '运行预算', exact: true }).click()
   await settings.getByRole('button', { name: '模型配置', exact: true }).click()
-  await settings.getByRole('button', { name: '返回连接列表' }).click()
   await settings.getByRole('complementary', { name: '连接列表', exact: true }).getByRole('button', { name: /新连接/ }).click()
   await profile.getByRole('button', { expanded: false }).click()
   await profile.getByText('生成参数', { exact: true }).click()

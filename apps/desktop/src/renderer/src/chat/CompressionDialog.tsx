@@ -44,7 +44,7 @@ export function CompressionDialog({ state, busy, save, onClose, fromPreview, thr
   const invalidEnd = !!through && !selected
   const usage = state.contextUsage
   const overTarget = usage.contextWindow !== null && usage.estimatedInputTokens !== null && usage.estimatedInputTokens > usage.contextWindow * settings.target / 100
-  const model = settings.modelId ? state.global.models.find(m => m.id === settings.modelId)?.name ?? '已移除的模型' : state.sessionModel.provider.modelId
+  const model = settings.modelId ? state.global.models.find(m => m.id === settings.modelId)?.name ?? '已移除的模型' : state.sessionModel?.provider.modelId ?? '未选择模型'
   const job = useRef<string | null>(null)
   const { discard, ask, confirmDialog } = useConfirm({ inline: true })
   const dirty = (Object.keys(settings) as (keyof CompressionSettings)[]).some(key => settings[key] !== saved[key]) ||

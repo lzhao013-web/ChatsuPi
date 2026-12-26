@@ -49,7 +49,8 @@ function feedback(step: PracticeStep, { state, canSend }: PracticeSession) {
   const { session, executions } = state
   const model = state.global.models.find(item => item.id === session.settings.modelProfileId)?.name
   if ((step.requiresModel || step.id === 'connect') && !canSend) {
-    const reason = state.sessionThinking.issue ? '思考设置冲突，请在会话设置里改为跟随模型。'
+    if (!state.sessionModel) return { blocked: true, message: '尚未选择模型。配置后点输入框旁的「选择模型」。' }
+    const reason = state.sessionThinking?.issue ? '思考设置冲突，请在会话设置里改为跟随模型。'
       : state.sessionModel.provider.kind === 'chatgpt-subscription' ? '需要先登录 ChatGPT。' : '还缺少连接凭据。'
     return { blocked: true, message: `「${model}」${reason}也可以换用已配置的模型。` }
   }

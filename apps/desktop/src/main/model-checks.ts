@@ -42,27 +42,13 @@ export async function checkConnection(input: unknown, signal: AbortSignal, milli
 
 export async function checkModel(prepared: Pick<ExecuteInput, 'model' | 'options' | 'streamFn' | 'diagnosticKey'>, signal: AbortSignal, milliseconds?: number) {
   const combined = requestSignal(signal, milliseconds)
-  let http: number | undefined
-  const request = prepared.options.fetch ?? fetch
   const result = await executeOnce({ ...prepared, signal: combined, requireReplyText: true,
     messages: [{ role: 'user', content: '请只回复 OK。', timestamp: Date.now() }],
-    // 只记录服务状态码，不把供应商的错误正文或请求信息传给界面。
-    options: { ...prepared.options, fetch: async (input, init) => {
-      const response = await request(input, init)
-      if (!response.ok) http = response.status
-      return response
-    } },
     onFailure: undefined,
   })
   if (signal.aborted) throw new Error('已取消测试模型。')
   if (combined.aborted) throw new Error('测试模型超时，请检查单次模型请求超时设置。')
   if (result.status === 'succeeded') return result.text
-  if (http) {
-    const hint = http === 401 || http === 403 ? '请检查凭据和模型访问权限。'
-      : http === 404 ? '请检查接口地址和模型 ID。' : http === 429 ? '请检查额度或稍后重试。'
-        : http >= 500 ? '服务异常，请稍后重试。' : '请检查模型 ID、参数和请求方式。'
-    throw new Error(`模型请求失败（HTTP ${http}），${hint}`)
-  }
   if (result.status === 'failed') {
     if (result.error === 'provider' && result.hint) throw new Error(result.hint)
     if (result.error === 'output-limit') throw new Error('回复达到输出上限，请调高最大输出后重试。')

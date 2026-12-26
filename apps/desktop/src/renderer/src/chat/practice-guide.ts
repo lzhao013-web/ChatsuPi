@@ -16,12 +16,27 @@ function loadPracticeTemplate() {
   return { file, ...course }
 }
 
-// 自定义布局和动作仍用普通面板渲染，不把同名面板当成内置课程。
+// 上一版只改了说明文字。严格匹配整份原版设计，既不覆写进度，也不接管自定义面板。
+function previousCourse(current: string) {
+  return current.replaceAll('在左侧「实体」下展开「操作练习」，找到这段会话', '在左侧「你的对话」里找到它')
+    .replaceAll('请选择「AI 向导」。', '另一个「ChatsuPi 向导」负责这件事。')
+    .replaceAll('选择接入方式或打开已有连接', '选已有连接或「添加连接」')
+    .replaceAll('点输入框旁的「选择模型」或模型名', '点输入框旁的模型名')
+    .replaceAll('保存连接后，从列表添加模型', '点「保存并继续」，从列表添加模型')
+    .replaceAll('选择「ChatGPT 订阅」。点「保存并继续」', '添加连接，接入方式选「ChatGPT 订阅」。点「保存并继续」')
+    .replaceAll('内置的「AI 向导」能用配置工具', '内置的「ChatsuPi 向导」能用配置工具')
+}
+
+let courseDesigns: Set<string> | undefined
 export function isCoursePanel(design: StatusPanel) {
-  if (design.fields[0]?.id !== 'step') return false
+  if (design.fields[0]?.id !== 'step' || design.modelActions || design.replyChoices || design.contextRules) return false
   const { group, style } = loadPracticeTemplate()
-  return design.html === style.html && design.css === style.css && !design.modelActions && !design.replyChoices && !design.contextRules
-    && JSON.stringify(design.fields) === JSON.stringify(group.fields) && JSON.stringify(design.actions) === JSON.stringify(group.actions)
+  if (design.css !== style.css) return false
+  if (!courseDesigns) {
+    const current = JSON.stringify([style.html, group.fields, group.actions])
+    courseDesigns = new Set([current, previousCourse(current)])
+  }
+  return courseDesigns.has(JSON.stringify([design.html, design.fields, design.actions]))
 }
 
 function courseStyles(library: readonly StatusPanelGroup[]) {
@@ -62,6 +77,11 @@ export function findPracticeEntity(state: Pick<ChatState, 'entities' | 'entityLi
   return candidates.find(entity => hasCurrentCourse(entity, state)) ?? candidates[0]
 }
 
+export function lastPracticeSession(state: Pick<ChatState, 'sessions'>, entityId: string) {
+  return state.sessions.filter(item => item.kind === 'direct' && item.sceneId === entityId)
+    .reverse().sort((a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0))[0]
+}
+
 export async function openPracticeGuide(
   state: Pick<ChatState, 'entities' | 'entityLibrary' | 'sessions' | 'guideEntityId' | 'global'>,
   operations: {
@@ -72,8 +92,7 @@ export async function openPracticeGuide(
 ): Promise<string> {
   const existing = findPracticeEntity(state)
   if (existing && (!newEdition || hasCurrentCourse(existing, state))) {
-    const directSession = state.sessions.filter(item => item.kind === 'direct' && item.sceneId === existing.id)
-      .reverse().sort((a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0))[0]
+    const directSession = lastPracticeSession(state, existing.id)
     if (directSession) {
       await operations.select(directSession.id)
       return directSession.id

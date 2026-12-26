@@ -35,7 +35,7 @@ import { sessionModules } from './session-modules'
 import { ToolStore } from '../storage/tool-store'
 import { resolveTools } from '../context/tools'
 import { toolPreferenceKey } from '../contracts/tools'
-import { resolveSessionSettings, normalizeSessionSettings, nonDisplaySettings, connectionProvider, withSessionThinkingOverride, sessionThinkingOverride } from '../contracts/configuration'
+import { resolveSessionScope, resolveSessionSettings, normalizeSessionSettings, nonDisplaySettings, connectionProvider, withSessionThinkingOverride, sessionThinkingOverride } from '../contracts/configuration'
 import { StatusStore } from '../storage/status-store'
 import { actionStartsReply, applyStatusChanges, evaluateStatusAction, statusActionEffect, statusActionEvent, statusStateKey, type StatusDesignRequest, type RenderStatusPreview } from '../contracts/status-panel'
 import { archiveStatusIssue, sessionStatus } from './status-panel'
@@ -275,7 +275,7 @@ export class ChatService {
     this.dependencies.configs.flush()
     if (command.type === 'session.generate-title') return this.titles.generate(this.store.session(command.sessionId)).then(() => ({ kind: 'done' }))
     const global = this.dependencies.configs.global()
-    const forSession = (session: Session) => this.dependencies.registry.forSession({ ...resolveSessionSettings(global, speakerSettings(session)).scope, sessionId: session.id })
+    const forSession = (session: Session) => this.dependencies.registry.forSession({ ...resolveSessionScope(global, speakerSettings(session)), sessionId: session.id })
     if (isRunCommand(command)) {
       const session = this.query.session(command.sessionId, command.version)
       if (this.isActive(session.id)) throw new Error('本会话已有活动发言或状态结算')
@@ -410,13 +410,13 @@ export class ChatService {
           : undefined
         const nextSettings = normalizeSessionSettings({ ...settings, thinkingLevels: filteredLevels })
         const subject = command.type === 'session.thinking' ? { ...nextSettings, modelProfileId: command.modelProfileId } : nextSettings
-        const resolved = resolveSessionSettings(global, subject)
+        resolveSessionScope(global, subject)
         const prevOverride = sessionThinkingOverride(session.settings, subject.modelProfileId)
         const nextOverride = sessionThinkingOverride(subject)
         const changedThinking = nextOverride !== prevOverride
         const sameModel = nextSettings.modelProfileId === session.settings.modelProfileId
         if ((sameModel || changedThinking) && nextOverride !== undefined) {
-          const issue = thinkingIssue(resolved.model)
+          const issue = thinkingIssue(resolveSessionSettings(global, subject).model)
           if (issue) throw new Error(issue)
         }
         const directory = nextSettings.workspaceDirectory

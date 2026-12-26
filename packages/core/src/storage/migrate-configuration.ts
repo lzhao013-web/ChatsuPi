@@ -9,17 +9,17 @@ import { migrateToolPreferences } from './migrate-tool-preferences'
 import { migrateProcessing } from './migrate-processing'
 import { migrateVoiceLibrary } from './migrate-voice-library'
 
-export function migrateConfiguration(db: Database.Database, files: ConfigFiles, initial: ModelSettings) {
+export function migrateConfiguration(db: Database.Database, files: ConfigFiles) {
   files.flush()
   files.migrateSpeechPresets()
-  if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings'").get()) migrateLayeredConfiguration(db, files, initial)
+  if (db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='app_settings'").get()) migrateLayeredConfiguration(db, files)
   migrateToolPreferences(db, files)
   const voiceLibraryComplete = migrateVoiceLibrary(db, files)
   migrateProcessing(db, files)
   return { voiceLibraryComplete }
 }
 
-function migrateLayeredConfiguration(db: Database.Database, files: ConfigFiles, initial: ModelSettings): void {
+function migrateLayeredConfiguration(db: Database.Database, files: ConfigFiles): void {
   const existing = files.hasGlobal()
   const global: GlobalConfiguration = existing ? files.global() : { schemaVersion: 1, revision: 1, hideExperimentalModules: true, autoApproveAllTools: false, chatPreferences: chatPreferencesSchema.parse({}), connections: [], models: [], personas: [], defaultModelProfileId: '', defaultUserPersonaId: null }
   const modelId = (settings: ModelSettings): string => {
@@ -37,7 +37,7 @@ function migrateLayeredConfiguration(db: Database.Database, files: ConfigFiles, 
     return persona.id
   }
   const defaults = db.prepare('SELECT model_json FROM app_settings WHERE id=1').get() as { model_json: string } | undefined
-  if (!existing) global.defaultModelProfileId = modelId(defaults ? JSON.parse(defaults.model_json) : initial)
+  if (!existing && defaults) global.defaultModelProfileId = modelId(JSON.parse(defaults.model_json))
   const entities = db.prepare('SELECT id, name, revision, instances_json FROM entities').all() as { id: string; name: string; revision: number; instances_json: string }[]
   const scopes = new Map<string, { persona: string | null; directory: string | null }>()
   const toolKeys = new Map<string, string>()

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatMessage, ChatResult, Entity, Session, SessionContext } from '../contracts/chat'
 import { checkInitialSessions, initialModuleIds, initialSessionSchema, type InitialSession } from '../contracts/initial-sessions'
-import { resolveSessionSettings, type GlobalConfiguration, type SessionSettings } from '../contracts/configuration'
+import { resolveSessionScope, type GlobalConfiguration, type SessionSettings } from '../contracts/configuration'
 import { toolPreferenceKey } from '../contracts/tools'
 import { referenceEntryId } from '../context/references'
 import type { ModuleRegistry } from '../modules/registry'
@@ -115,7 +115,7 @@ export class InitialSessions {
     this.store.library.assertScope(ids, scene?.id)
     const settings: SessionSettings = { modelProfileId: scene?.options?.modelProfileId ?? global.defaultModelProfileId,
       userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null, ...defaults, ...item.settings }
-    const registry = this.registry.forSession(resolveSessionSettings(global, settings).scope)
+    const registry = this.registry.forSession(resolveSessionScope(global, settings))
     const sessionId = randomUUID(), next = item.scene?.nextSpeakerId ?? ownerId
     const names = new Map<string, string>()
     const name = (id: string) => {

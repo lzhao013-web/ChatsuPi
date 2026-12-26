@@ -62,15 +62,16 @@ function launchSubscription(profile: string) {
     CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1', OPENAI_API_KEY: 'sk-synthetic-ambient', PI_CACHE_RETENTION: 'long' }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.PI_OAUTH_CALLBACK_HOST
-  return electron.launch({ args: [resolve('apps/desktop')], env })
+  const executablePath = process.env.CHATSUPI_PACKAGED_EXE
+  return electron.launch({ executablePath, args: executablePath ? [] : [resolve('apps/desktop')], cwd: executablePath ? profile : process.cwd(), env })
 }
 
 async function addSubscription(page: Page) {
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
-  await settings.getByRole('button', { name: '添加连接' }).click()
+  await settings.getByRole('button', { name: 'ChatGPT 订阅', exact: true }).click()
   await settings.getByLabel('连接名称').fill('我的订阅')
-  await settings.getByLabel('接入方式').selectOption('chatgpt-subscription')
+  await expect(settings.getByLabel('接入方式')).toHaveValue('chatgpt-subscription')
   await expect(settings.getByLabel('API Key', { exact: true })).toHaveCount(0)
   const login = settings.getByRole('button', { name: '登录 ChatGPT', exact: true })
   await expect(login).toBeDisabled()
@@ -207,7 +208,7 @@ test('ChatGPT 订阅：设置、取消、回调、重启后刷新并聊天，以
     const config = (await load()).global
     const connection = config.connections.find((item) => item.kind === 'chatgpt-subscription')!
     await expect(command({ type: 'connection.key', connectionId: connection.id, key: 'sk-synthetic' })).rejects.toThrow('不接受 API Key')
-    await expect(command({ type: 'connection.chatgpt', connectionId: config.connections[0].id, action: 'login' })).rejects.toThrow('请先保存 ChatGPT 订阅连接')
+    await expect(command({ type: 'connection.chatgpt', connectionId: crypto.randomUUID(), action: 'login' })).rejects.toThrow('请先保存 ChatGPT 订阅连接')
     await settings.getByRole('button', { name: '查看内置模型' }).click()
     await settings.getByRole('searchbox', { name: '筛选可用模型' }).fill('gpt-5.5')
     await settings.getByRole('checkbox', { name: 'GPT-5.5 gpt-5.5', exact: true }).check()

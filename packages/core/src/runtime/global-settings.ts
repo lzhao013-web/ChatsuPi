@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util'
 import type { ModuleInstance, ChatCommand, Entity, Session } from '../contracts/chat'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
-import { resolveSessionSettings, connectionProvider, type GlobalConfiguration } from '../contracts/configuration'
+import { resolveSessionScope, connectionProvider, type GlobalConfiguration } from '../contracts/configuration'
 import { statusFieldEvolution, statusStyleEntry, inspectStatusStyle, statusValidationMessage, type StatusPanelGroup } from '../contracts/status-panel'
 import { modelRemovalImpact, sameIds } from '../contracts/configuration-impact'
 import type { ChatDependencies } from './chat-dependencies'
@@ -79,7 +79,7 @@ export class GlobalSettings {
         if (Object.keys(keptLevels).length) session.settings.thinkingLevels = keptLevels
         updated.push(session)
       }
-      resolveSessionSettings(command.config, session.settings)
+      resolveSessionScope(command.config, session.settings)
       if (removedBooks.length && (session.scene ? summary.contextOwnerIds.map(id=>this.store.scenes.context(session.id,id)!) : [session.context]).some(context=>Object.values(context.resourceSelections ?? {}).some(ids=>ids.some(id=>removedBookIds.has(id))))) throw new Error('世界书仍被会话引用，请先在会话设置中取消选择')
     }
     for (const connection of command.config.connections) {

@@ -53,7 +53,7 @@ export function SessionRow({ summary, state, actions, activeBySession, choose, s
       {state.initialSessions.some(s => s.sourceId === id) && <span className="ui-pill shrink-0" title="已保存独立起点，后续聊天不会自动分享">初始</span>}
       <SessionTitleLabel title={title} generating={generating} />
       {phase && <SessionRunIndicator phase={phase} />}
-      {detailed && <small className="ml-auto truncate" aria-hidden="true">{summary.kind === 'group' ? `${summary.memberIds.length} 人` : state.global.models.find(model => model.id === summary.modelProfileId)?.name}</small>}
+      {detailed && <small className="ml-auto truncate" aria-hidden="true">{summary.kind === 'group' ? `${summary.memberIds.length} 人` : state.global.models.find(model => model.id === summary.modelProfileId)?.name ?? '未选择模型'}</small>}
     </button>
     {generating && <SessionTitleStatus />}
     {detailed && <button type="button" className="icon-button" aria-label={`会话设置：${title}`} title="会话设置" onClick={settings}><Settings2 size={15} /></button>}

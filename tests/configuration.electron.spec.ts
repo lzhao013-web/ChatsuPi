@@ -351,6 +351,9 @@ test('命令校验展示字段与中文原因，不暴露输入值或 Electron �
 })
 
 test('全局设置显示错误字段和提供者范围，修正后可正常保存', async () => {
+  const config = (await load()).global
+  config.models[0].capabilities = { temperatureMax: 1 }
+  await command({ type: 'global.save', config })
   await page.reload()
   const before = (await load()).global, model = before.models[0]
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
@@ -371,10 +374,10 @@ test('全局设置显示错误字段和提供者范围，修正后可正常保�
   await page.getByLabel('最大输出 Token', { exact: true }).first().fill(String(model.maxTokens))
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(alert).toContainText('Temperature 超出支持范围')
-  await page.getByLabel('Temperature（留空使用供应商默认）', { exact: true }).first().fill(model.temperature === null ? '' : String(model.temperature))
+  await page.getByLabel('Temperature（留空使用供应商默认）', { exact: true }).first().fill('0.5')
   await page.getByRole('button', { name: '保存全局设置', exact: true }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
-  expect((await load()).global).toEqual({ ...before, revision: before.revision + 1 })
+  expect((await load()).global).toEqual({ ...before, models: [{ ...model, temperature: 0.5 }], revision: before.revision + 1 })
 })
 
 test('大输出和兼容温度原样发送，可选能力通过界面配置并持久化', async () => {
@@ -860,7 +863,10 @@ test('整条删除连接移除全部模型与快捷项，明确替换默认、�
   const config = (await load()).global
   const first = config.models.find(m => m.id === config.defaultModelProfileId)!
   const second = { ...first, id: randomUUID(), name: '同连接的第二个模型' }
-  const keep = config.models.find(m => m.connectionId !== first.connectionId)!
+  const backup = { id: randomUUID(), name: '保留连接', kind: 'openai-compatible' as const, baseUrl: endpoint, authMode: 'none' as const }
+  const keep = { ...first, id: randomUUID(), connectionId: backup.id, name: '保留模型' }
+  config.connections.push(backup)
+  config.models.push(keep)
   const drawing = { id: randomUUID(), name: '插画描述', service: 'openai' as const, model: 'gpt-image-1.5', draftModelProfileId: second.id }
   await command({ type: 'global.save', config: { ...config, models: [...config.models, second], imagePresets: [drawing],
     modelPicker: [{ modelProfileId: second.id }, { modelProfileId: keep.id, folded: true }, { modelProfileId: first.id }] } })
@@ -880,6 +886,7 @@ test('整条删除连接移除全部模型与快捷项，明确替换默认、�
   await remove.click(); await confirm.getByLabel('替代模型').selectOption(keep.id)
   await captureWindow(app, test.info().outputPath('connection-remove-confirm.png'))
   await confirm.getByRole('button', { name: '删除连接', exact: true }).click()
+  await settings.getByRole('button', { name: /保留连接/ }).click()
   if (await edit.getAttribute('aria-expanded') === 'false') await edit.click()
   await expect(remove).toBeDisabled(); expect((await load()).global.connections).toEqual(config.connections)
   await settings.getByRole('button', { name: '保存全局设置', exact: true }).click()

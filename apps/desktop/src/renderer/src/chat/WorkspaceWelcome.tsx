@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ChevronUp, Drama, FileInput, FolderOpen, GraduationCap, Layers3, NotebookPen, PanelsTopLeft, PlugZap, Sparkles, TriangleAlert, UserRound } from 'lucide-react'
 import type { ChatState, Entity, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset } from '@chatsupi/core/preset-contracts'
+import { onboardingStatus } from './model-readiness'
 import { Button } from '../components/ui/button'
 import type { CreateSource } from './CreateEditor'
 import { PersonalWorkspace, resolvePersonalWorkspace } from './PersonalWorkspace'
@@ -63,27 +64,26 @@ export function WorkspaceWelcome(props: WelcomeProps) {
 function Home(props: WelcomeProps) {
   const { state, allEntities, guideOpen, setGuideOpen, busy, guide, openModelSettings, openPractice, openSession, newScene, start, create } = props
   const { global } = state
-  const model = global.models.find(item => item.id === global.defaultModelProfileId)
-  const connection = model && global.connections.find(item => item.id === model.connectionId)
-  const modelReady = connection && (state.connectionCredentials[connection.id] || (connection.kind === 'openai-compatible' && connection.authMode === 'none'))
+  const status = onboardingStatus(global, state.connectionCredentials)
   const practice = findPracticeEntity(state)
   const home = resolvePersonalWorkspace(state, allEntities)
   const showWorkspace = home && !guideOpen
-  const modelAlert = !modelReady && <button type="button" className="home-model-alert" disabled={busy} onClick={openModelSettings}>
-    <span className="home-model-alert-dot" aria-hidden="true" />尚未配置模型 · 去设置 →
+  const modelAlert = !status.selected && <button type="button" className="home-model-alert" disabled={busy} onClick={openModelSettings}>
+    <span className="home-model-alert-dot" aria-hidden="true" />{global.connections.length ? status.title : '尚未配置模型'} · 去设置 →
   </button>
   return <div className="home-scroll" key={showWorkspace ? 'personal' : 'welcome'}>
     {showWorkspace ? <PersonalWorkspace {...{ home, state, busy, start, create, newScene, modelAlert }} open={openSession}
       guide={() => guide()} practice={openPractice} showGuide={() => setGuideOpen(true)} />
-      : <HomeGuide {...props} returning={!!home} modelAlert={modelAlert} modelName={modelReady && model ? model.name : null} practice={practice} />}
+      : <HomeGuide {...props} returning={!!home} modelAlert={modelAlert} status={status} practice={practice} />}
   </div>
 }
 
-function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, modelAlert, practice,
+function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, status, modelAlert, practice,
   openModelSettings, openPersonaSettings, openPractice, startNewEdition, busy, create, guide }: WelcomeProps & {
-  returning: boolean; modelAlert: React.ReactNode; modelName: string | null; practice?: Entity
+  returning: boolean; modelAlert: React.ReactNode; status: ReturnType<typeof onboardingStatus>; practice?: Entity
 }) {
   const { global } = state
+  const modelName = status.selected?.name
   const persona = global.personas.find(item => item.id === global.defaultUserPersonaId && item.name.trim())
     ?? global.personas.find(item => item.name.trim())
   const expanded = returning || !global.chatPreferences.hideHomeGuide
@@ -110,8 +110,8 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, 
       <div className={`home-model-step${modelName ? ' is-ready' : ''}`}>
         <span className="home-step-icon"><PlugZap size={22} /></span>
         <div className="home-step-info">
-          <strong>{modelName ? '默认模型' : '先连接一个模型'}</strong>
-          <span title={modelName ?? undefined}>{modelName ?? '填写 API Key，或使用 ChatGPT 订阅登录。'}</span>
+          <strong>{status.title}</strong>
+          <span title={modelName ?? undefined}>{status.detail}</span>
         </div>
         {modelName ? <button type="button" className="home-step-done" disabled={busy} title="管理模型连接" onClick={openModelSettings}><Check size={14} />已就绪</button>
           : <Button type="button" className="home-step-action" disabled={busy} onClick={openModelSettings}>去配置<ArrowRight size={14} /></Button>}
@@ -119,7 +119,7 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, 
       <div className="home-step-row">
         <span className="home-step-icon"><GraduationCap size={22} /></span>
         <div className="home-step-info">
-          <strong>跟着操作向导，亲手试一遍</strong>
+          <strong>操作练习 · 无需模型</strong>
           <span>{offerUpdate ? '继续原练习，或另开新版。原会话和设置都会保留。' : modelName ? '从第一条消息到创建助手。想学角色、工具或绘图，直接选课。' : '没配好模型也能先看教程，跟着练习认识界面和连接方式。'}</span>
           {offerUpdate && <button type="button" className="home-link self-start" disabled={busy} onClick={startNewEdition}>另开新版练习<ArrowRight size={14} /></button>}
         </div>
@@ -156,8 +156,8 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, modelName, 
     </section>
     <footer className="home-footer">
       <div className="home-footer-head">
-        <button type="button" className="home-guide-link" disabled={busy} onClick={() => guide()}><Sparkles size={19} />问问 ChatsuPi 向导<ArrowRight size={14} /></button>
-        {expanded ? <span className="hint">让向导帮你改设置。点示例只填草稿。</span> : <button type="button" className="home-link" disabled={busy} onClick={openPractice}>{practice ? '继续操作练习课 →' : '开启操作练习课 →'}</button>}
+        <button type="button" className="home-guide-link" aria-label="问问 ChatsuPi 向导" title="AI 向导需要模型，操作练习无需模型" disabled={busy} onClick={() => guide()}><Sparkles size={19} />问问 AI 向导<ArrowRight size={14} /></button>
+        {expanded ? <span className="hint">需要模型。点示例只填草稿，不会自动发送。</span> : <button type="button" className="home-link" disabled={busy} onClick={openPractice}>{practice ? '继续操作练习课 →' : '开启操作练习课 →'}</button>}
       </div>
       <div className="home-idea-list">
         {GUIDE_IDEAS.map(idea => <button key={idea.label} type="button" className="home-idea-pill" disabled={busy} onClick={() => guide(idea.prompt)}>{idea.label}</button>)}

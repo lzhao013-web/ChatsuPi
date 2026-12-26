@@ -13,6 +13,15 @@ function legacyCredentialId(provider: ProviderSettings): string {
       : provider.kind === 'google-gemini' ? googleGeminiEndpoint : 'https://api.anthropic.com'
   return createHash('sha256').update(`${provider.kind}:${endpoint}`).digest('hex')
 }
+export function credentialStorageIssue(): string | null {
+  try {
+    requireEncryption()
+    return null
+  } catch {
+    if (process.platform !== 'linux') return '系统凭据保护不可用，无法安全保存 API Key 或登录凭据。请检查系统凭据存储后重新检测。'
+    return '系统密钥环不可用，无法安全保存 API Key 或登录凭据。请在桌面会话中启动并解锁 GNOME Keyring 或 KWallet，检查 D-Bus 和 Secret Service 后重新检测。已启动密钥环仍无效时，请重启应用。'
+  }
+}
 function requireEncryption(): void {
   if (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') throw new Error('系统密钥环不可用，不允许使用明文保护后端')
   if (!safeStorage.isEncryptionAvailable()) throw new Error('系统凭据保护不可用，不允许明文保存或读取 Key')

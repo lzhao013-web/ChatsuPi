@@ -115,7 +115,7 @@ export function PersonalWorkspace({ home, state, busy, modelAlert, open, start, 
       </div>
     </section>}
     <footer className="home-footer-head">
-      <button type="button" className="home-guide-link" disabled={busy} onClick={guide}><Sparkles size={15} />问问 ChatsuPi 向导</button>
+      <button type="button" className="home-guide-link" aria-label="问问 ChatsuPi 向导" title="AI 向导需要模型，操作练习无需模型" disabled={busy} onClick={guide}><Sparkles size={15} />问问 AI 向导</button>
       <div className="home-actions">
         <button type="button" className="home-link" disabled={busy} onClick={practice}><GraduationCap size={16} />操作练习</button>
         <button type="button" className="home-link" onClick={showGuide}><BookOpen size={15} />入门指引</button>

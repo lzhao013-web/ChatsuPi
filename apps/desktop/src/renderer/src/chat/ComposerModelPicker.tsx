@@ -42,9 +42,9 @@ export function ComposerModelPicker({ config, showToolNotice, modelProfileId, se
 
   const displayModelId = pendingModelId ?? modelProfileId
   const current = config.models.find((model) => model.id === displayModelId)
-    ?? config.models.find((model) => model.id === modelProfileId)!
-  const currentName = modelPickerName(current)
-  const currentLabel = currentName === current.modelId ? currentName : `${currentName}（${current.modelId}）`
+    ?? config.models.find((model) => model.id === modelProfileId)
+  const currentName = current ? modelPickerName(current) : '选择模型'
+  const currentLabel = !current || currentName === current.modelId ? currentName : `${currentName}（${current.modelId}）`
   const items = modelPickerItems(config)
   const direct = items.filter(({ folded, model }) => !folded || model.id === displayModelId)
   const more = items.filter(({ folded, model }) => folded && model.id !== displayModelId)
@@ -55,7 +55,7 @@ export function ComposerModelPicker({ config, showToolNotice, modelProfileId, se
     : (thinking?.sessionOverride ?? null)
   const activeOverride = hasPendingOverride ? pendingOverrides[displayModelId] : savedOverride
   const capability = isOptimisticModel ? (modelThinking[displayModelId] ?? null) : (thinking?.capability ?? null)
-  const modelDefault = isOptimisticModel ? (current.thinkingLevel ?? null) : (thinking?.modelDefault ?? null)
+  const modelDefault = isOptimisticModel ? (current?.thinkingLevel ?? null) : (thinking?.modelDefault ?? null)
   const effectiveLevel = activeOverride === 'auto' ? null : activeOverride ?? modelDefault
   const optimisticConflict = isOptimisticModel && capability !== null && effectiveLevel !== null
     && (!capability.supported || !capability.levels.includes(effectiveLevel))
@@ -175,8 +175,8 @@ export function ComposerModelPicker({ config, showToolNotice, modelProfileId, se
 
   return <div className="composer-model">
     <button type="button" className="composer-choice composer-model-trigger" data-issue={hasIssue ? 'true' : undefined}
-      aria-label={thinkingSuffix ? `切换模型：${currentName}，思考强度：${thinkingSuffix}` : `切换模型：${currentName}`}
-      title={thinkingStatus ? `当前模型：${currentLabel} · ${thinkingStatus}` : `当前模型：${currentLabel}`}
+      aria-label={!current ? currentName : thinkingSuffix ? `切换模型：${currentName}，思考强度：${thinkingSuffix}` : `切换模型：${currentName}`}
+      title={!current ? '为当前会话选择模型' : thinkingStatus ? `当前模型：${currentLabel} · ${thinkingStatus}` : `当前模型：${currentLabel}`}
       aria-disabled={disabled || undefined} popoverTarget={disabled ? undefined : id}>
       <span className="truncate">{currentName}</span>
       {thinkingSuffix && <>
