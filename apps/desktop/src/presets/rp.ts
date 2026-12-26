@@ -1,5 +1,5 @@
 import type { GlobalPreset } from '@chatsupi/core/preset-contracts'
-import { character, moduleTemplate, userPersona, worldBooks } from '@chatsupi/modules'
+import { character, dice, moduleTemplate, userPersona, worldBooks } from '@chatsupi/modules'
 import { instruction, notebook, reference } from './modules'
 
 function identities(role = character.name, player = userPersona.name) {
@@ -50,17 +50,16 @@ export const rpExtensions: GlobalPreset[] = [
   },
   {
     id: 'game-master', name: '跑团主持', revision: 1,
-    description: '主持单人冒险。默认采用轻量 d20 检定，每次生成都会重新掷骰。可绑定世界书，用会话记忆工具记录进度与资源。',
+    description: '主持单人冒险。你可以调整角色卡，在「自由检定」中按约定的难度掷骰。重新生成回复时沿用原判定。',
     modules: [
       ...identities('主持人设定', '玩家人设'),
       instruction('主持规则', `你负责环境、非玩家角色与行动后果，玩家决定自己的目标和行动。先交代眼前局势、目标与能利用的线索，再把行动权交还玩家。局势尚未确定时，可以问玩家想扮演谁、想挑战什么。
 根据玩家明确采取的行动推进。能自然完成的事直接成功，不可能的事说明阻碍。只有成败未定且后果有意义时才检定。若风险尚不明显，先说明风险，等玩家决定是否继续。
 说明发生了什么变化，资源增减要有原因。失败也要留下可继续行动的余地。可以提示可行思路，但不把行动限制在菜单中。`),
-      instruction('检定规则', `本次生成预掷的 d20 点数：{{roll 1d20}}。只在需要判定时使用，其他时候忽略，不展示点数。
-每次回复最多判定一个关键行动。1–7 点受挫，8–14 点达成目的但付出代价，15–20 点顺利成功。判定时公开所用点数和对应后果，不自行改点或补掷。若玩家已给出本次掷骰结果，以玩家的点数为准。`),
+      moduleTemplate(dice, dice.name, { ...dice.defaultConfig }),
       reference('冒险背景'),
       moduleTemplate(worldBooks, worldBooks.name, structuredClone(worldBooks.defaultConfig)),
-      notebook('session_memory', '冒险记录', '记录当前目标、位置、已确认的线索、物品数量和持续效果。按已经发生的后果更新余额，注明关键变化的原因。同一行动只结算一次，不把预掷但未使用的点数记入进度。'),
+      notebook('session_memory', '冒险记录', '记录当前目标、位置、已确认的线索、物品数量和持续效果。按已经发生的后果更新余额，注明关键变化的原因。以角色卡和检定记录为准，同一行动只结算一次。'),
     ],
   },
 ]

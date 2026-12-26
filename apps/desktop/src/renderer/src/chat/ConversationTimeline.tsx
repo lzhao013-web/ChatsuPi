@@ -25,6 +25,7 @@ import type { DrawingJob } from '@chatsupi/core/illustration'
 import { DrawingStatus, useDrawingJobs } from './DrawingJobs'
 import { activityIndex, timelineRows, type TimelineItem } from './timeline-data'
 import { MessageResources, ResourcePlayback, ResourceValue } from './ResourceValue'
+import { DiceDock, DiceReceipt } from './DiceDock'
 import { MessageFooter } from './MessageFooter'
 import { ReplyDetails } from './ReplyDetails'
 import { AssetImage, EntityAvatar } from './Appearance'
@@ -207,6 +208,7 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
         状态面板不可用：{state.moduleIssues[instance.instanceId]}
       </p>)}
       <StatusDock key={session.id} panels={panels} session={session} send={send} locked={statusLocked} />
+      <DiceDock session={session} dice={state.dice} locked={statusLocked || statusPending || statusFailed} {...panels.diceControls} />
     </div></ResourcePlayback.Provider>
     <span className="sr-only" role="status" aria-live="polite">{copiedMessageId ? '已复制消息正文' : ''}</span>
     {confirmDialog}
@@ -428,6 +430,7 @@ const TimelineRow = memo(function TimelineRow(props: RowProps) {
     {message.author === 'user' && !isInlineEditing
       ? readingLayout === 'continuous' ? <div className="reading-user-text">{content}</div> : <div className="user-message-bubble" data-testid="user-message-bubble">{content}</div>
       : content}
+    {message.dice && <DiceReceipt record={message.dice} />}
     {resources}
     {!bodyFirst && drawingJobs?.map(job => <DrawingStatus key={job.id} sessionId={session.id} job={job} otherVersion={job.versionKey !== row.versionKey} report={setError} />)}
     {!bodyFirst && focus.kind === 'saved' && active && source && live?.phase === 'attaching' && <ProcessingLive key={`processing:${sourceKey}`} run={source} phase="attaching" step={active.processingStep} />}

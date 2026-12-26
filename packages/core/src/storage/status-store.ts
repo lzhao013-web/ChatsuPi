@@ -33,6 +33,7 @@ export interface StatusTurn extends Omit<StatusTurnView, 'runId' | 'messageId' |
   actionCursor?: number
   settlementActions?: StatusActionRecord[]
   nextActions?: DeclaredPanelAction[]
+  inventory?: { instanceId: string; change: import('../contracts/dice').InventoryChange }
   optionKinds?: ReplyActionKind[]
   fixedActionLabels?: string[]
   slots?: readonly ResourceSlot[]

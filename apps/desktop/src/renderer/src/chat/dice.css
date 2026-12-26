@@ -1,0 +1,28 @@
+.dice-toolbar, .dice-line, .dice-preview, .dice-receipt { display: flex; align-items: center; gap: var(--gap-controls) 12px; font-size: var(--ui-small); font-variant-numeric: tabular-nums; }
+.dice-line { flex-wrap: wrap; }
+.dice-offer { padding: 8px 12px; background: var(--surface); border-radius: var(--radius-control); border: 1px solid var(--border); overflow-wrap: anywhere; }
+.dice-last { font-size: var(--ui-meta); }
+@media (max-width: 860px) {
+  .dice-last { order: 1; flex-basis: 100%; }
+}
+.dice-dialog { width: min(460px, calc(100vw - 24px)); }
+.dice-form { display: grid; gap: var(--gap-fields); font-size: var(--ui-body); overflow-wrap: anywhere; }
+.dice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr)); gap: 12px; }
+.dice-grid label, .dice-form :is(input, select, textarea) { min-width: 0; width: 100%; }
+.dice-form summary { margin-bottom: var(--gap-controls); }
+.dice-preview, .dice-receipt { padding: 12px; border-radius: var(--radius-card); background: var(--surface); border: 1px solid var(--border); overflow-wrap: anywhere; line-height: 1.65; }
+.dice-face { flex: none; width: 54px; color: var(--primary-soft-foreground); }
+.dice-receipt { max-width: 100%; width: fit-content; margin-block: 8px; text-align: start; color: var(--foreground); }
+.dice-receipt .dice-face { width: 38px; }
+.dice-receipt[data-success='true'] strong { color: var(--success); }
+.dice-receipt[data-success='false'] strong { color: var(--danger); }
+.dice-result .dice-receipt { width: 100%; margin-top: 0; }
+.dice-result .dice-face { width: 72px; }
+@media (prefers-reduced-motion: no-preference) {
+  .dice-face[data-rolling] { animation: dice-spin .55s linear infinite; }
+  .dice-result .dice-face { animation: dice-land .65s ease-out; }
+  .dice-result .dice-receipt > div { animation: dice-reveal .6s ease-out; }
+}
+@keyframes dice-spin { to { transform: rotate(360deg); } }
+@keyframes dice-land { 0% { transform: rotate(-480deg) scale(.5); } 65% { transform: rotate(12deg) scale(1.13); } }
+@keyframes dice-reveal { 0%, 60% { opacity: 0; } }

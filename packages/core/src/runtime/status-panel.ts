@@ -12,6 +12,8 @@ import { sanitizeFailureDetail } from '../pi/failure-diagnostic'
 import type { StatusStore, StatusTurn } from '../storage/status-store'
 import { sceneStart, type SceneVersion } from './scene-status'
 
+import { sessionDice } from './dice'
+import { inventoryOffer } from '../contracts/dice'
 import type { SettlementInput } from '../contracts/processing-resume'
 import type { ResourceReceiver } from './resource-presentation'
 
@@ -53,7 +55,7 @@ export function settlementInput(frame: StatusFrame): SettlementInput {
   const { view, origin, base, protectedFields, inputActions, originActions, actionCursor, optionKinds, update, slots } = frame
   const { instanceId, groupId, resources, content, design: { fields, actions } } = view
   return { view: { instanceId, groupId, label: view.label, resources, content, design: { fields, actions } },
-    origin, base, sceneOrigin: frame.sceneOrigin, protectedFields, inputActions, originActions, actionCursor, optionKinds, update, slots }
+    origin, base, withChecks: frame.withChecks, inventoryTarget: frame.inventoryTarget, sceneOrigin: frame.sceneOrigin, protectedFields, inputActions, originActions, actionCursor, optionKinds, update, slots }
 }
 
 function actionValues(base: StatusValues, actions: StatusActionRecord[]): StatusValues {
@@ -73,7 +75,8 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
   const panels: StatusFrame[] = []
   const statusCurrent = new Map<string, StatusValues>(), statusText = new Map<string, string>()
   const statusUpdate: PanelTarget[] = []
-  const scope = { statusCurrent, statusText, statusUpdate }
+  const dice = sessionDice(registry, entity, session, target?.kind === 'replace' ? target.messageId : undefined)
+  const scope = { statusCurrent, statusText, statusUpdate, dice }
   const bindings = new Map<string, NonNullable<ReturnType<ModuleRegistry['statusPanel']>>>()
   let selected: { id: string; runId: string }[] | undefined
   let records: ReturnType<StatusStore['selected']> | undefined
@@ -82,7 +85,8 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
     if (!session.context.includedInstances.includes(instanceId) || !(session.context.instanceStates[instanceId] ?? instance.enabled)) continue
     const binding = registry.statusPanel(instance)
     if (!binding) continue
-    const { group: { id: groupId, fields, actions, contextRules, replyChoices, modelActions }, style, initialValues } = binding
+    const { group: { id: groupId, fields, contextRules, replyChoices, modelActions }, style, initialValues } = binding
+    const actions = binding.group.actions?.filter(action => !('openingOnly' in action && action.openingOnly) || !session.messages.some(m => m.author === 'user'))
     const design = { fields, actions, contextRules, replyChoices, modelActions, html: style.html, css: style.css }
     const key = statusStateKey(instanceId, groupId)
     const scene = session.scene?.options?.instances?.some(i => i.instanceId === instanceId) ? session.scene : undefined
@@ -174,16 +178,24 @@ export function sessionStatus(store: StatusStore, registry: ModuleRegistry, enti
       !info.issue && !session.context.disabledTools.includes(toolPreferenceKey(info))) ? optionKinds : []
     const declared = enabledOptions.length && current && last?.id === current.messageId && !last.edited && !unconsumed.some(({ startsReply }) => startsReply) &&
       session.context.entries.some(({ source, enabled, mode }) => enabled && source.kind === 'message' && source.messageId === last.id && mode.kind === 'message' && mode.role === 'assistant')
-      ? recordFor(current.runId)?.nextActions : undefined
-    const replyActions = declared?.filter(action => enabledOptions.some(kind => kind === action.effect.kind) &&
+      ? recordFor(current.runId) : undefined
+    if (dice && last && declared?.inventory?.instanceId === dice.instanceId && enabledOptions.includes('chat.send') &&
+      !session.context.diceEdits?.[dice.instanceId]?.[last.id]) {
+      dice.inventory = inventoryOffer(dice.sheet, declared.inventory.change)
+    }
+    const replyActions = declared?.nextActions?.filter(action => enabledOptions.some(kind => kind === action.effect.kind) &&
       evaluateStatusAction(fields, values, action, true).ok &&
       !journal.some(({ replyAction }) => replyAction?.runId === current!.runId && replyAction?.id === action.id))
-    const targetPanel = { instanceId, name, fields, protectedFields, optionKinds: enabledOptions, slots, fixedActions: actions?.map(a => a.label) }
+    const withChecks = !!dice && binding.update.mode === 'tool'
+    // 只允许一块面板提议本轮收支。检定和手动记过账的回复不再产生第二笔交易。
+    const inventoryTarget = dice && withChecks && !dice.ruling && enabledOptions.includes('chat.send') && !statusUpdate.some(p => p.inventoryTarget) &&
+      !(target?.kind === 'replace' && session.context.diceEdits?.[dice.instanceId]?.[target.messageId]) ? dice.instanceId : undefined
+    const targetPanel = { withChecks, inventoryTarget, instanceId, name, fields, protectedFields, optionKinds: enabledOptions, slots, fixedActions: actions?.map(a => a.label) }
     if (binding.update.mode === 'tool' && panelUpdateInstructions(targetPanel)) statusUpdate.push(targetPanel)
     panels.push({ view: { ...(scene && { memberId: entity.id, hasMemberFields: !!personal?.length }), instanceId, groupId, entityRevision: entity.revision, name: style.name, label: name, design, values, current, turns,
       ...(latestActions.length ? { actions: latestActions } : {}), ...(replyActions?.length ? { replyActions } : {}) }, base, origin, sceneOrigin, protectedFields, inputActions,
       originActions: [...priorActions, ...inputActions], actionCursor: journal.length, editAnchor, optionKinds: enabledOptions,
-      update: binding.update, slots })
+      withChecks, inventoryTarget, update: binding.update, slots })
   }
   // 先汇齐所有实例的有效值，再解析相互引用的只读内容，不依赖装配顺序。
   if (panels.length) {
@@ -242,7 +254,9 @@ export function statusTurn(frame: SettlementInput, user: string | null, reply: s
   if (frame.update?.mode === 'tool') {
     if (!frame.proposal) return turn
     try {
-      return applyPanelProposal({ ...turn, ...capabilities }, frame.proposal)
+      const applied = applyPanelProposal({ ...turn, ...capabilities }, frame.proposal)
+      if (frame.inventoryTarget && frame.proposal.inventory) applied.inventory = { instanceId: frame.inventoryTarget, change: frame.proposal.inventory }
+      return applied
     } catch (error) {
       return { ...turn, optionsIssue: error instanceof Error ? error.message : '面板更新未应用。' }
     }
@@ -280,7 +294,7 @@ function applyPanelProposal(turn: StatusTurn, proposal: PanelProposal): StatusTu
 
 /** 工具可分多次提交。每次都从动作生效后的起点校验整批变化。 */
 export function stagePanelProposal(frame: SettlementInput, raw: unknown) {
-  const turn = { ...statusSnapshot(frame), optionKinds: frame.optionKinds, slots: frame.slots, candidates: frame.candidates }
+  const turn = { ...statusSnapshot(frame), withChecks: frame.withChecks, inventoryTarget: frame.inventoryTarget, optionKinds: frame.optionKinds, slots: frame.slots, candidates: frame.candidates }
   const schema = panelUpdateSchema(turn)
   const incoming = schema.safeParse(raw)
   if (!incoming.success) throw new Error(panelChangeInputIssue(turn, raw) ?? statusValidationMessage(incoming.error))

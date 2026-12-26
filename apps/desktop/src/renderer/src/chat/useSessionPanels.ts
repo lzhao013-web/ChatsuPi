@@ -1,4 +1,5 @@
 import { useMemo, useState, type RefObject } from 'react'
+import type { DicePrompt } from './DiceDock'
 import type { ChatState } from '@chatsupi/core/chat-contracts'
 import { actionStartsReply, statusActionEffect, type StatusPanelView, type StatusTurnView } from '@chatsupi/core/status-panel'
 import type { useChat } from './useChat'
@@ -18,6 +19,7 @@ export function useSessionPanels(state: ChatState | null, draftState: ReturnType
   const session = state?.session, sessionId = session?.id
   const { text: draft, images, references, composing, composerRef } = draftState
   const [views, setViews] = useState<Record<string, { selected?: string; expanded?: boolean }>>({})
+  const [prompt, setPrompt] = useState<DicePrompt>()
   const view = sessionId ? views[sessionId] : undefined
   const scene = session?.scene
   const actionPanels = useMemo<PanelChoice[]>(() => {
@@ -51,9 +53,17 @@ export function useSessionPanels(state: ChatState | null, draftState: ReturnType
     action: async (panel, action, runId) => {
       const effect = statusActionEffect(action)
       if (effect.kind === 'chat.draft' && (draft.length || images.length || references.length || composing.current)) throw new Error('输入框已有草稿。请先处理它，再预填文字。')
+      const command = { type: 'status.action' as const, sessionId: session.id, version: session.version, runId,
+        memberId: panel.memberId, instanceId: panel.instanceId, groupId: panel.groupId, entityRevision: panel.entityRevision, globalRevision: state.global.revision, actionId: action.id }
+      if (effect.kind === 'chat.send' && effect.check) {
+        const owner = panel.memberId ?? actionPanels.find(item => item.panel === panel)?.ownerId
+        const dice = owner ? state.memberViews?.[owner]?.dice : state.dice
+        if (!dice) throw new Error('此行动需要在当前会话启用「骰子与检定」。')
+        setPrompt({ dice, command: { ...command, diceId: dice.instanceId }, check: effect.check, text: effect.text })
+        return
+      }
       if (actionStartsReply(effect)) follow.current = true
-      const result = await execute({ type: 'status.action', sessionId: session.id, version: session.version, runId,
-        memberId: panel.memberId, instanceId: panel.instanceId, groupId: panel.groupId, entityRevision: panel.entityRevision, globalRevision: state.global.revision, actionId: action.id })
+      const result = await execute(command)
       if (result.kind === 'status-action') throw new Error(result.replyIssue)
       if (result.kind === 'draft') {
         draftState.prefill(session.id, result.text)
@@ -61,5 +71,6 @@ export function useSessionPanels(state: ChatState | null, draftState: ReturnType
       }
     },
   } : undefined
-  return { statusPanel, selected, statusTurns, statusOperations, actionPanels, expanded, show }
+  return { statusPanel, selected, statusTurns, statusOperations, actionPanels, expanded, show,
+    diceControls: { prompt: prompt?.command.sessionId === sessionId ? prompt : undefined, setPrompt, execute, follow } }
 }

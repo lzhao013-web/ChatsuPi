@@ -6,6 +6,8 @@ import { toolPreferenceKey } from '../contracts/tools'
 import { referenceEntryId } from '../context/references'
 import type { ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
+import { savedSheet } from './dice'
+import { checkSummary } from '../contracts/dice'
 import { initializeMessages } from './initialize'
 
 function snapshot(store: ChatStore, session: Session, title: string): InitialSession {
@@ -22,9 +24,13 @@ function snapshot(store: ChatStore, session: Session, title: string): InitialSes
       const tuple: unknown = JSON.parse(key)
       return Array.isArray(tuple) && tuple.length === 3 && included.has(tuple[1]) ? [tuple] : []
     })
-    return { memberId: scene && id, processingStates: context.processingStates, entries, includedInstances, instanceStates, readOnlyMemory, variableOverrides, resourceSelections, customMacros, hiddenMessages, disabledTools }
+    const sheets = includedInstances.flatMap(key => {
+      const sheet = savedSheet(context, session.messages, key)
+      return sheet ? [[key, sheet] as const] : []
+    })
+    return { ...(sheets.length && { diceSheets: Object.fromEntries(sheets) }), memberId: scene && id, processingStates: context.processingStates, entries, includedInstances, instanceStates, readOnlyMemory, variableOverrides, resourceSelections, customMacros, hiddenMessages, disabledTools }
   })
-  const messages = session.messages.map(m => ({ id: m.id, text: m.text, author: m.author === 'initial' ? 'model' : m.author,
+  const messages = session.messages.map(m => ({ id: m.id, text: m.dice ? `${m.text}\n${checkSummary(m.dice)}` : m.text, author: m.author === 'initial' ? 'model' : m.author,
     speakerId: scene && m.speaker?.id, images: m.images?.map(image => image.assetId) }))
   return initialSessionSchema.parse({ title, members, messages, settings: { replyDisplayMode, readingLayout, toolHistoryMode, sceneSpeakerMode, allowHandoff, autoHandoff, autoReplyLimit },
     scene: scene && { situation: scene.situation, nextSpeakerId: scene.nextSpeakerId, speakerPinned: scene.speakerPinned } })

@@ -193,6 +193,7 @@ export const sessionSettingsSchema = portableSessionSettingsSchema.extend({
   thinkingLevels: z.record(id, sessionThinkingLevelSchema).optional(),
 }).transform(normalizeSessionSettings)
 export interface ModuleSessionScope {
+  dice?: import('./dice').DiceView
   randomSources?: RandomSource[]
   messageImages?: readonly import('./conversation').MessageImage[]
   /** 本会话已保存的插画。未列出的插画仅供按已知资源 ID 引用。 */

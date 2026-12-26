@@ -1,5 +1,6 @@
 import type { FlowTrial, FlowTrialProgress, ProcessingAttempt, ProcessingTrial, ProcessingDetail } from './processing'
 import { z } from 'zod'
+import { checkSchema, sheetSchema, type DiceView, type DiceRecord } from './dice'
 import { entityFileSchema, sceneFileSchema, type NativeExportRequest } from './exchange'
 import { customMacrosSchema, initialActionSchema, sessionTitleSchema, type InitialSummary } from './initial-sessions'
 export { initialActionSchema, sessionTitleSchema, sessionTitleMaxLength, type InitialSummary } from './initial-sessions'
@@ -101,10 +102,11 @@ interface ChatView {
   memoryBooks: MemoryBookView[]
   /** 删除时可能回滚记忆的消息，包含断点前已完成的写入。 */
   memoryWriteMessageIds: string[]
+  dice?: DiceView
   statusPanels?: StatusPanelView[]
   statusPanel?: StatusPanelView | null
   sceneStatus?: Record<string, Record<string, import('./status-panel').StatusValues>>
-  scenes: Scene[]; memberViews?: Record<string, {entity?: Entity; look?: import('./visuals').VisualLook; context: SessionContext; rules: RuntimeRegexRule[]; panels: StatusPanelView[]; panel: StatusPanelView | null}>;
+  scenes: Scene[]; memberViews?: Record<string, {dice?: DiceView; entity?: Entity; look?: import('./visuals').VisualLook; context: SessionContext; rules: RuntimeRegexRule[]; panels: StatusPanelView[]; panel: StatusPanelView | null}>;
   entities: Entity[]; pinnedEntityIds: string[]; pinnedOwnerIds: string[]; sessions: SessionSummary[]; initialSessions: InitialSummary[]
   entityLibrary: Record<string, EntityPlacement>
   global: GlobalConfiguration; hasCredential: boolean
@@ -267,7 +269,9 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('memory.delete'), ...sessionTarget, instanceId: id, revision: version, key: memoryKey }).strict(),
   z.object({ type: z.literal('memory.read-only'), ...memberTarget, instanceId: id, readOnly: z.boolean() }).strict(),
   z.object({ type: z.literal('status.edit'), ...memberTarget, instanceId: id, groupId: id, changes: statusChangesSchema }).strict(),
-  z.strictObject({ type: z.literal('status.action'), ...memberTarget, instanceId: id, groupId: id, actionId: statusActionIdSchema, runId: id.optional(), globalRevision: version, entityRevision: version }),
+  z.strictObject({ type: z.literal('dice.edit'), ...sessionTarget, instanceId: id, entityRevision: version, sheet: sheetSchema }),
+  z.strictObject({ type: z.literal('dice.roll'), ...sessionTarget, instanceId: id, entityRevision: version, check: checkSchema }),
+  z.strictObject({ type: z.literal('status.action'), ...memberTarget, diceId: id.optional(), instanceId: id, groupId: id, actionId: statusActionIdSchema, runId: id.optional(), globalRevision: version, entityRevision: version }),
   z.strictObject({ type: z.literal('processing.recover'), ...sessionTarget, runId: id, action: z.enum(['retry', 'adopt']) }),
   z.object({ type: z.literal('status.retry'), ...sessionTarget, runId: id, instanceId: id.optional() }).strict(),
   z.object({ type: z.literal('status.skip'), ...sessionTarget, runId: id, instanceId: id.optional() }).strict(),
@@ -292,6 +296,7 @@ export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
 export type ChatResult = { kind: 'compression'; archives: HistoryArchive[]; before: number; after: number } | { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
   | { kind: 'session'; id: string; sceneId?: string; initialId?: string }
+  | { kind: 'dice'; record: DiceRecord; replyIssue?: string }
   | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done'; entryId?: string; initialId?: string }
 export type ToolUpdate<Call = ToolCallRecord, Group = ToolGroup> =
   | { kind: 'call'; call: Call; grant?: ToolGrant; refresh?: true }

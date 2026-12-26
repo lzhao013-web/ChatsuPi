@@ -240,7 +240,7 @@ export class SessionQuery {
       }
       return result
     }
-    const { books, registry, shared, panels } = scopeMember(entity, session, scoped)
+    const { books, registry, shared, panels, dice } = scopeMember(entity, session, scoped)
     const statusPanels = panels.map(p => p.view)
     const options = session.scene?.options
     const environment = options?.instances ?? []
@@ -258,10 +258,10 @@ export class SessionQuery {
       const context = this.store.scenes.context(session.id, id)!
       const member = participatingEntity(entities.find(e => e.id === id)!, options, scoped, context)
       const memberSession = { ...session, entityId: id, context: { ...context, entries: [...context.entries, ...publicMessages] } }
-      const scopedMember = id === session.entityId ? { panels, registry } : scopeMember(member, memberSession, this.dependencies.registry.forSession(resolveSessionSettings(global, speakerSettings(memberSession)).scope))
+      const scopedMember = id === session.entityId ? { panels, registry, dice } : scopeMember(member, memberSession, this.dependencies.registry.forSession(resolveSessionSettings(global, speakerSettings(memberSession)).scope))
       const look = member.instances.filter(i => !environment.includes(i) && activeInstance(context, i)).map(i => scopedMember.registry.visuals(i)).find(Boolean)?.look
       const views = scopedMember.panels.map(p => p.view)
-      return [id, { entity: member, look, context, rules: session.scene!.rulesBySpeaker![id], panels: views, panel: views[0] ?? null }]
+      return [id, { dice: scopedMember.dice, entity: member, look, context, rules: session.scene!.rulesBySpeaker![id], panels: views, panel: views[0] ?? null }]
     }))
     const history = mode === 'workspace' ? this.tools.workspace(session.id) : null
     const savedGroups = history?.groups ?? this.tools.groups(session.id, session.scene && entity.id)
@@ -294,7 +294,7 @@ export class SessionQuery {
         retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result, ...(latest.processing?.recovery === 'compression' ? { compressionFailed: true } : {}) } : null,
         resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
-      moduleIssues, replyRegex, tools, executions, dismissedRunIds, replySelections: selections, statusPanels, statusPanel: statusPanels[0] ?? null,
+      dice, moduleIssues, replyRegex, tools, executions, dismissedRunIds, replySelections: selections, statusPanels, statusPanel: statusPanels[0] ?? null,
       memoryWriteMessageIds: memoryWriteMessageIds(session, relations, toolCalls), memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
       ...(visuals && { visuals }), replyResources: publications, ...presentation.distribute(visible), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
       toolConnectionKey: toolConnectionKey(resolved.connection),

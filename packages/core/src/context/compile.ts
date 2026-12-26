@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { checkSummary } from '../contracts/dice'
 import type { CompiledContext, ContextItem, ContextPreview, CustomEntry, Entity, ModuleEntry, ModuleInstance, ResolvedContext, ResultTarget, Session } from '../contracts/chat'
 import type { ModuleRegistry, VariableContribution } from '../modules/registry'
 import { buildBindings, renderTemplate, type MacroRuntime } from './templates'
@@ -105,7 +106,12 @@ export async function resolveContext(entity: Entity, session: Session, registry:
         issue: null, position: null, template: false, defaultTemplate, templateText: '', expandedText: null, excluded: 'entry-disabled',
       }
       const message = messages.get(source.messageId)
-      if (message) { images = message.images; text = message.text; defaultText = text; label = message.author === 'model' ? '模型回复' : message.author === 'initial' ? '配置的开场白' : '会话消息' }
+      if (message) {
+        images = message.images
+        text = message.dice ? `${message.text}\n${checkSummary(message.dice)}` : message.text
+        defaultText = text
+        label = message.author === 'model' ? '模型回复' : message.author === 'initial' ? '配置的开场白' : '会话消息'
+      }
       else { label = '无法解析的会话消息'; issue = '上下文引用的消息不存在' }
     }
     if (images?.length && (entry.mode.kind !== 'message' || entry.mode.role !== 'user')) issue = '附图需要使用普通用户消息角色。请调整位置或排除这条消息。'

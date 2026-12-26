@@ -38,5 +38,5 @@ export function sessionModules(memory: MemoryStore, status: StatusStore, base: M
   }).reverse()
   const otherEntityImages = () => options.entities?.().flatMap(other => other.id === entity.id ? [] :
     imageSources(other.imageLibrary ?? [], other.appearance).map(image => ({ ...image, entityId: other.id, entityName: other.name }))) ?? []
-  return { books, shared, panels, registry: scoped.withRuntimeContext({ ...scope, messageImages, sessionIllustrations, otherEntityImages }).withEntityContent(entity, session.context, options.replies) }
+  return { books, shared, panels, dice: scope.dice, registry: scoped.withRuntimeContext({ ...scope, messageImages, sessionIllustrations, otherEntityImages }).withEntityContent(entity, session.context, options.replies) }
 }

@@ -97,6 +97,7 @@ export class MessageOperations {
       for (const key of ['hiddenMessages', 'knownAtDeparture'] as const) {
         if (context[key]) context[key] = context[key].filter(id => !removed.has(id))
       }
+      for (const edits of Object.values(context.diceEdits ?? {})) for (const id of ids) delete edits[id]
       for (const edits of Object.values(context.statusEdits ?? {})) for (const id of ids) delete edits[id]
       for (const actions of Object.values(context.statusActions ?? {})) for (const id of ids) delete actions[id]
       for (const journal of Object.values(context.statusActionJournal ?? {})) for (const action of journal) {

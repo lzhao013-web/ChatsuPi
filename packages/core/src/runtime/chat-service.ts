@@ -1,3 +1,6 @@
+import { appendMessage } from './run-input'
+import { resolveCheck, saveSheet, sessionDice } from './dice'
+import type { Check, DiceView } from '../contracts/dice'
 import { speakerSettings } from './scene-profile'
 import { visualAssets } from '../contracts/visuals'
 import { ProcessingStore } from '../storage/processing-store'
@@ -555,6 +558,20 @@ export class ChatService {
         if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
         this.runs.recoverProcessing(session, command.runId, command.action); break
       }
+      case 'dice.edit': case 'dice.roll': {
+        const session = this.query.session(command.sessionId, command.version)
+        this.assertIdle(session.id)
+        const entity = this.scenes.speaker(session), registry = forSession(session)
+        const dice = sessionDice(registry, entity, session)
+        if (!dice || dice.instanceId !== command.instanceId || command.entityRevision !== entity.revision) throw new Error('角色卡已变更，请重新打开。')
+        if (command.type === 'dice.roll') {
+          if (sessionStatus(this.status, registry, entity, session).panels.some(p => p.view.current?.state === 'failed')) throw new Error('请先处理上一轮未完成的状态结算。')
+          return this.roll(session, dice, command.check, `我尝试${command.check.goal}`)
+        }
+        saveSheet(session, dice.instanceId, command.sheet)
+        this.store.saveSession(session)
+        break
+      }
       case 'status.action': case 'status.edit': case 'status.retry': case 'status.skip': {
         const session = this.query.session(command.sessionId, command.version)
         if (session.scene) {
@@ -568,7 +585,7 @@ export class ChatService {
         if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
         if (command.type === 'status.retry') { this.runs.retryStatus(session, command.runId, command.instanceId); break }
         const entity = this.scenes.speaker(session)
-        const { panels } = sessionStatus(this.status, forSession(session), entity, session)
+        const { panels, scope } = sessionStatus(this.status, forSession(session), entity, session)
         const frame = panels.find(p => command.instanceId ? p.view.instanceId === command.instanceId : panels.length === 1)
         if (!frame) throw new Error('请指定当前会话已启用的状态面板')
         const { view } = frame
@@ -589,6 +606,12 @@ export class ChatService {
             const result = evaluateStatusAction(view.design.fields, view.values, action, !!command.runId)
             if (!result.ok) throw new Error(result.reason)
             const effect = statusActionEffect(action)
+            if (effect.kind === 'chat.send' && effect.check) {
+              if (!scope.dice || command.diceId !== scope.dice.instanceId) throw new Error('请启用「骰子与检定」并确认掷骰。')
+              if (panels.some(p => p.view.current?.state === 'failed')) throw new Error('请先处理上一轮未完成的状态结算。')
+              return this.roll(session, scope.dice, effect.check, effect.text)
+            }
+            if (command.diceId) throw new Error('行动已改变，请重新选择。')
             if (effect.kind === 'chat.draft') return { kind: 'draft', text: effect.text }
             if (effect.kind === 'chat.send') {
               const intent = { type: 'send', text: effect.text, sessionId: session.id, version: session.version, speakerId: entity.id } as const
@@ -653,6 +676,15 @@ export class ChatService {
       case 'search.key': this.dependencies.searchCredentials.save(command.provider, command.key); break
     }
     return { kind: 'done' }
+  }
+  private async roll(session: Session, dice: DiceView, check: Check, text: string): Promise<ChatResult> {
+    const { record, next } = resolveCheck(dice, check)
+    // 骰点和资源变化先随同一条行动落盘。生成未启动或中断时也不再次掷骰。
+    appendMessage(session, text, 'user', 'user', null).dice = record
+    saveSheet(session, dice.instanceId, next)
+    this.store.saveSession(session)
+    const result = await this.generateForStatusAction(session.id, session.entityId)
+    return { kind: 'dice', record, ...(result.kind === 'status-action' && { replyIssue: result.replyIssue }) }
   }
   private async generateForStatusAction(sessionId: string, speakerId: string): Promise<ChatResult> {
     try {

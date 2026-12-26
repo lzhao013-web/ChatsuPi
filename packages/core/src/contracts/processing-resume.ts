@@ -21,6 +21,8 @@ export interface SettlementInput {
   originActions: StatusActionRecord[]
   actionCursor: number
   optionKinds: ReplyActionKind[]
+  withChecks?: boolean
+  inventoryTarget?: string
   update?: PanelUpdateMode
   slots?: readonly ResourceSlot[]
   candidates?: PanelResourceRef[]

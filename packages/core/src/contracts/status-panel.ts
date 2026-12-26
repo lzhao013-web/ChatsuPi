@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { checkSchema, inventorySchema, type InventoryChange } from './dice'
 import type { ImageContent } from '@earendil-works/pi-ai'
 import { contentRefSchema, type ContentKind, type ResourceSlot, type SlottedResource, type ContentDraft, type ContentRef, type ContentSnapshot, type EntityContentReader } from './entity-content'
 
@@ -59,7 +60,8 @@ const actionChanges = z.array(z.union([
 ])).max(16)
 const actionText = z.string().trim().min(1).max(4000)
 const actionEvent = words.describe('记录点击后实际发生的事，不写待执行指令。')
-const sendEffect = z.strictObject({ kind: z.literal('chat.send'), text: actionText })
+const plainSend = z.strictObject({ kind: z.literal('chat.send'), text: actionText })
+const sendEffect = plainSend.extend({ check: checkSchema.optional() })
 const draftEffect = z.strictObject({ kind: z.literal('chat.draft'), text: actionText })
 const generateEffect = z.strictObject({ kind: z.literal('chat.generate'), event: actionEvent.optional() })
 const changeEffect = z.strictObject({ kind: z.literal('status.change'), changes: actionChanges.min(1), event: actionEvent.optional(), generateReply: z.boolean().optional() })
@@ -72,7 +74,7 @@ export type PanelActionKind = PanelActionEffect['kind']
 const declaredActionSchema = z.strictObject({ ...actionIdentity, effect: panelActionEffectSchema })
 export type DeclaredPanelAction = z.infer<typeof declaredActionSchema>
 const actionSchema = z.union([
-  declaredActionSchema.extend({ requirements: requirements.optional() }),
+  declaredActionSchema.extend({ requirements: requirements.optional(), openingOnly: z.boolean().optional() }),
   z.strictObject({ ...actionIdentity, requirements: requirements.optional(), event: actionEvent, generateReply: z.boolean().optional(), changes: actionChanges }),
 ])
 const contextRuleSchema = z.strictObject({ when: conditionSchema, text: words })
@@ -93,11 +95,11 @@ export function availableReplyActions(panel: Pick<StatusPanel, 'modelActions' | 
   return statusModelActions(panel).filter(kind => kind !== 'status.change' || panel.fields.some(statusFieldAllowsModelAction))
 }
 
-export function replyActionDeclarationSchema(allowed: ReplyActionKind[]) {
+export function replyActionDeclarationSchema(allowed: ReplyActionKind[], withChecks = false) {
   const toggleEffect = z.strictObject({ kind: z.literal('status.change'),
     changes: z.tuple([z.strictObject({ field: fieldId, value: item })]),
   })
-  const [first, ...other] = [sendEffect, toggleEffect].filter(option => allowed.includes(option.shape.kind.value))
+  const [first, ...other] = [withChecks ? sendEffect : plainSend, toggleEffect].filter(option => allowed.includes(option.shape.kind.value))
   if (!first) throw new Error('拟定选项至少需要一种已开放的行为')
   const effect = z.discriminatedUnion('kind', [first, ...other])
   return z.strictObject({ actions: z.array(z.strictObject({ ...actionIdentity, effect })).max(4)
@@ -111,6 +113,8 @@ const panelContent = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('list'), value: z.array(z.string().trim().min(1).max(400)).min(1).max(32) }),
 ])
 export interface PanelCapabilities {
+  withChecks?: boolean
+  inventoryTarget?: string
   fields: StatusField[]
   protectedFields: string[]
   optionKinds?: ReplyActionKind[]
@@ -119,7 +123,7 @@ export interface PanelCapabilities {
 export const writableStatusField = (panel: PanelCapabilities, field: StatusField) => field.model && !panel.protectedFields.includes(field.id)
 function panelUpdateShape(panel: PanelCapabilities) {
   const { optionKinds, slots } = panel
-  const options = optionKinds?.length ? replyActionDeclarationSchema(optionKinds) : undefined
+  const options = optionKinds?.length ? replyActionDeclarationSchema(optionKinds, panel.withChecks) : undefined
   const placement = slots?.length ? z.strictObject({
     slot: z.enum(slots.map(item => item.slot)),
     resourceId: z.uuid().optional().describe('可投递资源 ID。与 content 二选一。'),
@@ -130,6 +134,7 @@ function panelUpdateShape(panel: PanelCapabilities) {
       `每项用 field 指定字段 ID，value 和 delta 二选一。只有 number 能用 delta。value 按字段类型填写：number 用数字，choice 用 choices 中的原文，text 用最多 ${textLimit} 个字符的字符串，list 用${listFormat}。不要用换行分隔的字符串代替数组。`,
     ) }),
     ...(options && { actions: options.shape.actions.optional() }),
+    ...(panel.inventoryTarget && { inventory: inventorySchema.optional() }),
     ...(placement && { placements: z.array(placement).optional() }),
   }
 }
@@ -146,6 +151,7 @@ export function panelBatchSchema(targets: readonly PanelTarget[]) {
 }
 export interface PanelPlacement { slot: string; resourceId?: string; content?: z.infer<typeof panelContent> }
 export interface PanelProposal {
+  inventory?: InventoryChange
   changes?: z.infer<typeof statusProposalSchema>['changes']
   actions?: DeclaredPanelAction[]
   placements?: PanelPlacement[]
@@ -158,6 +164,8 @@ export function panelUpdateInstructions(panel: PanelCapabilities) {
   return [
     writable.length && `changes 只结算本轮确实发生的变化。遵守 rule，用 {field,value} 设值，明确增减量用 {field,delta}。不从含糊描写臆测数值。文本和列表描述当前状态，不累计历史。可写字段：${JSON.stringify(writable.map(field => ({ ...field, initial: undefined, modelAction: undefined })))}`,
     optionKinds?.length && `actions 只为回复末尾仍待用户决定的行动提供选项，最多四个。不要重复固定按钮或已发生的行动。chat.send 提交意图而不保证结果。允许类型：${optionKinds.join('、')}。`,
+    panel.withChecks && optionKinds?.includes('chat.send') && '有风险的 chat.send 必须在 effect 内填写 check：ability 是六项属性之一，dc 是难度，goal 是行动目标，risk 是失败的具体后果。可选 skill 要与角色卡一致。damage 仅失败扣血，reward 仅成功收款，spend 和 consume 在尝试时扣除。不要替玩家掷骰或预先结算。普通行动省略 check。',
+    panel.inventoryTarget && '本轮确实发生了检定以外的交易或借还物品时，用 inventory 提议记入角色卡。money 是本轮金钱增减量，add 和 remove 是实际收到和交出的物品名数组，每件写一次。不写余额、待支付的报酬或已结算的费用。由玩家确认后生效。',
     optionKinds?.includes('status.change') && `status.change 只能用一项 {field,value} 切换到另一已授权选项：${JSON.stringify(fields.filter(statusFieldAllowsModelAction).map(({ id, label, choices }) => ({ id, label, choices })))}`,
     slots?.length && `placements 用 {slot,resourceId} 或 {slot,content} 投递匹配类型的资源。不重复嵌入正文。可用位置：${JSON.stringify(slots)}`,
   ].filter(Boolean).join('\n')

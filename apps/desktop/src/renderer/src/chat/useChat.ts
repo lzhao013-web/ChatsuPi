@@ -124,7 +124,7 @@ export function useChat() {
   const select = useCallback(async (id: string | null): Promise<void> => { selected.current = id; setError(''); await refresh() }, [refresh])
   const execute = useCallback(async (command: ChatCommand): Promise<ChatResult> => {
     if (command.type === 'session.generate-title' || command.type === 'scene.stop-turn') { setError(''); return window.chatsupiChat.command(command) }
-    if (isRunCommand(command) || command.type === 'session.initial' || command.type === 'session.fork' || command.type === 'session.speaker' || command.type === 'scene.auto-reply' || command.type === 'status.action') {
+    if (isRunCommand(command) || command.type === 'session.initial' || command.type === 'session.fork' || command.type === 'session.speaker' || command.type === 'scene.auto-reply' || command.type === 'status.action' || command.type === 'dice.roll' || command.type === 'dice.edit') {
       command = { ...command, version: await afterSettings(command.version, pendingSettings.current.get(command.sessionId)) }
     }
     if (isRunCommand(command) || command.type === 'message.version' || command.type === 'message.delete' || command.type === 'message.deleteAfter' || command.type === 'session.delete') {

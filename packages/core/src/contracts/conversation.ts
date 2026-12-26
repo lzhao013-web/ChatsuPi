@@ -53,6 +53,8 @@ export interface CustomEntry {
 }
 export type ContextEntry = ModuleEntry | MessageEntry | CustomEntry
 export interface SessionContext {
+  diceSheets?: Record<string, import('./dice').CharacterSheet>
+  diceEdits?: Record<string, Record<string, import('./dice').CharacterSheet>>
   compression?: import('./compression').CompressionState
   processingStates?: import('./processing').ProcessingStates
   hiddenMessages?: string[]
@@ -90,6 +92,7 @@ export interface Scene { options?: SceneOptions; id: string; name: string; backg
 export interface SceneSession { options?: SceneOptions; id: string; name: string; background: string; situation: string; memberIds: string[]; nextSpeakerId: string; speakerPinned?: true; names: Record<string,string>; rulesBySpeaker?: Record<string, RuntimeRegexRule[]>; ruleIssues?: Record<string, string> }
 export interface MessageImage { assetId: string; resourceId: string }
 export type ChatMessage = {
+  dice?: import('./dice').DiceRecord
   images?: MessageImage[]
   speaker?: { id: string; name: string }
   id: string; text: string; edited: boolean; status: 'complete' | 'failed' | 'cancelled'; runId: string | null; createdAt: string

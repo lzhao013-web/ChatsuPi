@@ -131,6 +131,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   shareBindings?: Partial<Record<keyof T & string, ShareBinding>>
   usesWorkspaceDirectory?: true
   memoryBook?: (config: T) => MemoryConfig
+  diceSheet?: (config: T) => import('../contracts/dice').CharacterSheet
   statusBinding?: (config: T) => StatusPanelBinding
   presentContent?: (config: T, scope: ModuleSessionScope) => ResourcePresentation | undefined
   contributeVisuals?: (config: T, scope: ModuleSessionScope) => VisualResult | undefined
@@ -146,6 +147,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
 interface BoundConfig {
   config: Record<string, unknown>
   memoryConfig?: MemoryConfig
+  diceSheet?: import('../contracts/dice').CharacterSheet
   statusBinding?: StatusPanelBinding
   resolve: (scope: ModuleSessionScope, instanceId: string) => ModuleOutput
   presentation?: (scope: ModuleSessionScope) => ResourcePresentation | undefined
@@ -172,7 +174,7 @@ export class ModuleRegistry {
   forInstances(instances: ModuleInstance[]) {
     return new ModuleRegistry(this.scope, this.definitions, new Map(instances.map((item) => [item, this.bind(item)])))
   }
-  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'sessionIllustrations' | 'otherEntityImages' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'sceneId' | 'statusText' | 'statusCurrent' | 'statusUpdate' | 'publicField'>) {
+  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'sessionIllustrations' | 'otherEntityImages' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'sceneId' | 'dice' | 'statusText' | 'statusCurrent' | 'statusUpdate' | 'publicField'>) {
     return new ModuleRegistry({ ...this.scope, ...context }, this.definitions, this.bindings)
   }
 
@@ -218,7 +220,7 @@ export class ModuleRegistry {
         const parsed = definition.configSchema.safeParse(values)
         if (!parsed.success) return { issue: '模块配置无效：' + parsed.error.issues.map((issue) => issue.path.length ? `${issue.path.join('.')}：${issue.message}` : issue.message).join('，') }
         const config = parsed.data
-        return { config, memoryConfig: definition.memoryBook?.(config), statusBinding: definition.statusBinding?.(config),
+        return { config, diceSheet: definition.diceSheet?.(config), memoryConfig: definition.memoryBook?.(config), statusBinding: definition.statusBinding?.(config),
           presentation: definition.presentContent?.bind(undefined, config),
           visuals: definition.contributeVisuals?.bind(undefined, config),
           published: definition.publishContent?.bind(undefined, config),
@@ -296,6 +298,10 @@ export class ModuleRegistry {
   characterProfileId(instance: Pick<ModuleInstance, 'moduleId' | 'configVersion' | 'config'>) {
     const definition = this.definitions.get(instance.moduleId)
     return definition?.configVersion === instance.configVersion ? characterProfileId(definition, instance.config) : undefined
+  }
+  diceSheet(instance: ModuleInstance) {
+    const bound = this.bind(instance)
+    return 'issue' in bound ? undefined : bound.diceSheet
   }
   memoryConfig(instance: ModuleInstance): MemoryConfig | undefined {
     const bound = this.bind(instance)

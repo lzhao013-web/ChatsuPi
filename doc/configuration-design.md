@@ -19,7 +19,8 @@
 | 多人会话 | `session.members`、`session.settings`、`session.speaker` | 实际成员与顺序、下一位发言者、本场情况 | `sessions.members_json`、`sessions.entity_id`、`sessions.situation` |
 | 会话上下文 | SessionContext | 纳入集合、工具开关、世界书选择、贡献覆盖、名称覆盖、状态面板手动修正与独立动作记录、注入与位置等 | 单聊使用 sessions.context_json，多人会话将公共消息引用保存在此处，成员私有覆盖保存在 member_contexts |
 | 上下文压缩 | `SessionContext.compression` | 模式、触发与目标占比、保留条数、摘要模型与指令、消息保护和分段压缩记录 | 单聊使用 `sessions.context_json`，多人按发言成员保存到 `member_contexts` |
-| 会话消息 | ChatMessage | 可编辑消息与初始化来源 | sessions.messages_json |
+| 会话消息 | ChatMessage | 可编辑消息、初始化来源和随行动保存的检定记录 `dice` | sessions.messages_json |
+| 本局角色卡 | `SessionContext.diceSheets`、`diceEdits` | 按模块实例保存起始值和按消息 ID 保存的角色卡快照。没有覆盖时使用实体默认值 | 单聊使用 `sessions.context_json`，多人会话使用 `member_contexts` |
 | 会话访问 | `session.visit` | 每个会话最后一次在界面打开的时间 | session_visits |
 | 会话分叉 | `session.fork` | 独立的会话副本。分叉点消息 ID 用于识别再次分叉时已折叠的早期状态 | `sessions.context_json` 中的 `forkBaseMessageId` |
 | 回复资源 | 带类型的值、发布来源、消息及版本键、可选的生成详情 | `reply_resources`。工具合成的音频数据保存在 `reply_resource_audio`。手动或自动配音、处理附文从各自的存储投影 |

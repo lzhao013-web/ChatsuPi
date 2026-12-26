@@ -1,4 +1,5 @@
 import { Fragment, useId, useLayoutEffect, useRef, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
+import { checkLabel } from '@chatsupi/core/dice'
 import { Sparkles } from 'lucide-react'
 import { actionStartsReply, availableReplyActions, evaluateStatusAction, statusActionEffect, statusFieldAllowsModelAction,
   type StatusAction, type StatusActionRecord, type StatusPanel, type StatusValue, type StatusValues } from '@chatsupi/core/status-panel'
@@ -58,10 +59,12 @@ export function StatusActionList({ design, values, locked, perform, actions, pre
     const note = `${id}-${action.id}`
     const effect = statusActionEffect(action)
     const generates = actionStartsReply(effect)
-    const reply = generates ? preview ? '正式会话中会生成回复，试用不调用模型' : '执行后生成回复' : undefined
+    const check = effect.kind === 'chat.send' && effect.check
+    const label = check ? `${action.label} · ${checkLabel(check)}` : action.label
+    const reply = generates ? preview ? '正式会话中会生成回复，试用不调用模型' : check ? '打开检定，掷骰后发送' : '执行后生成回复' : undefined
     const changes = result.ok && effect.kind === 'status.change'
       ? result.changes.map(({ field, before, value }) => `${design.fields.find(item => item.id === field)?.label ?? field}：${formatStatusValue(before)} → ${formatStatusValue(value)}`).join('、') : ''
-    const summary = result.ok && (effect.kind === 'chat.send' ? `发送：${effect.text}` : effect.kind === 'chat.draft' ? `预填：${effect.text}`
+    const summary = result.ok && (effect.kind === 'chat.send' ? `${check ? '掷骰后发送' : '发送'}：${effect.text}` : effect.kind === 'chat.draft' ? `预填：${effect.text}`
       : fromReply ? changes || panelActionNames[effect.kind] : '')
     const props = {
       type: 'button' as const, 'data-action': action.id, 'data-action-source': fromReply ? 'reply' : 'fixed',
@@ -77,15 +80,15 @@ export function StatusActionList({ design, values, locked, perform, actions, pre
       const description = reason || summary || changes
       const hint = [reply, description].filter(Boolean).join('\n') || undefined
       return <Fragment key={action.id}>{renderItem({
-        button: { ...props, 'aria-label': action.label, 'aria-description': hint, title: hint },
-        'action.label': action.label, 'action.kind': effect.kind, 'action.reason': reason, 'action.description': description,
+        button: { ...props, 'aria-label': label, 'aria-description': hint, title: hint },
+        'action.label': label, 'action.kind': effect.kind, 'action.reason': reason, 'action.description': description,
       })}</Fragment>
     }
     const description = [result.ok ? '' : note, reply ? `${note}-reply` : '', summary ? `${note}-effect` : ''].filter(Boolean).join(' ')
     return <div key={action.id} data-action-item={action.id}>
       <button {...props} className="status-action-button" title={[reply, changes].filter(Boolean).join('\n') || undefined}
         aria-describedby={description || undefined} data-highlight={compact && result.ok && ready.length === 1 || undefined}>
-        {reply && <Sparkles size={12} aria-hidden="true" />}{action.label}</button>
+        {reply && <Sparkles size={12} aria-hidden="true" />}{label}</button>
       {reply && <span id={`${note}-reply`} className="sr-only">{reply}</span>}
       {summary && <small id={`${note}-effect`} className="status-action-effect">{summary}</small>}
       {!result.ok && <small id={note} className="hint">{result.reason}</small>}

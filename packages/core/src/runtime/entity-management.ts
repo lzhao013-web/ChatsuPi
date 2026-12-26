@@ -170,6 +170,8 @@ export class EntityManagement {
         for (const id of removed) {
           this.tools.revoke(session.id, id)
           delete session.context.instanceStates[id]
+          delete session.context.diceSheets?.[id]
+          delete session.context.diceEdits?.[id]
           if (session.context.processingStates) delete session.context.processingStates[id]
           delete session.context.variableOverrides[id]
           for (const records of [session.context.statusEdits, session.context.statusActions, session.context.statusActionJournal]) {

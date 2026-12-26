@@ -132,6 +132,8 @@ export function forkSession(store: ChatStore, registry: ModuleRegistry, global: 
       context.compression = { ...context.compression, protectedIds: context.compression.protectedIds.filter(mid => kept.has(mid)),
         archives: context.compression.archives.filter(a => a.messageIds.length && a.messageIds.every(mid => kept.has(mid))).map(a => ({ ...a, tools: [] })) }
     }
+    if (context.diceEdits) context.diceEdits = Object.fromEntries(Object.entries(context.diceEdits).map(([id, edits]) =>
+      [id, Object.fromEntries(Object.entries(edits).filter(([mid]) => kept.has(mid)))]))
     if (context.hiddenMessages) context.hiddenMessages = context.hiddenMessages.filter(mid => kept.has(mid))
     if (context.knownAtDeparture) context.knownAtDeparture = context.knownAtDeparture.filter(mid => kept.has(mid))
     const statusEdits = Object.fromEntries(Object.entries(view.context.statusEdits ?? {}).flatMap(([key, { initial }]) => initial ? [[key, { initial }]] : []))
