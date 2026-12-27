@@ -287,7 +287,7 @@ export class ChatService {
     }
     switch (command.type) {
       case 'preset.save': case 'preset.copy': case 'preset.delete': case 'preset.from-entity':
-      case 'guide.open': case 'entity.import': case 'entity.start': case 'entity.create': case 'entity.save':
+      case 'guide.open': case 'guide.reset': case 'entity.import': case 'entity.start': case 'entity.create': case 'entity.save':
       case 'entity.organize': case 'entity.scene':
       case 'entity.pin': case 'entity.delete': return this.entities.command(command, global)
       case 'session.create': case 'scene.session': {

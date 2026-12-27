@@ -145,6 +145,15 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
     setBusy(true); setError(''); setNotice('')
     try { await action(); setNotice(success) } catch (cause) { setError(cause instanceof Error ? cause.message : '操作失败') } finally { setBusy(false) }
   }
+  const resetGuide = async () => {
+    const { guideEntityId } = state
+    if (!await ask({
+      title: '重置 AI 向导？', tone: 'primary', confirmLabel: '确认重置',
+      description: '将立即创建并置顶一个使用默认配置的 AI 向导。' + (dirty ? '其他设置的草稿不会随之保存。' : ''),
+      impact: guideEntityId ? '原向导将取消置顶，作为普通实体保留，聊天记录和自定义配置不变。新向导不继承原向导的工具授权。' : undefined,
+    })) return
+    await act(() => save({ type: 'guide.reset', guideEntityId }), 'AI 向导已重置并置顶。')
+  }
   const loginChatGpt = (connectionId: string) => {
     setChatGptLogin(connectionId)
     void act(() => save({ type: 'connection.chatgpt', connectionId, action: 'login' }), 'ChatGPT 已连接')
@@ -342,13 +351,18 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
             <ReadingTypographyEditor value={config.appearance?.typography} change={(typography) => patchAppearance({ typography })} />
           </>
         })()}
-        {page === 'experimental' && <SettingsSection>
-          <SettingSwitch label="隐藏实验性模块" description="只影响「添加模块」列表，已装配的模块仍可编辑和运行。"
-            checked={config.hideExperimentalModules} change={checked => setConfig({ ...config, hideExperimentalModules: checked })} />
-          <SettingSwitch label="自动通过所有工具授权" description="已启用的工具无需确认即可执行，但删除场景会话、跨实体引用绘图素材仍须逐次确认。开关从下一轮起生效，重启后保留。"
-            checked={config.autoApproveAllTools} change={checked => setConfig({ ...config, autoApproveAllTools: checked })} />
-          <p className="warning-box">高风险：模型可修改文件和设置、联网或调用付费服务。命令行能以当前系统用户的权限执行任意命令，不限于工作目录。</p>
-        </SettingsSection>}
+        {page === 'experimental' && <>
+          <SettingsSection>
+            <SettingSwitch label="隐藏实验性模块" description="只影响「添加模块」列表，已装配的模块仍可编辑和运行。"
+              checked={config.hideExperimentalModules} change={checked => setConfig({ ...config, hideExperimentalModules: checked })} />
+            <SettingSwitch label="自动通过所有工具授权" description="已启用的工具无需确认即可执行，但删除场景会话、跨实体引用绘图素材仍须逐次确认。开关从下一轮起生效，重启后保留。"
+              checked={config.autoApproveAllTools} change={checked => setConfig({ ...config, autoApproveAllTools: checked })} />
+            <p className="warning-box">高风险：模型可修改文件和设置、联网或调用付费服务。命令行能以当前系统用户的权限执行任意命令，不限于工作目录。</p>
+          </SettingsSection>
+          <SettingsSection title="AI 向导" action={<Button type="button" variant="secondary" onClick={() => void resetGuide()}>重置 AI 向导</Button>}>
+            <p className="settings-description">重新创建并置顶内置向导。{state.guideEntityId && '原向导和聊天记录会保留。'}</p>
+          </SettingsSection>
+        </>}
         {page === 'local-data' && <LocalDataSettings draftImages={config.appearance?.background ? [...draftImages, config.appearance.background] : draftImages} />}
         {modulePage && <ModuleSettings key={credentialReset} createDrawingPreset={target.createDrawingPreset} definition={modulePage} state={state} config={config} change={setConfig} save={save} act={act} markDirty={setModuleDirty} />}
       </div>

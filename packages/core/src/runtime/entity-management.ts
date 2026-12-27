@@ -18,7 +18,7 @@ import { resolveSessionScope, type SessionSettings, type GlobalConfiguration } f
 import { moduleRemovalImpact, sameIds } from '../contracts/configuration-impact'
 import type { ChatDependencies } from './chat-dependencies'
 
-type EntityCommand = Extract<ChatCommand, { type: `entity.${string}` | `preset.${string}` | 'guide.open' | 'session.create' }>
+type EntityCommand = Extract<ChatCommand, { type: `entity.${string}` | `preset.${string}` | 'guide.open' | 'guide.reset' | 'session.create' }>
 type SceneTarget = { sceneId: string; revision: number }
 
 export class EntityManagement {
@@ -42,6 +42,12 @@ export class EntityManagement {
         return id === null ? { kind: 'done' } : { kind: 'preset', id }
       }
       case 'guide.open': return { kind: 'session', id: this.openGuide(global, command) }
+      case 'guide.reset': return this.store.transaction<ChatResult>(() => {
+        const previous = this.store.guide()?.entityId ?? null
+        if (previous !== command.guideEntityId) throw new Error('AI 向导已变化，请重新确认重置。')
+        if (previous) this.store.detachGuide(previous)
+        return { kind: 'entity', id: this.createGuide(global).id }
+      })
       case 'entity.scene': case 'entity.import': case 'entity.start': return this.store.transaction<ChatResult>(() => {
         const input = command.type === 'entity.scene' ? command.source : command
         const file = 'file' in input ? structuredClone(input.file.content) : null

@@ -34,6 +34,7 @@ async function launch() {
   page = await app.firstWindow(); await expect(page.getByRole('heading', { name: 'ChatsuPi', exact: true })).toBeVisible()
 }
 const command = (input: ChatCommand) => page.evaluate((input) => window.chatsupiChat.command(input), input)
+const openSidebarGuide = (name = 'AI 向导') => page.getByRole('navigation', { name: '实体和会话' }).getByRole('button', { name, exact: true }).click()
 const contextTools = () => page.getByRole('complementary', { name: '会话上下文', exact: true }).getByRole('button', { name: '工具与授权', exact: true })
 async function openContextTools() {
   await page.getByRole('button', { name: '上下文', exact: true }).click()
@@ -164,7 +165,7 @@ test('内置向导：启动时已有唯一向导，首次并行打开只建一�
   expect(await command({ type: 'guide.open' })).toEqual(second)
   await page.reload(); await openSession(page, '上次读到这里'); await openSession(page, '旧向导聊天')
   await app.close(); await launch()
-  await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await openSidebarGuide('我的内置向导')
   await expect(page.getByRole('heading', { name: '上次读到这里' })).toBeVisible()
   await expect(page.getByText('继续保留这条向导记录', { exact: true })).toBeVisible()
   expect((await load(original.id)).session).toEqual(before.session)
@@ -176,6 +177,71 @@ test('内置向导：启动时已有唯一向导，首次并行打开只建一�
   const fresh = await load(replacement.id)
   expect(fresh.currentEntity!.id).toBe(guide.id); expect(fresh.session!.scene).toBeUndefined(); expect(fresh.session!.messages).toEqual([])
   expect(requests).toEqual([])
+})
+
+test('实验性设置重置 AI 向导：保留原实体、对话和设置草稿，新向导不继承授权', async () => {
+  const { id: target } = await setup()
+  const { global } = await load()
+  await command({ type: 'global.save', config: { ...global, appearance: { theme: 'light', background: await darkBackground(), backgroundWash: 0 } } })
+  const opened = await command({ type: 'guide.open' })
+  if (opened.kind !== 'session') throw new Error('未打开向导')
+  const original = (await load(opened.id)).currentEntity!
+  const instances = original.instances.map(item => item.name === '向导工作方式' ? { ...item, config: { ...item.config, text: '先列出摘要。' } } : item)
+  await command({ type: 'entity.save', ...original, name: '我的配置顾问', instances, confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const runId = await proposeSetting(opened.id, { kind: 'session', target }, 'inspect_configuration_target')
+  const pending = await waiting(opened.id)
+  await command({ type: 'tool.approve', sessionId: opened.id, runId, callId: pending.callId, approvalId: pending.approval!.id, decision: { duration: 'entity', range: 'all' } })
+  const before = await finish(opened.id, runId)
+  expect(before.toolGrants).toHaveLength(1)
+  await page.reload()
+  await openSidebarGuide('我的配置顾问')
+  await page.getByRole('button', { name: '全局设置', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: '全局设置' })
+  await settings.getByRole('button', { name: '实验性', exact: true }).click()
+  const reset = settings.getByRole('button', { name: '重置 AI 向导', exact: true })
+  const dialog = page.getByRole('alertdialog', { name: '重置 AI 向导？' })
+  await expect(reset).toBeVisible()
+  await expect(settings).toHaveAttribute('data-theme', 'dark')
+  await captureWindow(app, test.info().outputPath('guide-reset.png'))
+  await reset.press('Enter')
+  await expect(dialog.getByRole('button', { name: '取消' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  expect((await load()).guideEntityId).toBe(original.id)
+  const hide = settings.getByRole('switch', { name: '隐藏实验性模块' })
+  await hide.press('Space')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 560))
+  await page.setViewportSize({ width: 480, height: 560 })
+  await reset.focus()
+  const guideSection = settings.getByRole('region', { name: 'AI 向导', exact: true })
+  await guideSection.evaluate(el => el.scrollIntoView({ block: 'end', behavior: 'instant' }))
+  await expect(guideSection).toBeInViewport({ ratio: 1 })
+  expect(await settings.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('guide-reset-narrow.png'))
+  await reset.press('Enter')
+  await expect(dialog).toContainText('普通实体')
+  await expect(dialog).toHaveAttribute('data-theme', 'dark')
+  await dialog.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)))
+  await captureWindow(app, test.info().outputPath('guide-reset-confirm.png'))
+  await dialog.getByRole('button', { name: '确认重置' }).press('Enter')
+  await expect(settings.getByRole('status')).toContainText('已重置')
+  await expect(hide).not.toBeChecked()
+  const after = await load(opened.id)
+  expect(after.global).toEqual(before.global)
+  expect(after.currentEntity).toEqual(before.currentEntity)
+  expect(after.session).toEqual(before.session)
+  expect(after.pinnedEntityIds).toEqual([after.guideEntityId])
+  expect(after.guideEntityId).not.toBe(original.id)
+  expect(after.sessions.some(s => s.entityId === after.guideEntityId)).toBe(false)
+  const fresh = after.entities.find(e => e.id === after.guideEntityId)!
+  expect(fresh.instances.map(i => i.config)).toEqual(original.instances.map(i => i.config))
+  await app.close(); await launch()
+  expect((await load()).guideEntityId).toBe(fresh.id)
+  await openSidebarGuide()
+  await expect(page.getByRole('region', { name: 'AI 向导指引' })).toBeVisible()
+  const id = (await load()).sessions.find(s => s.entityId === fresh.id)!.id
+  expect((await load(id)).toolGrants).toEqual([])
+  expect((await load(opened.id)).session).toEqual(before.session)
 })
 
 test('内置向导：删除后旧会话不能重新打开，重启只补建实体', async () => {
@@ -541,7 +607,7 @@ test('内置向导：从查看模块状态的授权卡片长期放行所有单�
   if (guide.kind !== 'session') throw new Error('未打开向导')
   const guideEntity = (await load(guide.id)).currentEntity!
   await page.reload()
-  await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await openSidebarGuide()
 
   const start = async (sessionId: string, name: string, args: object) => {
     toolNames = [name]; toolArgs = () => args; responsePlan = ['tool', 'answer']
@@ -665,7 +731,7 @@ test('配置工具：直接预览并保存插画，关闭工具历史后仍能�
   if (opened.kind !== 'session') throw new Error('未打开向导')
   const id = opened.id
   await setupDrawing(id, false)
-  await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await page.reload(); await openSidebarGuide()
   const before = (await load()).entities.find(e => e.id === entity.id)!
   const imageEdit = (resourceId: string) => ({ scope: 'entity', target: entity.id,
     edits: [{ op: 'image', path: ['imageLibrary'], value: '情绪插画', resourceId }] })
@@ -1263,7 +1329,7 @@ test('跨实体绘图逐次批准，自动绘图授权不外扩，拒绝或用�
   await command({ type: 'entity.save', ...source, appearance: { avatar, portrait: visual, cover: null }, imageLibrary: [
     { id: reference, name: '雪地配色', uses: ['drawing'] }, { id: visual, name: '仅展示立绘', uses: ['visual'] },
   ], confirmedRemovedIds: [], confirmedSessionIds: [] })
-  await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await page.reload(); await openSidebarGuide()
   const { runId: seed } = await requestDrawingInChat(id, '雪地')
   const approval = drawingApproval()
   await approval.mode.selectOption({ label: drawingAutoScope }); await approval.enable.click()
@@ -1421,7 +1487,7 @@ test('配置向导：复用草稿中的图片，同名先选实体，确认后�
   const appearance = { avatar: null, portrait: asset, background: asset, cover: asset, backgroundWash: 0.3 }
   await command({ type: 'entity.save', ...entity, appearance, imageLibrary: [{ id: asset, name: '本机私有素材名' }], confirmedRemovedIds: [], confirmedSessionIds: [] })
   const before = (await load()).entities.find(e => e.id === entity.id)!
-  await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导', exact: true }).click()
+  await page.reload(); await openSidebarGuide()
   const catalog = await load(), guide = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   const local = page.getByLabel('选择本地图片')
   const png = await readFile('apps/desktop/src/renderer/public/app-icon.png')
@@ -1464,7 +1530,7 @@ test('配置向导：复用草稿中的图片，同名先选实体，确认后�
 })
 
 test('配置向导：没附图时就地选图，拒绝或过期的预览不保存', async () => {
-  const { entity } = await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导', exact: true }).click()
+  const { entity } = await setup(); await page.reload(); await openSidebarGuide()
   const catalog = await load(), guide = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   await enableImageInput(guide)
   const request = async () => {
@@ -1505,7 +1571,7 @@ test('配置向导：没附图时就地选图，拒绝或过期的预览不保�
 })
 
 test('配置向导：给出图片地址时改为确认下载，不再要求手选', async () => {
-  const { entity } = await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  const { entity } = await setup(); await page.reload(); await openSidebarGuide()
   const catalog = await load(), guide = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   const remote = 'https://example.invalid/avatar.png'
   const avatar = (imageUrl: string) => ({ target: entity.id, imageField: 'avatar', imageUrl })
@@ -2000,7 +2066,7 @@ test('配置向导：随机源目录不含条目，按 ID 授权读取，内置�
   await setup()
   const source = { id: randomUUID(), name: '取景地', entries: [{ text: '仅授权读取后可见的海港-7812', weight: 3 }, { text: '森林', weight: 1 }] }
   await command({ type: 'global.save', config: { ...(await load()).global, randomSources: [source] } })
-  await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await page.reload(); await openSidebarGuide()
   const catalog = await load(), id = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   const inspect = (mode: 'schema' | 'list' | 'value', ...path: string[]) => proposeSetting(id, { scope: 'global', mode, path: ['randomSources', ...path] }, 'inspect_app_settings')
   const schema = (await finish(id, await inspect('schema'))).toolCalls.at(-1)!
@@ -2140,7 +2206,7 @@ test('通用设置：文本 true 和布尔值分开保存，类型错误在预�
 })
 
 test('通用设置：全局多字段一次批准才生效，主题即时更新，拒绝与过期不写入', async () => {
-  await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await setup(); await page.reload(); await openSidebarGuide()
   const initial = await load(), id = initial.sessions.find(s => s.entityId === initial.guideEntityId)!.id
   const args = { scope: 'global', edits: [setField(['chatPreferences','sendShortcut'], 'modifier-enter'), setField(['appearance','theme'], 'dark'), setField(['runBudget','requests'], 6)] }
   await proposeSetting(id, args); await decideSetting(id, false); expect((await load()).global).toEqual(initial.global)
@@ -2322,7 +2388,7 @@ test('配置向导：新建会话只写入选中的同名场景，一次批准�
   const local = await command({ type: 'entity.scene', name: '店长', sceneId: scene.id, revision: scene.revision, source: { preset: null } })
   if (local.kind !== 'entity') throw new Error('未创建专属成员')
   await page.reload()
-  await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await openSidebarGuide()
   const before = await load(first.id), id = before.sessions.find(s => s.entityId === before.guideEntityId)!.id
   expect((await load(id)).tools.map(t => t.name)).toContain('create_session')
   const title = '闭店后', situation = '两人商量下次的书单。', memberIds = [local.id, peer.id]
@@ -2426,7 +2492,7 @@ test('配置向导：新建场景经批准后返回两个 ID，同名场景继�
   }] }] } })
   await command({ type: 'scene.create', memberIds: [entity.id], name, background: '原场景' })
   await page.reload()
-  await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await openSidebarGuide()
   const before = await load(), id = before.sessions.find(s => s.entityId === before.guideEntityId)!.id
   expect((await load(id)).tools.map(t => t.name)).toContain('create_scene')
   const memory = before.modules.find(m => m.memoryBook)!, books = before.modules.find(m => m.moduleId === 'world-books')!
@@ -2950,7 +3016,7 @@ test('配置向导：可审批装配交互审稿面板，配置与会话动作�
 
 test('向导可在同一份可试用提案中装配面板，随后兼容扩展在用字段并保留会话值', async () => {
   const { id } = await setup()
-  await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await page.reload(); await openSidebarGuide()
   const initial = await load(id)
   const guideId = initial.sessions.find(session => session.entityId === initial.guideEntityId)!.id
   const firstDesign = {
@@ -3000,7 +3066,7 @@ test('向导可在同一份可试用提案中装配面板，随后兼容扩展�
   await live.frameLocator('iframe').getByRole('textbox', { name: '检查项' }).fill('电源\n线缆\n铭牌')
   await live.frameLocator('iframe').getByRole('button', { name: '保存状态' }).click()
   await expect(live.frameLocator('iframe').getByText('电源、线缆、铭牌', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await openSidebarGuide()
 
   await proposeSetting(guideId, { kind: 'session', target: id }, 'inspect_status_panel')
   const read = await decideSetting(guideId, true)
@@ -3092,7 +3158,7 @@ test('通用设置：按字段读取，不暴露其他内容，拒绝身份、�
 test('通用设置：记住实体的读取范围，重启后换字段不重审，换对象或写入仍需批准', async () => {
   const { entity } = await setup(), duplicate = await command({ type: 'entity.create', name: entity.name, presetId: null })
   if (duplicate.kind !== 'entity') throw new Error('未创建同名实体')
-  await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await page.reload(); await openSidebarGuide()
   const catalog = await load(), id = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   const query = (target: string, path: string[]) => proposeSetting(id, { scope: 'entity', target, path, mode: 'value' }, 'inspect_app_settings')
   planSetting({ scope: 'entity', target: entity.name, path: ['name'], mode: 'value' }, 'inspect_app_settings')
@@ -3105,7 +3171,7 @@ test('通用设置：记住实体的读取范围，重启后换字段不重审�
   expect(approved.toolCalls.at(-1)?.status).toBe('succeeded')
   expect(approved.toolGrants).toHaveLength(1)
 
-  await app.close(); await launch(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await app.close(); await launch(); await openSidebarGuide()
   const renamed = '改名后仍为同一实体'
   await command({ type: 'entity.save', ...approved.entities.find(e => e.id === entity.id)!, name: renamed, confirmedRemovedIds: [], confirmedSessionIds: [] })
   const second = await query(entity.id, ['instances', entity.instances.at(-1)!.instanceId, 'name'])
@@ -3164,7 +3230,7 @@ test('通用设置：删除模型绑定替代模型与受影响会话，范围�
 })
 
 test('通用设置：新连接使用新身份，搜索密钥只提供本机输入入口', async () => {
-  await setup(); await page.reload(); await page.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+  await setup(); await page.reload(); await openSidebarGuide()
   const catalog = await load(), id = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   const append = (newId: string) => ({ scope: 'global', edits: [{ op: 'append', path: ['connections'], value: { id: newId, name: '新的未鉴权连接', kind: 'openai-compatible', baseUrl: endpoint, authMode: 'none' } }] })
   const refused = await proposeSetting(id, append(randomUUID())); expect((await finish(id, refused)).toolCalls.at(-1)?.result).toContain('生成新 ID')

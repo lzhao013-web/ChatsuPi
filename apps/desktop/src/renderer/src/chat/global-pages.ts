@@ -8,7 +8,7 @@ const applicationPages = [
   { id: 'budget', label: '运行预算', icon: Gauge, keywords: '预算 超时 timeout 上限 请求 工具 正则' },
   { id: 'appearance', label: '外观', icon: Image, keywords: '主题 浅色 深色 配色 背景 模糊 遮罩 字体 排版 字号 行高' },
   { id: 'local-data', label: '本地数据', icon: HardDrive, keywords: '本地 存储 空间 占用 缓存 清理 目录' },
-  { id: 'experimental', label: '实验性', icon: FlaskConical, keywords: '实验 模块 自动授权 工具' },
+  { id: 'experimental', label: '实验性', icon: FlaskConical, keywords: '实验 模块 自动授权 工具 重置 AI 向导 AI向导' },
 ] as const
 
 const icons: Record<string, LucideIcon> = {

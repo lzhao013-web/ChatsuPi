@@ -211,6 +211,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('scene.pin'), id, pinned: z.boolean() }),
   z.object({ type: z.literal('entity.pin'), id, pinned: z.boolean() }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
+  z.strictObject({ type: z.literal('guide.reset'), guideEntityId: id.nullable() }),
   z.strictObject({ type: z.literal('guide.open'), resumeSessionId: id.optional(), fresh: z.literal(true).optional(), modelProfileId: id.optional() })
     .refine((value) => !(value.resumeSessionId && (value.fresh || value.modelProfileId)), '指定恢复会话时不能同时请求新建空白会话'),
   z.object({ type: z.literal('session.create'), entityId: id, title: name.optional(), asInitial: z.literal(true).optional(), modelProfileId: id.optional() }).strict(),

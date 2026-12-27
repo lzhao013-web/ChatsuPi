@@ -125,6 +125,11 @@ export class ChatStore {
   registerGuide(entityId: string) {
     this.db.prepare('INSERT INTO builtin_guide (slot,entity_id) VALUES (1,?)').run(entityId)
   }
+  detachGuide(entityId: string) {
+    // 只解除登记和置顶。即使旧向导的配置文件无法读取，也能重建向导入口。
+    this.db.prepare('DELETE FROM builtin_guide WHERE entity_id=?').run(entityId)
+    this.db.prepare('UPDATE entity_refs SET pinned_at=NULL WHERE id=?').run(entityId)
+  }
   rememberGuideSession(entityId: string, sessionId: string) {
     this.db.prepare('UPDATE builtin_guide SET session_id=? WHERE entity_id=? AND session_id IS NOT ?').run(sessionId, entityId, sessionId)
   }

@@ -1,5 +1,5 @@
 import { Fragment, memo, useMemo, useState, type ReactNode } from 'react'
-import { BookUser, ChevronDown, ChevronRight, CloudDownload, FileInput, PanelLeftClose, PanelsTopLeft, Pin, Plus, Search, Settings2, Sparkles, TriangleAlert, UsersRound, X } from 'lucide-react'
+import { BookUser, ChevronDown, ChevronRight, CloudDownload, FileInput, PanelLeftClose, PanelsTopLeft, Pin, Plus, Search, Settings2, TriangleAlert, UsersRound, X } from 'lucide-react'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import type { ChatState, ActiveRun, Scene, Entity, SessionSummary, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { useChat } from './useChat'
@@ -67,7 +67,6 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
   sessionsByEntity, activeBySession, allEntities, setEntityId, choose, setEditor, openGuide, deleteScene, startSession }: Props) {
   const { navigationOpen, navigationCollapsed, closeDrawer, collapseNavigation, desktopNavClose } = drawers
   const { busy, send, setError } = actions
-  const { session } = state
   const [entityQuery, setEntityQuery] = useState('')
   const [expanded, setExpanded] = useState(new Set<string>())
   const [collapsed, setCollapsed] = useState<string>()
@@ -247,7 +246,6 @@ export const WorkspaceNavigation = memo(function WorkspaceNavigation({ state, ac
       </div>
     </div>
     <footer className="navigation-footer">
-      <button type="button" aria-label="打开 ChatsuPi 向导" aria-description="查看操作指引，或继续上次的向导对话" aria-current={session && !session.scene && session.entityId === state.guideEntityId ? 'page' : undefined} disabled={busy} className="navigation-action" onClick={() => void openGuide()}><Sparkles size={14} aria-hidden="true" />AI 向导</button>
       <button className="navigation-action" aria-label="全局设置" title={`全局设置（${formatShortcut(['mod', ','])}）`} {...tooltipProps({ label: '全局设置', shortcut: formatShortcut(['mod', ',']), side: 'top' })} onClick={() => setEditor({ kind: 'global' })}><Settings2 size={14} aria-hidden="true" /><span>全局设置</span></button>
     </footer>
   </nav>

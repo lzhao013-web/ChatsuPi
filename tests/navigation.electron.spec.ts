@@ -216,13 +216,14 @@ test('导航只滚动实体会话列表，顶部与底部固定，实体设置�
     const library = navigation.getByRole('button', { name: '实体库', exact: true })
     const presets = navigation.getByRole('button', { name: '预设库', exact: true })
     const global = navigation.getByRole('button', { name: '全局设置', exact: true })
-    const guide = navigation.getByRole('button', { name: '打开 ChatsuPi 向导', exact: true })
-    const controls = [label, create, createMore, library, presets, guide, global]
+    const controls = [label, create, createMore, library, presets, global]
     for (const [width, height] of [[1280, 800], [480, 640]]) {
       await app.evaluate(({ BrowserWindow }, size) => BrowserWindow.getAllWindows()[0].setSize(size.width, size.height), { width, height })
       await page.setViewportSize({ width, height })
       if (width < 760) await page.getByRole('button', { name: '打开导航', exact: true }).click()
       await expect(list).toBeVisible()
+      await expect(navigation.locator('.navigation-footer').getByRole('button')).toHaveText(['全局设置'])
+      await expect(list.getByRole('button', { name: 'AI 向导', exact: true })).toBeVisible()
       if (width === 1280) {
         for (const area of [list, page.locator('.message-list')]) {
           await page.getByRole('heading', { name: 'ChatsuPi', exact: true }).hover()
@@ -247,7 +248,7 @@ test('导航只滚动实体会话列表，顶部与底部固定，实体设置�
         await list.evaluate((element) => { element.scrollTop = 0 })
       }
       const fixed = await Promise.all(controls.map(async (locator) => (await locator.boundingBox())!))
-      const [searchBox, entityBox, moreBox, libraryBox, presetsBox, guideBox] = fixed
+      const [searchBox, entityBox, moreBox, libraryBox, presetsBox, globalBox] = fixed
       const listBox = (await list.boundingBox())!
       for (const button of [create, createMore, library, presets]) await expect(button).toBeInViewport({ ratio: 1 })
       expect(searchBox.y + searchBox.height).toBeLessThanOrEqual(entityBox.y)
@@ -257,7 +258,7 @@ test('导航只滚动实体会话列表，顶部与底部固定，实体设置�
       expect(entityBox.y + entityBox.height).toBeLessThanOrEqual(libraryBox.y)
       expect(libraryBox.y + libraryBox.height).toBeLessThanOrEqual(presetsBox.y)
       expect(listBox.y).toBeGreaterThanOrEqual(presetsBox.y + presetsBox.height)
-      expect(listBox.y + listBox.height).toBeLessThanOrEqual(guideBox.y)
+      expect(listBox.y + listBox.height).toBeLessThanOrEqual(globalBox.y)
       await createMore.focus(); await createMore.press('ArrowDown')
       const createMenu = page.getByRole('menu', { name: '更多新建与导入方式', exact: true })
       const createSceneItem = createMenu.getByRole('menuitem', { name: '新建多人会话', exact: true })
@@ -360,6 +361,7 @@ test('实体置顶排序、分隔线、筛选协作、重启持久化且不改�
     const guideMenu = await openEntityMenu(page, 'AI 向导')
     await guideMenu.getByRole('menuitem', { name: '取消置顶', exact: true }).click()
     await expect(navigation.locator('.entity-pin-divider')).toHaveCount(0)
+    await expect(navigation.locator('.navigation-footer').getByRole('button')).toHaveText(['全局设置'])
 
     const rawBefore = await readFile(join(profile, 'config', 'entities', `${createdIds['常用翻译']}.json`), 'utf8')
 

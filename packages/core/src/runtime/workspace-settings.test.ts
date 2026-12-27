@@ -42,6 +42,27 @@ it.each([0, 2])('导入包含 %i 个初始会话的场景时，所选模型只�
   expect((await service.load(next.id)).session!.settings.modelProfileId).toBe('')
 })
 
+it('重置向导只替换确认时的内置实体，保留其余置顶顺序，删除向导后也能直接补建', async () => {
+  const { service, sessionId } = await createHarness()
+  const { guideEntityId, session } = await service.load(sessionId)
+  const host = session!.entityId
+  await service.command({ type: 'entity.pin', id: host, pinned: true })
+  const reset = chatCommandSchema.parse({ type: 'guide.reset', guideEntityId })
+  await service.command(reset)
+  const next = await service.load(null)
+  expect(next.guideEntityId).not.toBe(guideEntityId)
+  expect(next.pinnedOwnerIds).toEqual([next.guideEntityId, host])
+  expect(next.entities.some(e => e.id === guideEntityId)).toBe(true)
+  expect(() => service.command(reset)).toThrow('向导已变化')
+  expect((await service.load(null)).entities).toEqual(next.entities)
+  const guide = next.entities.find(e => e.id === next.guideEntityId)!
+  await service.command({ type: 'entity.delete', id: guide.id, revision: guide.revision, confirmedSessionIds: [] })
+  await service.command(chatCommandSchema.parse({ type: 'guide.reset', guideEntityId: null }))
+  const restored = await service.load(null)
+  expect(restored.pinnedOwnerIds).toEqual([restored.guideEntityId, host])
+  expect(restored.sessions).toEqual(next.sessions)
+})
+
 it('场景与实体按置顶先后混排，重复置顶不调序，也不更新场景或会话版本', async () => {
   const { service, sessionId } = await createHarness()
   const host = (await service.load(sessionId)).session!.entityId

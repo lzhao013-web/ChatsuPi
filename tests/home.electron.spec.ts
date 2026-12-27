@@ -204,7 +204,7 @@ test('AI 向导默认置顶，离线可查看步骤，选择会话模型后示�
     await expect(button('创建助手或角色')).toBeFocused()
     await navigation.getByRole('button', { name: 'ChatsuPi', exact: true }).click()
     await expect(page.getByRole('heading', { name: '欢迎使用 ChatsuPi' })).toBeVisible()
-    await navigation.getByRole('button', { name: '打开 ChatsuPi 向导' }).click()
+    await entry.click()
     await button('跟着练习').click()
     await button('开始操作练习').click()
     await expect(page.getByRole('heading', { name: '课程导航' })).toBeVisible()
