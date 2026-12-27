@@ -16,6 +16,7 @@ interface PracticeSession {
   setEditor: (editor: Editor) => void
 }
 export const PracticeContext = createContext<PracticeSession | null>(null)
+const courseScrollOptions = { block: 'center', container: 'nearest' } as const
 
 function shortcutFor(target: PracticeStep['shortcut'], { state, openContext, setEditor, setupPractice }: PracticeSession) {
   const editor = (label: string, next: Editor) => ({ label, open: () => setEditor(next) })
@@ -130,7 +131,7 @@ export function PracticeControls({ practice, panel, locked, perform }: {
     const first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
         if (mounted) followBottom()
-        else frame.scrollIntoView({ block: 'center' })
+        else frame.scrollIntoView(courseScrollOptions)
       })
     })
     return () => { cancelAnimationFrame(first); if (second !== undefined) cancelAnimationFrame(second) }

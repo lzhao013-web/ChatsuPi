@@ -997,7 +997,7 @@ button:is(.chat-entity-name, .scene-author):hover, .chat-identity h2 button:hove
 .chat-header-actions .icon-button[aria-expanded='true'], .session-more-trigger:has(+ .session-more-popover:popover-open) { background: var(--primary-soft); color: var(--primary); }
 .session-more-popover { position: fixed; position-area: block-end span-inline-start; justify-self: end; width: 176px; margin: 5px 0; }
 .chat-header .icon-button:active:not(:disabled) { background: var(--primary-soft-hover); color: var(--primary-hover); }
-.message-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; padding-block: 24px 20px; mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
+.message-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; padding-block: 24px 20px; mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
 .chat-notices { flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 12px; }
 :is(.chat-notices, .message-column, .composer-shell, .composer-scene-notice, .composer-budget, .composer-recovery) { width: min(100%, var(--chat-content-max-width), calc(100cqi - 2 * var(--chat-gutter))); margin-inline: auto; }
 .composer-scene-notice { margin-bottom: 8px; }

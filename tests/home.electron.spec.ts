@@ -494,8 +494,9 @@ test('从接入帮助打开可选的操作练习并绑定课程导航面板，�
   }
 })
 
-test('操作向导：预填不发送，收到回复才能继续，重新生成沿用当前练习', async () => {
+test('操作向导：预填不发送，收到回复才能继续，重新生成沿用当前练习，长回复后切换课程只滚动消息列表', async () => {
   const requests: { messages: { role: string; content: string }[] }[] = []
+  let reply = '收到你的消息了。'
   const server = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const data of req) chunks.push(data)
@@ -506,7 +507,7 @@ test('操作向导：预填不发送，收到回复才能继续，重新生成�
       return
     }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-    const chunk = { id: 'practice', object: 'chat.completion.chunk', model: 'practice', choices: [{ index: 0, delta: { role: 'assistant', content: '收到你的消息了。' }, finish_reason: 'stop' }] }
+    const chunk = { id: 'practice', object: 'chat.completion.chunk', model: 'practice', choices: [{ index: 0, delta: { role: 'assistant', content: reply }, finish_reason: 'stop' }] }
     res.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`)
   })
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-practice-model-'))
@@ -561,10 +562,16 @@ test('操作向导：预填不发送，收到回复才能继续，重新生成�
     await page.getByRole('button', { name: '生成回复', exact: true }).click()
     await button('完成这一步').click()
     await expect(course.getByRole('heading', { name: '续写或停止回复' })).toBeVisible()
+    reply = '\n\n这是续写的下一段。'.repeat(20)
     await page.getByRole('button', { name: '续写', exact: true }).click()
     await button('完成这一步').click()
     await expect(course.getByRole('heading', { name: '建一个写作助手' })).toBeVisible()
-    await button('课程目录').click()
+    await captureWindow(app, test.info().outputPath('practice-long-reply.png'))
+    expect(await page.locator('.message-list').evaluate(list => list.scrollTop)).toBeGreaterThan(0)
+    expect(await page.locator('.workspace').evaluate(el => [el.scrollTop, el.scrollHeight - el.clientHeight])).toEqual([0, 0])
+    await expect(page.locator('.chat-header')).toBeInViewport({ ratio: 1 })
+    await expect(button('课程目录')).toBeInViewport({ ratio: 1 })
+    await button('课程目录').press('Enter')
     await course.getByRole('button', { name: /管理对话/ }).click()
     await course.getByRole('button', { name: /从这里分叉/ }).click()
     await expect(course.getByRole('heading', { name: '从这里分叉' })).toBeVisible()
