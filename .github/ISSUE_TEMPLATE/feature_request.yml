@@ -1,0 +1,25 @@
+name: 提出功能建议
+description: 描述使用场景和希望改善的操作
+body:
+  - type: markdown
+    attributes:
+      value: 请用虚构内容举例，不要附上私人聊天记录、配置文件或服务凭据。
+  - type: textarea
+    id: task
+    attributes:
+      label: 你想完成什么？
+      description: 举一个具体的对话、创作或配置场景。
+    validations:
+      required: true
+  - type: textarea
+    id: limitation
+    attributes:
+      label: 现在遇到了什么困难？
+      description: 可以说明目前的做法，或者哪一步需要反复操作。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 希望怎样改进？
+      description: 如果已有想法，可以描述希望看到的操作和结果。

@@ -5017,7 +5017,7 @@ test('网页读取按公网和内网分别授权，重启保留且可单独撤�
   const approvalButton = (name: string) => page.getByTestId('tool-call').getByRole('button', { name, exact: true })
   const allSites = '本会话允许读取所有公网网页'
 
-  const siteRun = await readPage('http://100.103.163.126:8011/tutorial')
+  const siteRun = await readPage('http://100.64.0.42:8080/tutorial')
   await waiting(id)
   await expect(approvalButton('允许这次调用')).toBeVisible()
   await approvalButton('本会话允许读取所有内网/本机网页').click()

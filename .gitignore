@@ -11,8 +11,9 @@ coverage/
 *.sqlite
 *.sqlite-*
 
-# Legacy local documentation stays unpublished.
+# 旧版本地文档和真实接口验收报告可能含服务地址、请求记录与本机路径。
 /docs/
+/doc/verification/
 
 # Local credentials, user data, and packaging credentials.
 *.db

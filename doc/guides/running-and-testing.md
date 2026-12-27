@@ -47,7 +47,9 @@ bun run test:live-guide <BASE_URL> <MODEL_ID> --allow-http --no-auth
 
 搜索验收另需 `CHATSUPI_TAVILY_TEST_KEY`、`CHATSUPI_EXA_TEST_KEY` 和 `--search`。未提供时明确记为未验证，不能用模拟服务替代真实搜索验收。测试只使用合成内容和临时目录，不读取其他应用的凭据。
 
-脚本按需创建 `doc/verification/` 并写入本次报告。同名文件可能被后续验收覆盖。引用证据时核对记录时间、接口、模型和场景。
+脚本按需创建 `doc/verification/` 并写入本次报告。该目录由 Git 忽略。报告可能包含真实服务地址、本机路径、请求和回复内容，不要强制提交或直接上传到 Issue。需要分享时请用合成数据复现，只摘录已脱敏的必要片段。
+
+同名文件可能被后续验收覆盖。引用证据时核对记录时间、接口、模型和场景。
 
 ## 结果的适用范围
 

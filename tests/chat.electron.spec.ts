@@ -1559,7 +1559,7 @@ test('最新助手回复操作栏柔和常驻并支持复制，历史消息操�
 
 test('紧凑对话保留思考顺序，输入框随草稿增高且会话切换后恢复', async () => {
   await configureModel(page, connection())
-  const result = await command({ type: 'entity.create', presetId: 'rp', name: 'Liang' })
+  const result = await command({ type: 'entity.create', presetId: 'rp', name: '星野' })
   if (result.kind !== 'entity') throw new Error('没有实体')
   const entity = (await load()).entities.find((item) => item.id === result.id)!
   entity.instances[0].config.opening = '收起地图，往旁边挪了挪：“坐会儿吧，风挺舒服的。”'

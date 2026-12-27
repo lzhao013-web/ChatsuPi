@@ -170,7 +170,7 @@ it('不能用其他会话或网址的快照续读，快照过期后也不会偷�
 it('内网、本机和共享地址复用同一授权范围，公网单独授权', async () => {
   const entry = fixture().tool('fetch').tool
   if (!('execute' in entry)) throw new Error('缺少网页读取工具')
-  for (const target of ['http://127.1/', 'http://[::ffff:127.0.0.1]/', 'http://[::1]/', 'http://192.168.1.1/', 'http://100.103.163.126:8011/tutorial']) {
+  for (const target of ['http://127.1/', 'http://[::ffff:127.0.0.1]/', 'http://[::1]/', 'http://192.168.1.1/', 'http://100.64.0.42:8080/tutorial']) {
     await expect(entry.approvalPolicy?.({ url: target })).resolves.toMatchObject({ rules: [{ identity: ['local'], durations: ['run', 'session'] }] })
   }
   await expect(entry.approvalPolicy?.({ url })).resolves.toMatchObject({ rules: [{ identity: ['public'] }] })

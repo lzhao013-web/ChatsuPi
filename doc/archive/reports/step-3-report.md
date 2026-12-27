@@ -45,7 +45,7 @@
 
 ## 指定接口真实验收
 
-继续使用用户指定的 `http://100.103.163.126:8080/v1`，选择当时仍处于加载状态的 `gufo-orca`。使用显式 HTTP 授权与无鉴权模式，未复用已有 Key。所有数据为隔离临时目录中的合成验收内容。
+继续使用用户指定的 `<BASE_URL>`，选择当时仍处于加载状态的 `<MODEL_ID>`。使用显式 HTTP 授权与无鉴权模式，未复用已有 Key。所有数据为隔离临时目录中的合成验收内容。
 
 通过真实 Electron 主进程、pi-agent-core 1.5.2 和 pi-ai 完成五次运行：
 
@@ -64,7 +64,7 @@
 复验命令：
 
 ```sh
-bun run test:live-generation http://100.103.163.126:8080/v1 gufo-orca --allow-http --no-auth
+bun run test:live-generation <BASE_URL> <MODEL_ID> --allow-http --no-auth
 ```
 
 这个脚本利用当前模型拒绝只有系统指令的请求来制造真实失败，不是任意模型通用的验收脚本。默认单元和桌面测试只调用可控本机服务，不访问真实供应商。

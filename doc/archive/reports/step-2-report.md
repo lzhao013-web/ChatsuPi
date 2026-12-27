@@ -6,9 +6,9 @@
 
 ## 真实接口验收
 
-按用户要求，使用 `http://100.103.163.126:8080/v1` 作为本轮接入验收目标，完成后直接开展基础助手开发，不再等待额外确认。
+按用户要求，使用 `<BASE_URL>` 作为本轮接入验收目标，完成后直接开展基础助手开发，不再等待额外确认。
 
-选择 `/models` 中当时已加载的 `gufo-orca`，避免为了测试切换服务器上的其他模型。该接口本轮不需要 API Key，使用显式无鉴权模式，不读取或复用任何已有凭据。请求由 Electron 主进程中的真实 pi-agent-core 1.5.2 执行，统一经过 `runAgentLoop`，`prompts` 为空，再由 pi-ai 调用自定义 Chat Completions 接口。
+选择 `/models` 中当时已加载的 `<MODEL_ID>`，避免为了测试切换服务器上的其他模型。该接口本轮不需要 API Key，使用显式无鉴权模式，不读取或复用任何已有凭据。请求由 Electron 主进程中的真实 pi-agent-core 1.5.2 执行，统一经过 `runAgentLoop`，`prompts` 为空，再由 pi-ai 调用自定义 Chat Completions 接口。
 
 ### 接入形态结果
 

@@ -12,7 +12,7 @@ beforeEach(() => {
 })
 describe('网页读取网络授权', () => {
   const url = 'http://docs.example/tutorial'
-  const local = [{ address: '100.103.163.126', family: 4 }]
+  const local = [{ address: '100.64.0.42', family: 4 }]
   it('内网域名经授权后可以读取，公网请求仍不能访问', async () => {
     boundary.lookup.mockResolvedValue(local)
     boundary.fetch.mockResolvedValue(new Response('教程'))

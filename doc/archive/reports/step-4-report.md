@@ -65,7 +65,7 @@
 
 ## 真实接口验收
 
-继续使用用户指定的 `http://100.103.163.126:8080/v1` 与 `gufo-orca`，显式授权 HTTP，并使用无鉴权模式。验收在隐藏的 Electron 中运行，仅使用合成数据和隔离临时目录，不修改用户现有会话。
+继续使用用户指定的 `<BASE_URL>` 与 `<MODEL_ID>`，显式授权 HTTP，并使用无鉴权模式。验收在隐藏的 Electron 中运行，仅使用合成数据和隔离临时目录，不修改用户现有会话。
 
 | 操作 | 实际结果 |
 | --- | --- |
@@ -78,7 +78,7 @@
 实际请求、响应和位置解析记录在 `live-context.json`，查阅方式见[归档索引](../README.md)。复验命令：
 
 ```sh
-bun run test:live-context http://100.103.163.126:8080/v1 gufo-orca --allow-http --no-auth
+bun run test:live-context <BASE_URL> <MODEL_ID> --allow-http --no-auth
 ```
 
 另通过真实 pi-agent-core、pi-ai 和 Anthropic SDK 的可控 HTTP 边界，验证系统内容进入顶层 `system`，固定锚点和深度注释按序保留在历史中。锁定版本在这一文本路径中保留相邻 user 消息，不在客户端合并。该测试不代表已通过真实 Anthropic 供应商验收，也不声称后端一定保留消息边界。
