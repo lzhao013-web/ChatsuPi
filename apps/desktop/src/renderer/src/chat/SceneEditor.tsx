@@ -53,7 +53,8 @@ export function SceneAvatar({ ids, entities, options }: { ids: string[]; entitie
   })}</span>
 }
 
-export async function importSceneFile(file: File | Uint8Array, state: ChatState, ask: ReturnType<typeof useConfirm>['ask'], save: Save, dirty = false) {
+export async function importSceneFile(file: File | Uint8Array, state: ChatState, ask: ReturnType<typeof useConfirm>['ask'], save: Save,
+  { dirty, modelProfileId }: { dirty?: boolean; modelProfileId?: string } = {}) {
   if ((file instanceof File ? file.size : file.byteLength) > entityFileLimit) throw new Error('场景文件不能超过 128 MiB。')
   let json: unknown
   try { json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(file instanceof File ? await file.arrayBuffer() : file)) }
@@ -66,15 +67,16 @@ export async function importSceneFile(file: File | Uint8Array, state: ChatState,
   const { name, members, background, initialSessions } = parsed.data.content
   const { missing, warning, onlyBooksMissing } = shareImport(parsed.data.content, state.modules, state.global)
   const summary = shareSummary(parsed.data.content)
+  const model = modelProfileId ? '刚选择的模型' : '本机默认模型'
   const confirmLabel = onlyBooksMissing ? '跳过缺失的世界书并导入' : warning ? '跳过缺失项并导入' : '确认导入'
   if (!await ask({ title: '导入场景', tone: 'primary', confirmLabel,
-    description: `将创建「${name || '未命名场景'}」和${initialSessions?.length ? `全部初始会话（${initialSessions.map(s => s.title).join('、')}）` : '一个空白会话'}，使用本机默认模型。${summary ? `随附 ${summary}。` : ''}不会覆盖本机已有的实体或资源。`,
+    description: `将创建「${name || '未命名场景'}」和${initialSessions?.length ? `全部初始会话（${initialSessions.map(s => s.title).join('、')}）` : '一个空白会话'}，使用${model}。${summary ? `随附 ${summary}。` : ''}不会覆盖本机已有的实体或资源。`,
     impact: '新建 ' + members.length + ' 位场景专属成员，按以下顺序发言：', impactListLabel: '场景成员',
     impactItems: members.map(m => m.profile?.name || m.name),
     impactFooter: background ? '公共背景：' + background.slice(0, 160) + (background.length > 160 ? '…' : '') : undefined,
     warning: warning + (dirty ? '导入成功后会放弃当前未保存的场景草稿。' : ''),
   })) return false
-  await save({ type: 'scene.import', file: parsed.data, confirmedMissingBookIds: [...missing.worldBooks] })
+  await save({ type: 'scene.import', file: parsed.data, modelProfileId, confirmedMissingBookIds: [...missing.worldBooks] })
   return true
 }
 
@@ -126,7 +128,7 @@ export function SceneEditor({ editor, state, save, deleteScene, scope: actions }
   const importScene = async (file: File) => {
     setBusy(true); setError('')
     try {
-      if (await importSceneFile(file, state, ask, save, dirty)) finish()
+      if (await importSceneFile(file, state, ask, save, { dirty })) finish()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '导入场景失败') }
     finally { setBusy(false) }
   }

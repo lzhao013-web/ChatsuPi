@@ -1,7 +1,10 @@
-import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ChevronUp, Drama, FileInput, FolderOpen, GraduationCap, Layers3, NotebookPen, PanelsTopLeft, PlugZap, Sparkles, TriangleAlert, UserRound } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronRight, ChevronUp, CloudDownload, Drama, FileInput, FolderOpen, GraduationCap, Layers3, MessageCircle, NotebookPen, PanelsTopLeft, PlugZap, Sparkles, TriangleAlert, UserRound } from 'lucide-react'
 import type { ChatCommand, ChatState, Entity, UnavailableEntity } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset } from '@chatsupi/core/preset-contracts'
-import { onboardingStatus } from './model-readiness'
+import { firstChatCommand, onboardingStatus } from './model-readiness'
+import type { Editor, OpenGuide, OpenPractice } from './WorkspaceDialogs'
+import type { GlobalModelProfile } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
 import type { CreateSource } from './CreateEditor'
 import { PersonalWorkspace, resolvePersonalWorkspace } from './PersonalWorkspace'
@@ -30,17 +33,13 @@ interface WelcomeProps {
   busy: boolean
   report: (message: string) => void
   start: (entity: Entity) => void
-  create: (source?: CreateSource) => void
+  edit: (editor: Editor) => void
   openSession: (id: string) => void
-  newScene: () => void
   save: (command: ChatCommand) => Promise<void>
-  openModelSettings: () => void
-  openPersonaSettings: () => void
-  openPractice: () => void
-  startNewEdition: () => void
+  openPractice: OpenPractice
   setGuideHidden: (hidden: boolean) => void
   setGuideOpen: (open: boolean) => void
-  guide: (prompt?: string) => void
+  openGuide: OpenGuide
 }
 
 export function WorkspaceWelcome(props: WelcomeProps) {
@@ -58,10 +57,16 @@ export function WorkspaceWelcome(props: WelcomeProps) {
 }
 
 function Home(props: WelcomeProps) {
-  const { state, allEntities, guideOpen, setGuideOpen, busy, guide, openModelSettings, openPractice, openSession, newScene, start, create } = props
+  const { state, allEntities, guideOpen, setGuideOpen, busy, openGuide, openPractice, edit, openSession, start } = props
   const { global } = state
+  const [firstModelId, setFirstModelId] = useState<string>()
+  const firstModel = global.models.find(item => item.id === firstModelId)
+  if (firstModel) return <FirstSteps {...props} model={firstModel} home={() => setFirstModelId(undefined)} />
+  const create = (initialSource?: CreateSource) => edit({ kind: 'create', initialSource })
+  const practice = () => void openPractice()
+  const openModelSettings = () => edit({ kind: 'global', initialPage: 'models',
+    onboarding: !global.models.length && !state.sessions.length ? { practice, ready: setFirstModelId } : undefined })
   const status = onboardingStatus(global, state.connectionCredentials)
-  const practice = findPracticeEntity(state)
   const home = resolvePersonalWorkspace(state, allEntities)
   const showWorkspace = home && !guideOpen
   const firstSetup = !global.models.length && !global.chatPreferences.hideHomeGuide && !state.unavailableEntities.length
@@ -70,18 +75,56 @@ function Home(props: WelcomeProps) {
     <span className="home-model-alert-dot" aria-hidden="true" />{global.connections.length ? status.title : '尚未配置模型'} · 去设置 →
   </button>
   return <div className="home-scroll" key={showWorkspace ? 'personal' : 'welcome'}>
-    {showWorkspace ? <PersonalWorkspace {...{ home, state, busy, start, create, newScene, modelAlert }} open={openSession}
-      guide={() => guide()} practice={openPractice} showGuide={() => setGuideOpen(true)} />
-      : firstSetup ? <ModelSetup state={state} save={props.save} busy={busy} report={props.report} skip={() => props.setGuideHidden(true)} practice={openPractice} create={() => create()} />
-      : <HomeGuide {...props} returning={!!home} modelAlert={modelAlert} status={status} practice={practice} />}
+    {showWorkspace ? <PersonalWorkspace {...{ home, state, busy, start, create, modelAlert }} newScene={() => edit({ kind: 'new-scene' })} open={openSession}
+      guide={() => void openGuide()} practice={practice} showGuide={() => setGuideOpen(true)} />
+      : firstSetup ? <ModelSetup state={state} save={props.save} busy={busy} ready={setFirstModelId} skip={() => props.setGuideHidden(true)} practice={practice} create={() => create()} />
+      : <HomeGuide {...props} {...{ create, openModelSettings, modelAlert, status }} returning={!!home} />}
   </div>
 }
 
-function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, status, modelAlert, practice,
-  openModelSettings, openPersonaSettings, openPractice, startNewEdition, busy, create, guide }: WelcomeProps & {
-  returning: boolean; modelAlert: React.ReactNode; status: ReturnType<typeof onboardingStatus>; practice?: Entity
+function FirstSteps({ state, model, busy, save, report, openGuide, openPractice, edit, home }: WelcomeProps & {
+  model: GlobalModelProfile; home: () => void
+}) {
+  const heading = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => { heading.current?.focus({ preventScroll: true }) }, [])
+  const assistant = state.presets.find(item => item.id === 'assistant')
+  const chat = (preset: GlobalPreset) => {
+    void save(firstChatCommand(preset, model.id, state.global.defaultUserPersonaId))
+      .catch((cause: unknown) => report(cause instanceof Error ? cause.message : '无法开始对话'))
+  }
+  const choices = [
+    { title: '和 AI 向导聊聊', help: '询问用法，或请向导帮你设置助手和角色', Icon: Sparkles, open: () => void openGuide({ modelProfileId: model.id }) },
+    { title: '开始操作练习', help: '跟着课程练习发消息、创建助手', Icon: GraduationCap, open: () => void openPractice({ modelProfileId: model.id }) },
+    ...(assistant ? [{ title: '开始日常对话', help: `创建「${assistant.name}」，直接开聊`, Icon: MessageCircle, open: () => chat(assistant) }] : []),
+    { title: '浏览官方资源', help: '看看现成的角色和多人场景', Icon: CloudDownload, open: () => edit({ kind: 'official', initialModelId: model.id }) },
+    { title: '自己创建实体', help: '从空白或预设开始设计助手或角色', Icon: Layers3, open: () => edit({ kind: 'create', initialModelId: model.id }) },
+  ]
+  return <div className="home-scroll">
+    <section className="home-container model-setup setup-ready" aria-label="快速上手">
+      <header className="home-hero">
+        <div className="min-w-0"><h2 tabIndex={-1} ref={heading}>想从哪里开始？</h2><p className="truncate" title={model.modelId}>已保存模型 · {model.name}</p></div>
+        <img src="./guide-welcome.svg" alt="" width={300} height={175} />
+      </header>
+      <div className="home-tiles setup-start">{choices.map(({ title, help, Icon, open }) =>
+        <button key={title} type="button" className="home-tile" aria-label={title} aria-description={help} disabled={busy} onClick={open}>
+          <span className="home-tile-glyph"><Icon size={21} aria-hidden="true" /></span>
+          <span className="home-tile-copy"><strong>{title}</strong><span>{help}</span></span>
+          <ChevronRight className="home-tile-arrow" size={17} />
+        </button>)}
+      </div>
+      <button type="button" className="home-link self-start" disabled={busy} onClick={home}><ArrowLeft size={16} />回到主页</button>
+    </section>
+  </div>
+}
+
+function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, status, modelAlert,
+  openModelSettings, edit, openPractice, busy, create, openGuide }: WelcomeProps & {
+  returning: boolean; modelAlert: React.ReactNode; status: ReturnType<typeof onboardingStatus>
+  create: (source: CreateSource) => void; openModelSettings: () => void
 }) {
   const { global } = state
+  const practice = findPracticeEntity(state)
+  const openPersonaSettings = () => edit({ kind: 'global', initialPage: 'module:user-persona' })
   const modelName = status.selected?.name
   const persona = global.personas.find(item => item.id === global.defaultUserPersonaId && item.name.trim())
     ?? global.personas.find(item => item.name.trim())
@@ -121,9 +164,9 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, status, mod
         <div className="home-step-info">
           <strong>操作练习 · 无需模型</strong>
           <span>{offerUpdate ? '继续原练习，或另开新版。原会话和设置都会保留。' : modelName ? '从第一条消息到创建助手。想学角色、工具或绘图，直接选课。' : '没配好模型也能先看教程，跟着练习认识界面和连接方式。'}</span>
-          {offerUpdate && <button type="button" className="home-link self-start" disabled={busy} onClick={startNewEdition}>另开新版练习<ArrowRight size={14} /></button>}
+          {offerUpdate && <button type="button" className="home-link self-start" disabled={busy} onClick={() => void openPractice({ newEdition: true })}>另开新版练习<ArrowRight size={14} /></button>}
         </div>
-        <Button type="button" variant={modelName ? 'primary' : 'quiet'} className="home-step-action" disabled={busy} onClick={openPractice}>
+        <Button type="button" variant={modelName ? 'primary' : 'quiet'} className="home-step-action" disabled={busy} onClick={() => void openPractice()}>
           {practice ? '继续练习 →' : '开始练习 →'}
         </Button>
       </div>
@@ -156,10 +199,10 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, status, mod
     </section>
     <footer className="home-footer">
       <div className="home-footer-head">
-        <button type="button" className="home-guide-link" aria-label="问问 ChatsuPi 向导" title="查看操作指引，或继续上次的向导对话" disabled={busy} onClick={() => guide()}><Sparkles size={19} />问问 AI 向导<ArrowRight size={14} /></button>
-        {expanded ? <span className="hint">点选示例会填入草稿，不会自动发送。</span> : <button type="button" className="home-link" disabled={busy} onClick={openPractice}>{practice ? '继续操作练习课 →' : '开启操作练习课 →'}</button>}
+        <button type="button" className="home-guide-link" aria-label="问问 ChatsuPi 向导" title="查看操作指引，或继续上次的向导对话" disabled={busy} onClick={() => void openGuide()}><Sparkles size={19} />问问 AI 向导<ArrowRight size={14} /></button>
+        {expanded ? <span className="hint">点选示例会填入草稿，不会自动发送。</span> : <button type="button" className="home-link" disabled={busy} onClick={() => void openPractice()}>{practice ? '继续操作练习课 →' : '开启操作练习课 →'}</button>}
       </div>
-      <GuideIdeas busy={busy} pick={guide} />
+      <GuideIdeas busy={busy} pick={prompt => void openGuide({ prompt })} />
     </footer>
   </div>
 }

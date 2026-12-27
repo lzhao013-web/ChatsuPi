@@ -14,7 +14,7 @@ import { Button } from '../components/ui/button'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { SettingsActions, SettingsPane, useSettingsDraft } from '../components/ui/settings-dialog'
 import { Dialog } from '../components/ui/dialog'
-import { configuredModels, firstChatCommand, saveConnectionKey, usesConnectionKey } from './model-readiness'
+import { configuredModels, saveConnectionKey, usesConnectionKey } from './model-readiness'
 import { ProviderModels } from './ProviderModels'
 import { ModelOptions } from './ModelOptions'
 import { ModelPickerSettings } from './ModelPickerSettings'
@@ -111,9 +111,9 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
   const firstConnection = configuringConnection && !state.global.connections.length && config.connections.length === 1 && !config.models.length
     ? config.connections[0] : null
   const canList = firstConnection && firstConnection.kind !== 'chatgpt-subscription' && (firstConnection.authMode === 'none' || firstConnection.vertex?.mode === 'adc' || !!keys[firstConnection.id]?.trim())
-  const assistant = target.onboarding && page === 'models' && !showModelPicker && !state.session && !configuringConnection
-    && configuredModels(config, state.connectionCredentials).some(m => m.id === config.defaultModelProfileId)
-    ? state.presets.find(p => p.id === 'assistant') : undefined
+  const firstModel = target.onboarding && page === 'models' && !showModelPicker && !state.session && !configuringConnection
+    ? configuredModels(config, state.connectionCredentials).find(m => m.id === config.defaultModelProfileId || config.models.length === 1)
+    : undefined
   const pageDirty = (id: SettingsPage): boolean => {
     if (id === 'models') return modelsDirty
     if (id === 'chat') return chatDirty
@@ -154,15 +154,14 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
     if (chatGptLogin) void window.chatsupiChat.command({ type: 'connection.chatgpt', connectionId: chatGptLogin, action: 'cancel' })
       .catch(() => setError('无法取消登录，请关闭浏览器授权页后重试'))
   }
-  const startAssistant = async () => {
-    if (!assistant) return
-    await save(firstChatCommand(assistant, config.defaultModelProfileId, config.defaultUserPersonaId))
+  const finish = () => {
+    scope.finish()
+    if (firstModel) target.onboarding?.ready(firstModel.id)
   }
-  const submit = (closeAfter = true, listAfterSave?: string, startChat = false) => {
+  const submit = (closeAfter = true, listAfterSave?: string) => {
     if (moduleDirty) { setError('请先保存或清空本页尚未保存的凭据。'); return }
     if (!dirty) {
-      if (startChat) return act(async () => { await startAssistant(); scope.finish() })
-      if (closeAfter) scope.finish()
+      if (closeAfter) finish()
       return
     }
     const field = firstInvalidBudgetField(config)
@@ -220,9 +219,9 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
       setModelRemoval({ sessions: affected, closeAfter })
       return
     }
-    return commit(closeAfter, undefined, listAfterSave, startChat)
+    return commit(closeAfter, undefined, listAfterSave)
   }
-  const commit = (closeAfter: boolean, modelReassignment?: Extract<ChatCommand, { type: 'global.save' }>['modelReassignment'], listAfterSave?: string, startChat = false) => {
+  const commit = (closeAfter: boolean, modelReassignment?: Extract<ChatCommand, { type: 'global.save' }>['modelReassignment'], listAfterSave?: string) => {
     return act(async () => {
       await save({ type: 'global.save', config, ...(modelReassignment ? { modelReassignment } : {}) })
       modelOutputs.markSaved()
@@ -232,19 +231,18 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
         changeKey(connection.id, '')
       }
       if (listAfterSave) setRequestList(listAfterSave)
-      if (startChat) await startAssistant()
-      if (closeAfter) scope.finish()
+      if (closeAfter) finish()
     }, '全局设置已保存')
   }
   const dismiss = scope.close
   const choosingFirstConnection = page === 'models' && !config.connections.length && !dirty
   const onlyClose = choosingFirstConnection || ((independent || page === 'local-data') && !dirty)
   const saveLabel = canList ? '保存并获取模型' : configuringConnection ? '保存并继续'
-    : assistant ? dirty ? '保存并开始聊天' : '开始聊天' : '保存全局设置'
+    : firstModel ? dirty ? '保存并选择起点' : '选择起点' : '保存全局设置'
   const saveState = () => {
     if (busy) return '正在处理…'
     if (choosingFirstConnection) return target.onboarding && <button type="button" className="text-button" onClick={target.onboarding.practice}>暂不接入，先做操作练习 →</button>
-    if (assistant) return `创建「${assistant.name}」和首个会话，不自动发送消息`
+    if (firstModel) return '下一步可选 AI 向导、操作练习或日常对话'
     if (configuringConnection) return '保存所有全局修改，留在此页继续配置'
     if (page === 'local-data') return dirty ? '其他页面有未保存的修改' : ''
     if (moduleDirty) return '凭据尚未保存'
@@ -358,7 +356,7 @@ export function GlobalSettings({ state, save, scope, target, draftImages }: {
         <p className="settings-save-state">{saveState()}</p>
         {onlyClose ? <Button type="button" variant="secondary" onClick={dismiss}>关闭</Button> :
           <SettingsActions label={saveLabel} disabled={busy} changed={!configuringConnection && dirty}
-            cancel={dismiss} submit={finish => void submit(finish && !configuringConnection, finish && canList ? firstConnection?.id : undefined, finish && !!assistant)} />}
+            cancel={dismiss} submit={finish => void submit(finish && !configuringConnection, finish && canList ? firstConnection?.id : undefined)} />}
       </footer>
   </SettingsPane>
   {chatGptLogin && <Dialog title="登录 ChatGPT" className="context-compact-dialog" onClose={cancelChatGpt} footer={<div className="app-dialog-actions">

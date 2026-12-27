@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -671,7 +671,138 @@ test('首次接入优先用内置目录，只保存所选模型，不要求设�
   }
 })
 
-test('首次接入本地模型不预置连接，保存后直接开聊，认证错误可定位并重试', async () => {
+async function chooseCatalogModel(page: Page) {
+  const setup = page.getByRole('region', { name: '快速上手' })
+  const button = (name: string) => setup.getByRole('button', { name, exact: true })
+  await button('API 服务商').press('Enter')
+  await button('Vertex AI').press('Enter')
+  await setup.getByLabel('Vertex AI 鉴权方式').selectOption('adc')
+  await setup.getByLabel('Google Cloud 项目 ID').fill('offline-test')
+  await button('保存并获取模型').press('Enter')
+  await setup.getByRole('radio', { name: /gemini/i }).first().press('Space')
+  return { setup, button }
+}
+
+test('首次接入没有基础助手预设时仍可选练习，也可直接回到主页', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-no-assistant-'))
+  const { app, page } = await launchApp(profile)
+  try {
+    await page.evaluate(async () => {
+      const { presets } = await window.chatsupiChat.load(null)
+      const { id, revision } = presets.find(item => item.id === 'assistant')!
+      await window.chatsupiChat.command({ type: 'preset.delete', id, revision })
+    })
+    await page.reload()
+    const { button } = await chooseCatalogModel(page)
+    await button('保存并继续').press('Enter')
+    await expect(button('开始操作练习')).toBeVisible()
+    await expect(button('开始日常对话')).toHaveCount(0)
+    await button('回到主页').press('Enter')
+    await expect(page.getByRole('heading', { name: '你的对话，由你组合' })).toBeVisible()
+    const { global, sessions } = await page.evaluate(() => window.chatsupiChat.load(null))
+    expect(global.defaultModelProfileId).toBe(global.models[0].id)
+    expect(sessions).toEqual([])
+  } finally {
+    await app.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('首次接入后从起点进入操作练习，不设默认也能用刚保存的模型', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-first-practice-'))
+  const { app, page } = await launchApp(profile)
+  try {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.evaluate(async () => {
+      const { global: config } = await window.chatsupiChat.load(null)
+      config.appearance = { theme: 'dark', background: null }
+      config.chatPreferences.downloadTokenizers = false
+      await window.chatsupiChat.command({ type: 'global.save', config })
+    })
+    await page.reload()
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 500))
+    await page.setViewportSize({ width: 480, height: 500 })
+    const { setup, button } = await chooseCatalogModel(page)
+    await setup.getByRole('checkbox', { name: '设为新会话默认模型' }).uncheck()
+    await button('保存并继续').press('Enter')
+    await expect(setup.getByRole('heading', { name: '想从哪里开始？' })).toBeFocused()
+    const scroll = page.locator('.home-scroll')
+    expect(await scroll.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollTop === 0)).toBe(true)
+    await page.keyboard.press('Tab')
+    await expect(button('和 AI 向导聊聊')).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(button('开始操作练习')).toBeFocused()
+    await captureWindow(app, test.info().outputPath('first-steps-narrow.png'))
+    const { global, sessions } = await page.evaluate(() => window.chatsupiChat.load(null))
+    expect(sessions).toEqual([])
+    expect(global.defaultModelProfileId).toBe('')
+    await button('浏览官方资源').click()
+    await expect(page.getByRole('dialog', { name: '官方资源' })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await button('自己创建实体').press('Enter')
+    const create = page.getByRole('dialog', { name: '新建实体' })
+    await expect(create.getByLabel('首个会话使用模型')).toHaveValue(global.models[0].id)
+    await create.getByRole('button', { name: '取消' }).click()
+    await button('回到主页').focus()
+    await expect(button('回到主页')).toBeInViewport()
+    expect(await scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await button('开始操作练习').press('Enter')
+    await expect(page.getByRole('heading', { name: '课程导航' })).toBeVisible()
+    const after = await page.evaluate(() => window.chatsupiChat.load(null))
+    expect(after.global.defaultModelProfileId).toBe('')
+    expect(after.sessions).toEqual([expect.objectContaining({ modelProfileId: global.models[0].id })])
+    expect(after.entities.some(item => item.name === '基础助手')).toBe(false)
+  } finally {
+    await app.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('跳过引导后从主页设置接入模型，可选择进入 AI 向导', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-settings-start-'))
+  const { app, page } = await launchApp(profile)
+  try {
+    await page.evaluate(async () => {
+      const { global: config } = await window.chatsupiChat.load(null)
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d')!
+      context.fillStyle = '#141828'
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      const bytes = Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), char => char.charCodeAt(0))
+      config.appearance = { theme: 'light', background: await window.chatsupiImages.importImage(bytes) }
+      config.chatPreferences.downloadTokenizers = false
+      await window.chatsupiChat.command({ type: 'global.save', config })
+    })
+    await page.reload()
+    await page.getByRole('button', { name: '跳过引导' }).click()
+    await page.getByRole('button', { name: '尚未配置模型 · 去设置 →' }).click()
+    const settings = page.getByRole('dialog', { name: '全局设置' })
+    const button = (name: string) => settings.getByRole('button', { name, exact: true })
+    await button('本地模型').click()
+    await settings.getByRole('checkbox', { name: '此接口不需要 API Key' }).check()
+    await button('手动添加模型').click()
+    await settings.getByLabel('供应商模型 ID', { exact: true }).fill('offline-test')
+    await settings.getByRole('checkbox', { name: '设为新会话默认模型' }).uncheck()
+    await button('保存并选择起点').click()
+    const steps = page.getByRole('region', { name: '快速上手' })
+    await expect(steps.getByRole('heading', { name: '想从哪里开始？' })).toBeFocused()
+    await steps.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
+    await captureWindow(app, test.info().outputPath('first-steps-wallpaper.png'))
+    await steps.getByRole('button', { name: '和 AI 向导聊聊' }).press('Enter')
+    await expect(page.getByRole('region', { name: 'AI 向导指引' })).toBeVisible()
+    const { global, guideEntityId, sessions } = await page.evaluate(() => window.chatsupiChat.load(null))
+    expect(global.defaultModelProfileId).toBe('')
+    expect(sessions).toEqual([expect.objectContaining({ sceneId: guideEntityId, modelProfileId: global.models[0].id })])
+    await page.getByRole('button', { name: 'ChatsuPi', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '你的对话，由你组合' })).toBeVisible()
+    await expect(steps).toHaveCount(0)
+  } finally {
+    await app.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('首次接入本地模型不预置连接，选择日常对话后开聊，认证错误可定位并重试', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-first-chat-'))
   let app: ElectronApplication | undefined
   let reject = true, attempts = 0, lists = 0
@@ -734,10 +865,18 @@ test('首次接入本地模型不预置连接，保存后直接开聊，认证�
     await button('重新获取').click()
     await expect(guide.getByText(/接口发现 · 1 个模型/)).toBeVisible()
     expect(lists).toBe(3)
-    await expect(button('保存并开始聊天')).toBeDisabled()
+    await expect(button('保存并继续')).toBeDisabled()
     await guide.getByRole('radio', { name: /local-chat/ }).check()
     await expect(guide.getByRole('checkbox', { name: '设为新会话默认模型' })).toBeChecked()
-    await button('保存并开始聊天').click()
+    await button('保存并继续').click()
+    await expect(button('开始日常对话')).toBeVisible()
+    await page.mouse.move(0, 0)
+    await guide.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
+    await captureWindow(app, test.info().outputPath('first-steps.png'))
+    const saved = await load()
+    expect(saved.sessions).toEqual([])
+    expect(saved.entities.some(item => item.name === '基础助手')).toBe(false)
+    await button('开始日常对话').click()
     const input = page.getByLabel('输入消息', { exact: true })
     await expect(input).toBeFocused()
     const { global, sessions } = await load()

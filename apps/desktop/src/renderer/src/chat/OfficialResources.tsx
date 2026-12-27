@@ -12,8 +12,9 @@ import './entity-library.css'
 
 const covers = import.meta.glob<string>('../../../../../../examples/official/covers/*.webp', { eager: true, import: 'default', query: '?url' })
 
-export function OfficialResources({ state, openGuide, openPractice, openEntity, save, close }: {
+export function OfficialResources({ state, initialModelId, openGuide, openPractice, openEntity, save, close }: {
   state: ChatState
+  initialModelId?: string
   openGuide: () => Promise<void>
   openPractice: () => Promise<void>
   openEntity: (draft: EntityDraft) => void
@@ -62,7 +63,7 @@ export function OfficialResources({ state, openGuide, openPractice, openEntity, 
       if (target.kind === 'entity') openEntity(readEntityFile({ name: resourceFilename(target), bytes }))
       else {
         setImporting(true)
-        if (await importSceneFile(bytes, state, ask, save)) close()
+        if (await importSceneFile(bytes, state, ask, save, { modelProfileId: initialModelId })) close()
       }
     } catch (cause) {
       if (job.current === id) setError(cause instanceof Error ? cause.message : '获取官方资源失败。')

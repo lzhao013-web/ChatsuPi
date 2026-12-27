@@ -14,10 +14,10 @@ export interface ModelChoice {
   asDefault: boolean
 }
 
-export function FirstModel({ connection, assistant, choice, change, finish }: {
-  connection: GlobalConnection; assistant?: string; choice: ModelChoice
+export function FirstModel({ connection, choice, change, finish }: {
+  connection: GlobalConnection; choice: ModelChoice
   change: (choice: ModelChoice) => void
-  finish: (model: AvailableModel, start: boolean) => void
+  finish: (model: AvailableModel, next: 'home' | 'choose') => void
 }) {
   const [list, setList] = useState<ModelList>()
   const [query, setQuery] = useState('')
@@ -79,10 +79,10 @@ export function FirstModel({ connection, assistant, choice, change, finish }: {
     {connection.kind !== 'opencode-go' && <button ref={toggle} type="button" className="text-button justify-self-start" onClick={toggleManual}>{manual ? '返回模型列表' : '手动添加模型'}</button>}
     <label className="check-label"><input type="checkbox" checked={choice.asDefault} onChange={event => change({ ...choice, asDefault: event.target.checked })} />设为新会话默认模型</label>
     <div className="setup-footer">
-      <p className="hint">{assistant ? `开始聊天会创建「${assistant}」。第一条消息由你发送。` : '保存后，你可以从主页创建自己的助手或角色。'}</p>
+      <p className="hint">保存后再选向导、操作练习或对话，不会自动发送消息。</p>
       <div className="home-actions">
-        <Button size="lg" variant={assistant ? 'quiet' : 'primary'} disabled={!selected} onClick={() => selected && finish(selected, false)}>只保存配置</Button>
-        {assistant && <Button size="lg" className="setup-next" disabled={!selected} onClick={() => selected && finish(selected, true)}>保存并开始聊天<ArrowRight size={16} /></Button>}
+        <Button size="lg" variant="quiet" disabled={!selected} onClick={() => selected && finish(selected, 'home')}>只保存配置</Button>
+        <Button size="lg" className="setup-next" disabled={!selected} onClick={() => selected && finish(selected, 'choose')}>保存并继续<ArrowRight size={16} /></Button>
       </div>
     </div>
   </div>

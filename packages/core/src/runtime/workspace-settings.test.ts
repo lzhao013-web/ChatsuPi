@@ -3,6 +3,45 @@ import { expect, it } from 'vitest'
 import { createHarness } from '../../test-fixtures/chat-service'
 import { chatCommandSchema } from '../contracts/chat'
 
+it('指定模型新开向导和单聊时，不改动已有向导会话或默认模型', async () => {
+  const { service, sessionId } = await createHarness()
+  const { global, session } = await service.load(sessionId)
+  const modelProfileId = global.defaultModelProfileId
+  await service.command({ type: 'global.save', config: { ...global, defaultModelProfileId: '' } })
+  const offline = await service.command({ type: 'guide.open' })
+  const guide = await service.command(chatCommandSchema.parse({ type: 'guide.open', modelProfileId }))
+  const direct = await service.command(chatCommandSchema.parse({ type: 'session.create', entityId: session!.entityId, modelProfileId }))
+  if (offline.kind !== 'session' || guide.kind !== 'session' || direct.kind !== 'session') throw new Error('未创建会话')
+  const state = await service.load(null)
+  expect(state.global.defaultModelProfileId).toBe('')
+  expect(state.sessions.find(s => s.id === offline.id)?.modelProfileId).toBe('')
+  for (const id of [guide.id, direct.id]) expect(state.sessions.find(s => s.id === id)?.modelProfileId).toBe(modelProfileId)
+  expect(await service.command({ type: 'guide.open' })).toEqual(guide)
+})
+
+it.each([0, 2])('导入包含 %i 个初始会话的场景时，所选模型只用于本次导入', async count => {
+  const { service } = await createHarness()
+  const { global } = await service.load(null)
+  const modelProfileId = global.defaultModelProfileId
+  await service.command({ type: 'global.save', config: { ...global, defaultModelProfileId: '' } })
+  const memberId = randomUUID()
+  const initialSessions = Array.from({ length: count }, (_, i) => ({
+    title: `开场 ${i + 1}`, settings: {}, messages: [], scene: { situation: '', nextSpeakerId: memberId },
+    members: [{ memberId, entries: [], includedInstances: [], instanceStates: {}, disabledTools: [], variableOverrides: {} }],
+  }))
+  const imported = await service.command(chatCommandSchema.parse({ type: 'scene.import', modelProfileId, file: {
+    format: 'chatsupi.scene', version: 1, content: { name: '灯塔', background: '', images: {}, options: {}, initialSessions,
+      members: [{ id: memberId, name: '守塔人', instances: [] }] },
+  } }))
+  if (imported.kind !== 'session') throw new Error('未创建会话')
+  const state = await service.load(imported.id)
+  const sceneId = state.session!.scene!.id
+  expect(state.sessions.filter(s => s.sceneId === sceneId).map(s => s.modelProfileId)).toEqual(Array(count || 1).fill(modelProfileId))
+  const next = await service.command({ type: 'scene.session', sceneId })
+  if (next.kind !== 'session') throw new Error('未创建后续会话')
+  expect((await service.load(next.id)).session!.settings.modelProfileId).toBe('')
+})
+
 it('场景与实体按置顶先后混排，重复置顶不调序，也不更新场景或会话版本', async () => {
   const { service, sessionId } = await createHarness()
   const host = (await service.load(sessionId)).session!.entityId

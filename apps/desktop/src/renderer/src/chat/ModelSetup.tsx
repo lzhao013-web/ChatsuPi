@@ -8,7 +8,7 @@ import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
 import { ApiProviders, ConnectionChoices, CredentialWarning, LocalAddresses, type ConnectionPath } from './ConnectionSetup'
 import { ApiKeyHint, ApiKeyInput, CompatibleAuth, ProxyField, VertexFields, withConnectionKind } from './ConnectionFields'
-import { firstChatCommand, needsCredential, saveConnectionKey, usesConnectionKey } from './model-readiness'
+import { needsCredential, saveConnectionKey, usesConnectionKey } from './model-readiness'
 import { newModelProfile } from './model-output-defaults'
 import { FirstModel, type ModelChoice } from './FirstModel'
 import './model-setup.css'
@@ -29,12 +29,11 @@ const headings = {
   saved: ['继续配置连接', '请确认连接信息，再获取模型列表。'],
 }
 
-export function ModelSetup({ state, busy, save, report, skip, create, practice }: {
-  state: ChatState; busy: boolean; save: (command: ChatCommand) => Promise<void>; report: (message: string) => void
+export function ModelSetup({ state, busy, save, ready, skip, create, practice }: {
+  state: ChatState; busy: boolean; save: (command: ChatCommand) => Promise<void>; ready: (modelProfileId: string) => void
   skip: () => void; create: () => void; practice: () => void
 }) {
   const { global } = state
-  const assistant = state.presets.find(item => item.id === 'assistant')
   const [path, setPath] = useState<Path>()
   const [slot, setSlot] = useState('')
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
@@ -139,14 +138,11 @@ export function ModelSetup({ state, busy, save, report, skip, create, practice }
     void window.chatsupiChat.command({ type: 'connection.chatgpt', connectionId: connection.id, action: 'cancel' })
       .catch(() => setError('无法取消登录，请关闭浏览器授权页后重试。'))
   }
-  const finish = (item: AvailableModel, start: boolean) => void act(async () => {
+  const finish = (item: AvailableModel, next: 'home' | 'choose') => void act(async () => {
     if (!saved || JSON.stringify(saved) !== JSON.stringify(connection) || (needsCredential(saved) && !signedIn)) throw new Error('连接或凭据已更改，请返回上一步检查。')
     const model = newModelProfile(item, connection.id, global, await window.chatsupiChat.modelOutputLimits())
     await save({ type: 'global.save', config: { ...global, models: [...global.models, model], defaultModelProfileId: draft.choice.asDefault ? model.id : global.defaultModelProfileId } })
-    if (start && assistant) {
-      try { await save(firstChatCommand(assistant, model.id, global.defaultUserPersonaId)) }
-      catch (cause) { report(`模型已保存，但未能开始聊天：${cause instanceof Error ? cause.message : '请在主页创建实体。'}`) }
-    }
+    if (next === 'choose') ready(model.id)
   })
   return <section className="home-container model-setup" aria-label="快速上手" ref={panel} onKeyDown={event => {
     if (event.key === 'Escape' && path && !locked && !confirmDialog && !event.nativeEvent.isComposing && !event.defaultPrevented) {
@@ -176,7 +172,7 @@ export function ModelSetup({ state, busy, save, report, skip, create, practice }
           <div className="home-actions"><Button variant="quiet" size="lg" onClick={create}>创建实体</Button>
             <Button variant="tinted" size="lg" onClick={() => void leave(practice)}>先做操作练习</Button></div>
         </div>
-      </> : selecting ? <FirstModel connection={connection} choice={draft.choice} change={choice => edit({ choice })} assistant={assistant?.name} finish={finish} /> : <>
+      </> : selecting ? <FirstModel connection={connection} choice={draft.choice} change={choice => edit({ choice })} finish={finish} /> : <>
         {path === 'api' && !saved && <div className="grid gap-3"><strong>选择服务商</strong><ApiProviders selected={connection?.name ?? ''} add={(name, kind, address) => {
           const next = withConnectionKind({ id: crypto.randomUUID(), name, kind }, kind)
           if (address) next.baseUrl = address

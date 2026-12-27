@@ -82,13 +82,15 @@ export function lastPracticeSession(state: Pick<ChatState, 'sessions'>, entityId
     .reverse().sort((a, b) => (b.lastOpenedAt ?? 0) - (a.lastOpenedAt ?? 0))[0]
 }
 
+export interface PracticeOptions { newEdition?: boolean; modelProfileId?: string }
+
 export async function openPracticeGuide(
   state: Pick<ChatState, 'entities' | 'entityLibrary' | 'sessions' | 'guideEntityId' | 'global'>,
   operations: {
     select: (sessionId: string) => Promise<void>
     execute: (command: ChatCommand) => Promise<ChatResult>
   },
-  newEdition = false,
+  { newEdition, modelProfileId }: PracticeOptions = {},
 ): Promise<string> {
   const existing = findPracticeEntity(state)
   if (existing && (!newEdition || hasCurrentCourse(existing, state))) {
@@ -97,7 +99,7 @@ export async function openPracticeGuide(
       await operations.select(directSession.id)
       return directSession.id
     }
-    const created = await operations.execute({ type: 'session.create', entityId: existing.id })
+    const created = await operations.execute({ type: 'session.create', entityId: existing.id, modelProfileId })
     if (created.kind !== 'session') throw new Error('未能创建练习会话')
     return created.id
   }
@@ -106,7 +108,7 @@ export async function openPracticeGuide(
   const imported = await operations.execute({
     type: 'entity.import',
     name: existing ? updatedName : file.content.name,
-    modelProfileId: state.global.defaultModelProfileId,
+    modelProfileId: modelProfileId ?? state.global.defaultModelProfileId,
     userPersonaId: state.global.defaultUserPersonaId,
     file,
   })

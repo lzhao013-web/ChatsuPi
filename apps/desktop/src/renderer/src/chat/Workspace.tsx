@@ -40,7 +40,7 @@ import { SceneAvatar } from './SceneEditor'
 import { useWorkspaceDrawers } from './useWorkspaceDrawers'
 import { useComposerDraft } from './useComposerDraft'
 import { useSessionPanels } from './useSessionPanels'
-import { WorkspaceDialogs, type Editor, type OpenGuide } from './WorkspaceDialogs'
+import { WorkspaceDialogs, type Editor, type OpenGuide, type OpenPractice } from './WorkspaceDialogs'
 import { WorkspaceNavigation, type NavigationItem } from './WorkspaceNavigation'
 import { ConversationTimeline } from './ConversationTimeline'
 import { Composer } from './Composer'
@@ -208,25 +208,25 @@ export function Workspace() {
     }
     catch (cause) { await refresh(); throw cause }
   }, [execute, selectedGroupId, session, refresh])
-  const openGuide: OpenGuide = useCallback<OpenGuide>(async ({ target, resumeSessionId, imageId, prompt } = {}) => {
+  const openGuide: OpenGuide = useCallback<OpenGuide>(async ({ target, resumeSessionId, imageId, prompt, modelProfileId } = {}) => {
     setEditor(null)
     if (navigationOpen) closeDrawer('navigation')
     follow.current = true
     try {
-      const result = await execute({ type: 'guide.open', ...(prompt ? { fresh: true } : { resumeSessionId }) })
+      const result = await execute({ type: 'guide.open', modelProfileId, ...(prompt ? { fresh: true } : { resumeSessionId }) })
       if (result.kind !== 'session') throw new Error('未打开向导会话')
       if (imageId) attachImages(result.id, [imageId])
       if (prompt || target) guideDraft(result.id, target, prompt)
       setFocusSessionId(result.id)
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法打开向导') }
   }, [navigationOpen, closeDrawer, execute, attachImages, guideDraft, setError])
-  const openPractice = async (newEdition = false) => {
+  const openPractice: OpenPractice = async options => {
     if (!state) return
     setEditor(null)
     if (navigationOpen) closeDrawer('navigation')
     follow.current = true
     try {
-      await openPracticeGuide(state, { select, execute }, newEdition)
+      await openPracticeGuide(state, { select, execute }, options)
       requestAnimationFrame(() => composerRef.current?.focus())
     } catch (cause) { setError(cause instanceof Error ? cause.message : '无法开启操作向导') }
   }
@@ -621,21 +621,16 @@ export function Workspace() {
             }}
             allEntities={allEntities}
             openSession={choose}
-            newScene={() => setEditor({ kind: 'new-scene' })}
+            edit={setEditor}
             guideOpen={homeGuideOpen}
             setGuideOpen={setHomeGuideOpen}
             error={error}
             busy={busy}
             report={setError}
             start={item => startSession(item.id)}
-            create={(initialSource) => setEditor({ kind: 'create', initialSource })}
-            openModelSettings={() => setEditor({ kind: 'global', initialPage: 'models',
-              onboarding: !state.global.models.length && !state.sessions.length ? { practice: () => void openPractice() } : undefined })}
-            openPersonaSettings={() => setEditor({ kind: 'global', initialPage: 'module:user-persona' })}
-            openPractice={() => void openPractice()}
-            startNewEdition={() => void openPractice(true)}
+            openPractice={openPractice}
             setGuideHidden={setHomeGuideHidden}
-            guide={(prompt) => void openGuide({ prompt })}
+            openGuide={openGuide}
           />}
       </main>
       <TooltipLayer />

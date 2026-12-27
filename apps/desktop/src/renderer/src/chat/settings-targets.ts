@@ -47,7 +47,7 @@ export function moduleSources(state: SessionChatState, scene: Scene | undefined,
   return sources
 }
 
-export type GlobalTarget = { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean; onboarding?: { practice: () => void }; initialConnectionId?: string; createDrawingPreset?: boolean }
+export type GlobalTarget = { kind: 'global'; initialPage?: SettingsPage; showModelConnection?: boolean; onboarding?: { practice: () => void; ready: (modelProfileId: string) => void }; initialConnectionId?: string; createDrawingPreset?: boolean }
 export type NewSceneTarget = { kind: 'new-scene'; page?: ScenePage; memberId?: string; importFile?: boolean }
 export type SettingsTarget = EntityTarget | SceneTarget | SessionTarget | GlobalTarget | NewSceneTarget
 export function scopeKey(target: SettingsTarget) {

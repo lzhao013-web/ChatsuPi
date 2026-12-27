@@ -189,7 +189,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('entity.organize'), ids: memberIds, action: libraryAction }),
   z.strictObject({ type: z.literal('entity.scene'), name, sceneId: id, revision: version,
     source: z.union([z.strictObject({ preset: presetRef }), z.strictObject({ file: entityFileSchema })]) }),
-  z.strictObject({ type: z.literal('scene.import'), file: sceneFileSchema, confirmedMissingBookIds: worldBookIds.optional() }),
+  z.strictObject({ type: z.literal('scene.import'), file: sceneFileSchema, confirmedMissingBookIds: worldBookIds.optional(), modelProfileId: id.optional() }),
   z.strictObject({ type: z.literal('scene.create'), memberIds, name: z.string().trim().max(120), background: text, options: sceneOptionsSchema.optional() }),
   z.strictObject({ type: z.literal('scene.save'), id, revision: version, memberIds, name: z.string().trim().max(120), background: text, options: sceneOptionsSchema.optional() }),
   z.strictObject({ type: z.literal('scene.delete'), id, revision: version, confirmedSessionIds: z.array(id).optional(),
@@ -211,9 +211,9 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('scene.pin'), id, pinned: z.boolean() }),
   z.object({ type: z.literal('entity.pin'), id, pinned: z.boolean() }).strict(),
   z.object({ type: z.literal('entity.delete'), id, revision: version, confirmedSessionIds: z.array(id) }).strict(),
-  z.strictObject({ type: z.literal('guide.open'), resumeSessionId: id.optional(), fresh: z.literal(true).optional() })
-    .refine((value) => !(value.resumeSessionId && value.fresh), '指定恢复会话时不能同时请求新建空白会话'),
-  z.object({ type: z.literal('session.create'), entityId: id, title: name.optional(), asInitial: z.literal(true).optional() }).strict(),
+  z.strictObject({ type: z.literal('guide.open'), resumeSessionId: id.optional(), fresh: z.literal(true).optional(), modelProfileId: id.optional() })
+    .refine((value) => !(value.resumeSessionId && (value.fresh || value.modelProfileId)), '指定恢复会话时不能同时请求新建空白会话'),
+  z.object({ type: z.literal('session.create'), entityId: id, title: name.optional(), asInitial: z.literal(true).optional(), modelProfileId: id.optional() }).strict(),
   z.strictObject({ type: z.literal('session.initial'), ...sessionTarget, title: sessionTitleSchema.optional(), replace: z.strictObject({ id, revision: version }).optional() }),
   z.strictObject({ type: z.literal('initial.manage'), ownerId: id, id, revision: version, action: initialActionSchema }),
   z.strictObject({ type: z.literal('session.fork'), ...sessionTarget, messageId: id.nullable() }),

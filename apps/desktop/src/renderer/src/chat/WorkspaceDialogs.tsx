@@ -9,6 +9,7 @@ import { EntityLibrary } from './EntityLibrary'
 import { DeleteDialog, type DeleteTarget } from './DeleteDialog'
 import { CreateEditor, type CreateSource, type EntityDraft } from './CreateEditor'
 import { OfficialResources } from './OfficialResources'
+import type { PracticeOptions } from './practice-guide'
 import { PresetManager } from './PresetManager'
 import { moduleSources, type SettingsTarget } from './settings-targets'
 import type { useSessionVisuals } from './SessionVisuals'
@@ -33,8 +34,8 @@ export type Editor =
   | { kind: 'illustration'; messageId: string; sessionId: string }
   | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true }
   | { kind: 'compression'; throughMessageId?: string; advanced?: boolean; fromUsage?: true }
-  | { kind: 'create'; initialSource?: CreateSource; scene?: Scene; initialDraft?: EntityDraft }
-  | { kind: 'official' }
+  | { kind: 'create'; initialSource?: CreateSource; scene?: Scene; initialDraft?: EntityDraft; initialModelId?: string }
+  | { kind: 'official'; initialModelId?: string }
   | { kind: 'library'; sceneId?: string }
   | { kind: 'presets'; presetId?: string }
   | { kind: 'message'; session: Session; target: EditableMessage | null }
@@ -47,7 +48,9 @@ export type Editor =
   | { kind: 'variable'; session: Session; binding: VariableBinding }
   | { kind: 'delete'; target: DeleteTarget }
 
-export type OpenGuide = (input?: { target?: GuideReference; resumeSessionId?: string; imageId?: string; prompt?: string }) => Promise<void>
+export type OpenGuide = (input?: { target?: GuideReference; resumeSessionId?: string; imageId?: string; prompt?: string; modelProfileId?: string }) => Promise<void>
+
+export type OpenPractice = (options?: PracticeOptions) => Promise<void>
 
 interface Props {
   state: ChatState
@@ -60,7 +63,7 @@ interface Props {
   openScene: (id: string) => void
   deleteScene: (scene: Scene) => Promise<boolean>
   openGuide: OpenGuide
-  openPractice: () => Promise<void>
+  openPractice: OpenPractice
   replySpeech: Pick<ReturnType<typeof useReplySpeech>, 'clips'>
   draftState: Pick<ReturnType<typeof useComposerDraft>, 'draftImages' | 'attachImages' | 'composerRef' | 'hasDraft'>
   sessionVisuals: ReturnType<typeof useSessionVisuals>
@@ -98,9 +101,10 @@ export function WorkspaceDialogs({ state, editor, setEditor, actions: { busy, se
     {editor.kind === 'session-title' && <SessionTitleEditor session={editor.session} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'library' && <EntityLibrary state={state} initialScene={editor.sceneId} save={perform} remove={remove} close={() => setEditor(null)} openScene={openScene}
       openSession={id => { setEditor(null); choose(id) }} guide={openGuide} />}
-    {editor.kind === 'official' && <OfficialResources state={state} save={perform} close={() => setEditor(null)} openGuide={openGuide} openPractice={openPractice}
-      openEntity={initialDraft => setEditor({ kind: 'create', initialDraft })} />}
-    {editor.kind === 'create' && <CreateEditor scene={editor.scene} state={state} initialDraft={editor.initialDraft} initialSource={editor.initialSource} close={() => setEditor(null)} create={perform} save={perform} />}
+    {editor.kind === 'official' && <OfficialResources state={state} save={perform} close={() => setEditor(null)} initialModelId={editor.initialModelId}
+      openGuide={() => openGuide({ modelProfileId: editor.initialModelId })} openPractice={() => openPractice({ modelProfileId: editor.initialModelId })}
+      openEntity={initialDraft => setEditor({ kind: 'create', initialDraft, initialModelId: editor.initialModelId })} />}
+    {editor.kind === 'create' && <CreateEditor scene={editor.scene} state={state} initialModelId={editor.initialModelId} initialDraft={editor.initialDraft} initialSource={editor.initialSource} close={() => setEditor(null)} create={perform} save={perform} />}
     {editor.kind === 'presets' && <PresetManager state={state} initialPresetId={editor.presetId} guide={p => void openGuide({ target: { kind: 'preset', id: p.id, label: p.name } })} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'message' && <MessageEditor session={editor.session} target={editor.target} save={perform} close={() => setEditor(null)} />}
     {editor.kind === 'entry' && <EntryEditor randomSources={state.global.randomSources} session={editor.session} entry={editor.entry} item={editor.item} bindings={bindings} save={perform} close={() => setEditor(null)} />}

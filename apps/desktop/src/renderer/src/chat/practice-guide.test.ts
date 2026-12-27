@@ -32,7 +32,7 @@ async function importPractice(global: GlobalConfiguration, previous?: Entity) {
   const opened = await openPracticeGuide(
     { entityLibrary: {}, entities: previous ? [previous] : [], sessions: [], guideEntityId: null, global },
     { select, execute: async command => { commands.push(command); return { kind: 'session', id: sessionId } } },
-    !!previous,
+    { newEdition: !!previous },
   )
   expect(opened).toBe(sessionId)
   expect(select).not.toHaveBeenCalled()

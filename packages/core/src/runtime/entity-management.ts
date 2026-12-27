@@ -41,7 +41,7 @@ export class EntityManagement {
         const id = this.presets.command(command)
         return id === null ? { kind: 'done' } : { kind: 'preset', id }
       }
-      case 'guide.open': return { kind: 'session', id: this.openGuide(global, command.resumeSessionId, command.fresh) }
+      case 'guide.open': return { kind: 'session', id: this.openGuide(global, command) }
       case 'entity.scene': case 'entity.import': case 'entity.start': return this.store.transaction<ChatResult>(() => {
         const input = command.type === 'entity.scene' ? command.source : command
         const file = 'file' in input ? structuredClone(input.file.content) : null
@@ -112,7 +112,7 @@ export class EntityManagement {
       case 'session.create': {
         this.store.library.assertScope([command.entityId])
         const entity = this.store.entity(command.entityId)
-        return { kind: 'session', id: this.startDirectSession(entity, { modelProfileId: global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }, global, command.title) }
+        return { kind: 'session', id: this.startDirectSession(entity, { modelProfileId: command.modelProfileId ?? global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }, global, command.title) }
       }
     }
     return { kind: 'done' }
@@ -293,17 +293,18 @@ export class EntityManagement {
     this.store.pinEntity(entity.id, true)
     return entity
   }
-  private openGuide(global: GlobalConfiguration, requested?: string, fresh?: true): string {
+  private openGuide(global: GlobalConfiguration, { resumeSessionId: requested, fresh, modelProfileId }: Extract<EntityCommand, { type: 'guide.open' }>): string {
     return this.store.transaction(() => {
       const existing = this.store.guide()
       if (requested && !existing) throw new Error('内置向导已删除，请重新打开')
-      if (existing) {
+      // 首次接入指定了本次模型，另开单聊，不改动之前离线查看指引的会话。
+      if (existing && !modelProfileId) {
         const sessionId = this.store.resumeGuideSession(existing.entityId, existing.sessionId, requested)
         if (sessionId && (!fresh || (this.store.session(sessionId).messages.length === 0 && this.store.executions(sessionId).length === 0))) {
           return sessionId
         }
       }
-      const settings = { modelProfileId: global.defaultModelProfileId, userPersonaId: null, workspaceDirectory: null }
+      const settings = { modelProfileId: modelProfileId ?? global.defaultModelProfileId, userPersonaId: null, workspaceDirectory: null }
       const entity = existing ? this.store.entity(existing.entityId) : this.createGuide(global)
       return this.startDirectSession(entity, settings, global)
     })

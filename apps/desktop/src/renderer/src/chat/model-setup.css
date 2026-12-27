@@ -31,7 +31,11 @@
 .setup-steps .complete:not(:last-child)::after { background: var(--brand-accent); }
 .setup-section, .setup-models, .setup-resume { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-fields); min-width: 0; }
 .model-setup fieldset { margin: 0; border: 0; padding: 0; }
-.model-setup .connection-choices { gap: 14px; }
+.model-setup .connection-choices, .model-setup .setup-start { gap: 14px; }
+.model-setup.setup-ready { margin-block: auto; }
+.model-setup .setup-start { margin-top: 0; }
+.setup-start .home-tile:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+.setup-start .home-tile-copy > * { white-space: normal; overflow-wrap: anywhere; text-wrap: balance; }
 .model-setup .home-tile { min-height: 104px; }
 .model-setup .home-tile-copy { gap: 8px; }
 .model-setup .home-tile-copy > span { font-size: var(--ui-body); }
@@ -87,7 +91,7 @@
 .setup-loading svg { color: var(--accent-strong); }
 @container (max-width: 630px) {
   .model-setup .home-tile { min-height: 76px; }
-  .model-setup .connection-choices { grid-template-columns: 1fr; gap: 10px; }
+  .model-setup .connection-choices, .model-setup .setup-start { grid-template-columns: 1fr; gap: 10px; }
   .model-setup .connection-choices + .setup-footer { margin-top: 4px; padding-top: 16px; }
   .model-setup .home-tile-copy { gap: 3px; }
   .model-setup .home-tile-copy > span, .model-setup .home-hero p { font-size: var(--ui-small); }

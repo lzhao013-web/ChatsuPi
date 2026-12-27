@@ -92,26 +92,26 @@ export class Scenes {
         this.store.insertEntity(entity)
         this.seed(entity, null)
       }
-      const result = this.create({ type: 'scene.create', ...scene }, next, initialSessions)
+      const result = this.create({ type: 'scene.create', ...scene }, next, initialSessions, command.modelProfileId)
       for (const id of scene.memberIds) this.store.library.addExclusive(id, result.sceneId)
       restoreImages(images)
       return result
     })
   }
 
-  create(command: Extract<ChatCommand, { type: 'scene.create' | 'scene.session' }>, global: GlobalConfiguration, items?: InitialSession[]) {
+  create(command: Extract<ChatCommand, { type: 'scene.create' | 'scene.session' }>, global: GlobalConfiguration, items?: InitialSession[], modelProfileId?: string) {
     return this.store.transaction(() => {
       const scene: Scene = command.type === 'scene.session' ? this.store.scenes.group(command.sceneId)
         : { id: randomUUID(), revision: 1, name: command.name, background: command.background, memberIds: command.memberIds, options: command.options }
+      const settings = { modelProfileId: modelProfileId ?? scene.options?.modelProfileId ?? global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }
       if (command.type === 'scene.create') {
         this.store.scenes.create(scene)
         configureScene(this.store, this.registry, global, scene)
-        if (items?.length) return { ...this.initial.install(scene.id, items, global), sceneId: scene.id }
+        if (items?.length) return { ...this.initial.install(scene.id, items, global, settings), sceneId: scene.id }
       }
       const initial = command.type === 'scene.session' ? command : undefined
       const ids = sceneSessionMemberIds(scene, initial?.memberIds)
       const entity = this.store.entity(ids[0])
-      const settings = { modelProfileId: scene.options?.modelProfileId ?? global.defaultModelProfileId, userPersonaId: global.defaultUserPersonaId, workspaceDirectory: null }
       const context = this.initialContext(entity, scene, this.registry.forSession(resolveSessionScope(global, settings)))
       const session: Session = { id: randomUUID(), entityId: entity.id, title: initial?.title ?? this.store.nextSessionTitle(scene.id), version: 1, settings, messages: [], context }
       this.store.insertSession(session, initial?.title === undefined)

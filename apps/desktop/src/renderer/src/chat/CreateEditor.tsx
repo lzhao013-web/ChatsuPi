@@ -48,8 +48,9 @@ export function readEntityFile({ name, bytes }: { name: string; bytes: Uint8Arra
   return { file: parsed.data, filename: name }
 }
 
-export function CreateEditor({ state, initialSource, initialDraft, scene, create, save, close }: {
+export function CreateEditor({ state, initialSource, initialDraft, initialModelId, scene, create, save, close }: {
   scene?: Scene
+  initialModelId?: string
   initialDraft?: EntityDraft
   state: ChatState
   initialSource?: CreateSource
@@ -66,7 +67,7 @@ export function CreateEditor({ state, initialSource, initialDraft, scene, create
   const [presetQuery, setPresetQuery] = useState('')
   const [regularName, setRegularName] = useState('新实体'), [fileName, setFileName] = useState(initialDraft?.file.content.name ?? '')
   const [draft, setDraft] = useState<EntityDraft | null>(initialDraft ?? null)
-  const [defaults] = useState(() => ({ model: state.global.defaultModelProfileId, persona: state.global.defaultUserPersonaId ?? '' }))
+  const [defaults] = useState(() => ({ model: initialModelId ?? state.global.defaultModelProfileId, persona: state.global.defaultUserPersonaId ?? '' }))
   const [modelId, setModelId] = useState(defaults.model)
   const [personaId, setPersonaId] = useState(defaults.persona)
   const [manage, setManage] = useState<SettingsPage | null>(null)
