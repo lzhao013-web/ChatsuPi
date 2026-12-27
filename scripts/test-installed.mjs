@@ -20,17 +20,18 @@ try {
   if (install.status !== 0) throw new Error(`安装失败：${install.status}`)
   const executable = join(directory, 'ChatsuPi.exe')
   if (!existsSync(executable)) throw new Error('安装后未找到可执行文件')
-  const result = spawnSync(process.execPath, ['node_modules/@playwright/test/cli.js', 'test'], {
+  if (!existsSync(uninstaller)) throw new Error('安装后未找到卸载程序')
+  const result = spawnSync(process.execPath, ['scripts/test-packaged.mjs', ...process.argv.slice(2)], {
     stdio: 'inherit', windowsHide: true, env: { ...process.env, CHATSUPI_PACKAGED_EXE: executable },
   })
   if (result.status !== 0) throw new Error('安装后集成测试失败')
-  console.log('NSIS 安装及安装目录内运行验证通过')
 } catch (error) {
   failure = error
 }
 if (existsSync(uninstaller)) {
   const uninstall = spawnSync(uninstaller, ['/S', `_?=${directory}`], { timeout: 120_000, windowsHide: true })
-  if (uninstall.status !== 0) throw new AggregateError([failure, new Error(`测试安装卸载失败，请手动清理 ${directory}`)])
+  if (uninstall.status !== 0 || existsSync(join(directory, 'ChatsuPi.exe'))) throw new AggregateError([failure, new Error(`测试安装卸载失败，请手动清理 ${directory}`)])
 }
 await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 if (failure) throw failure
+console.log('NSIS 安装、安装目录内运行及卸载验证通过')

@@ -18,7 +18,7 @@
 
 ## 快速开始
 
-目前请从源码启动。ChatsuPi 基于 Electron，不附带模型或 API Key。**首次聊天前，请先接入一个模型。**
+可以从源码启动，也可以登录 GitHub 下载 [Actions 测试包](doc/guides/running-and-testing.md#github-actions-打包)。测试包不是正式发行版。ChatsuPi 基于 Electron，不附带模型或 API Key。**首次聊天前，请先接入一个模型。**
 
 安装 [Node.js](https://nodejs.org/) 24.x（至少 24.19.0）和 [Bun](https://bun.sh/) 1.4.2。在仓库根目录运行：
 
@@ -73,7 +73,7 @@ bun run dev
 
 ## 平台与许可证
 
-已有 Windows x64 运行、打包和安装记录，相关安装包未签名。macOS 和 Linux 有打包配置，尚待实机验证。
+提供 Windows x64、macOS（Apple Silicon 和 Intel）及 Linux x86_64 打包流程。Windows 安装包未签名，macOS 应用没有 Developer ID 签名或 Apple 公证。各平台的自动验证范围见[运行与验证](doc/guides/running-and-testing.md#github-actions-打包)。
 
 ChatsuPi 的代码和自制素材统一采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.0-only`，仅第 3 版）。自制素材包括应用图标、界面插画、内置向导和[官方资源](examples/official/README.md#许可证)中的角色、场景、封面及配图。对于 AI 生成的图片，本项目仅在有权许可的范围内适用该协议。
 

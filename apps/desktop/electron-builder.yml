@@ -8,6 +8,9 @@ icon: build/icon.png
 files:
   - out/**/*
   - package.json
+extraResources:
+  - from: ../../LICENSE
+    to: LICENSE.ChatsuPi.txt
 asar: true
 asarUnpack:
   - '**/*.node'
@@ -28,6 +31,7 @@ mac:
   extendInfo:
     NSUserNotificationAlertStyle: alert
 linux:
+  executableName: chatsupi
   target:
     - AppImage
   category: Utility
