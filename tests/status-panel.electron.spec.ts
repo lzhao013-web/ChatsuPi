@@ -1307,7 +1307,8 @@ test('库里从零生成和迭代，只在主动选择时发送已保存角色�
   await openSession(page, '面板会话')
   await chooseStyle('馆长的批注')
   await openInitialStatus('馆长的批注')
-  await expect(page.frameLocator('iframe[title="馆长的批注"]').getByText('馆长的批注', { exact: true })).toBeVisible()
+  const initial = page.getByRole('region', { name: '初始状态面板', exact: true })
+  await expect(initial.frameLocator('iframe[title="馆长的批注"]').getByText('馆长的批注', { exact: true })).toBeVisible()
   expect((await load()).statusPanel?.design).toMatchObject({ fields: sample.fields, html: revised.html })
 })
 

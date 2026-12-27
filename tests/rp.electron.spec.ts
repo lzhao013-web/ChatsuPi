@@ -716,6 +716,7 @@ test('预设选择共享角色，新建实体保留引用并检查共享开场�
   await page.reload()
   await page.getByRole('button', { name: '预设库', exact: true }).click()
   await page.getByRole('button', { name: '编辑预设：1v1 RP' }).click()
+  await page.getByRole('button', { name: '配置角色设定', exact: true }).click()
   await page.getByLabel('设定来源').selectOption({ label: '海桐' })
   await page.getByRole('button', { name: '保存预设', exact: true }).click()
   await expect(page.getByRole('heading', { name: '管理全局预设' })).toBeVisible()
@@ -808,7 +809,7 @@ test('会话宏快捷面板捕获字数、提示缺值，保存后只改变本�
 
 test('自定义模板界面提示缺失变量，用户关闭模板后保留原文并恢复请求', async () => {
   const { id } = await setupRP()
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: /测试角色/ }).first().click()
+  await page.reload(); await openSession(page, 'RP 会话')
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await page.getByRole('button', { name: '添加会话资料' }).click()
   await page.getByLabel('条目名称').fill('模板资料'); await page.getByLabel('自定义正文').fill('{{unknown}}')
@@ -830,7 +831,7 @@ test('自定义模板界面提示缺失变量，用户关闭模板后保留原�
 test('上下文侧栏吸顶、分别恢复条、编辑对照、快捷变量插入、校验反馈与放大预览弹窗', async () => {
   await setupRP()
   await page.reload()
-  await page.getByRole('navigation').getByRole('button', { name: /测试角色/ }).first().click()
+  await openSession(page, 'RP 会话')
   await page.getByRole('button', { name: '上下文', exact: true }).click()
 
   const panel = page.getByRole('complementary', { name: '会话上下文', exact: true })

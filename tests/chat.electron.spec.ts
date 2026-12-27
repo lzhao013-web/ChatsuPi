@@ -886,6 +886,7 @@ test('持续场景：从主页选择阵容，独立装配只影响场景中的�
 })
 
 test('多人场景：直接选人建立场景，默认阵容与本场成员独立', async () => {
+  await configureModel(page, connection())
   const ids: string[] = []
   for (const name of ['岑', '乔', '游', '叶', '简']) {
     const result = await command({ type: 'entity.create', name, presetId: null })
@@ -912,7 +913,7 @@ test('多人场景：直接选人建立场景，默认阵容与本场成员独�
   await page.getByRole('tab', { name: '基本信息' }).click()
   await page.getByLabel('场景名称',{exact:true}).fill('编辑部')
   await page.getByLabel('公共背景',{exact:true}).fill('今日议题：核实河水水位。')
-  await page.getByRole('button',{name:'开始聊天'}).click()
+  await page.getByRole('dialog').getByRole('button', { name: '开始聊天', exact: true }).click()
   await expect(page.getByText('下一位：乔',{exact:true})).toBeVisible()
   const state=await load(), group=state.scenes[0], first=state.sessions[0]
   expect(group.memberIds).toEqual([ids[1],ids[0]])
@@ -1288,7 +1289,8 @@ test('多人场景：邀请保留原历史，按作者编译、重试和轮流�
 test('完整界面：创建助手、多资料、模型设置、发送和编辑消息', async () => {
   const { global } = await load()
   await command({ type: 'global.save', config: { ...global, chatPreferences: { ...global.chatPreferences, autoSessionTitle: false } } })
-  await page.getByRole('button', { name: '空白实体', exact: true }).click()
+  await page.reload()
+  await page.getByRole('navigation', { name: '实体和会话' }).getByRole('button', { name: '新建实体', exact: true }).click()
   await page.locator('[role="radio"][data-preset-id="assistant"]').click()
   await page.getByLabel('实体名称').fill('界面验收助手')
   await page.getByRole('button', { name: '创建实体与会话', exact: true }).click()
@@ -1913,7 +1915,7 @@ test('运行冻结、互斥、旧消息编辑保留、部分取消默认排除�
   await expect.poll(() => requests.length).toBe(2)
   await expect.poll(async () => (await load(a.id)).active.find((run) => run.runId === running.id)?.text).toBe('测试助手的回复')
   current = await session(a.id)
-  await expect(command({ type: 'send', sessionId: a.id, version: current.version, text: '不能重复发送' })).rejects.toThrow('活动运行')
+  await expect(command({ type: 'send', sessionId: a.id, version: current.version, text: '不能重复发送' })).rejects.toThrow('本会话已有活动发言或状态结算')
   await expect(command({ type: 'message.delete', sessionId: a.id, version: current.version, messageId: current.messages.at(-1)!.id })).rejects.toThrow('运行结束前')
   await expect(command({ type: 'session.delete', sessionId: a.id, version: current.version })).rejects.toThrow('停止运行')
   await command({ type: 'message.save', sessionId: a.id, version: current.version, messageId: current.messages[0].id, text: '运行期间编辑旧消息', role: 'user', enabled: true })
@@ -2087,7 +2089,7 @@ test('实体菜单与会话选中分层，运行中禁删且确认只删除目�
   await command({ type: 'stop', sessionId: a.id, runId }); await waitRun(a.id, runId)
   await expect(remove).toBeEnabled(); await page.keyboard.press('Escape')
   await expect(assistant.getByRole('status', { name: '有会话正在生成', exact: true })).toHaveCount(0)
-  await keptEntity.click(); await openEntityMenu(page, '技术助手')
+  await openSession(page, '保留会话'); await openEntityMenu(page, '技术助手')
   await expect(remove).toBeEnabled(); await expect(remove.locator('svg')).toHaveCount(1)
   await expect(assistant.locator('..')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   await expect(removeA).not.toBeVisible(); await expect(removeB).not.toBeVisible()
@@ -2131,7 +2133,7 @@ test('实体菜单与会话选中分层，运行中禁删且确认只删除目�
   const remaining = await load(keptSession.id)
   expect(remaining.entities.map((item) => item.id)).toEqual([remaining.guideEntityId, kept.id])
   expect(remaining.sessions.map((item) => item.id)).toEqual([keptSession.id])
-  await keptEntity.click()
+  await openSession(page, '保留会话')
   await openEntityMenu(page, keptName)
   await expect(keptRemove).toBeEnabled()
   await page.keyboard.press('Escape')
@@ -2274,7 +2276,23 @@ test('重试发送读取最新消息、资料和模型参数，不重复用户�
   expect(requests).toHaveLength(2)
 })
 
-for (const originalText of ['原来的回复正文', '']) test(`重新生成${originalText ? '已有回复' : '空正文回复'}原位等待与输出，不叠加旧内容`, async () => {
+test('空正文按失败处理，重试成功才追加助手消息', async () => {
+  const { session: a } = await setupAssistant()
+  replyText = ''
+  const failed = await sendAndWait(a.id, '请重试这个问题')
+  expect(failed.runs[0]).toMatchObject({ status: 'failed', error: '模型未输出正文。' })
+  expect(failed.session!.messages.map(message => message.author)).toEqual(['user'])
+  await page.reload(); await openSession(page, '会话 A')
+  await expect(page.getByRole('button', { name: '重新生成', exact: true })).toHaveCount(0)
+  replyText = '重试成功的答复'
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  await expect(page.getByTestId('chat-message')).toHaveCount(2)
+  expect((await session(a.id)).messages.map(message => message.text)).toEqual(['请重试这个问题', replyText])
+  expect(requests).toHaveLength(2)
+})
+
+test('重新生成已有回复原位等待与输出，不叠加旧内容', async () => {
+  const originalText = '原来的回复正文'
   const { session: a } = await setupAssistant()
   replyText = originalText
   const initial = await sendAndWait(a.id, '帮我看看这个项目'), target = initial.session!.messages.at(-1)!
@@ -2299,7 +2317,7 @@ for (const originalText of ['原来的回复正文', '']) test(`重新生成${or
   await expect(stream.locator('.markdown-body')).toHaveText('重新生成的新正文')
   await expect(owner.getByTestId('generation-status')).toHaveAttribute('data-phase', 'output')
   await expect(owner.locator('> .markdown-body')).toHaveCount(0)
-  if (originalText) await expect(owner).not.toContainText(originalText)
+  await expect(owner).not.toContainText(originalText)
   expect((await session(a.id)).messages.at(-1)).toEqual(target)
   await captureWindow(app, test.info().outputPath('regenerate-streaming.png'))
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 850))
@@ -2312,13 +2330,11 @@ for (const originalText of ['原来的回复正文', '']) test(`重新生成${or
   await expect(owner.locator('> .markdown-body')).toHaveText('重新生成的新正文')
   await expect(page.getByTestId('chat-message')).toHaveCount(2)
   expect((await session(a.id)).messages.at(-1)!.id).toBe(target.id)
-  if (originalText) {
-    await expect(owner.getByTestId('reply-versions')).toContainText('2 / 2')
-    await owner.getByRole('button', { name: '上一个回复版本', exact: true }).click()
-    await expect(owner.locator('> .markdown-body')).toHaveText(originalText)
-    await owner.getByRole('button', { name: '下一个回复版本', exact: true }).click()
-    await expect(owner.locator('> .markdown-body')).toHaveText('重新生成的新正文')
-  }
+  await expect(owner.getByTestId('reply-versions')).toContainText('2 / 2')
+  await owner.getByRole('button', { name: '上一个回复版本', exact: true }).click()
+  await expect(owner.locator('> .markdown-body')).toHaveText(originalText)
+  await owner.getByRole('button', { name: '下一个回复版本', exact: true }).click()
+  await expect(owner.locator('> .markdown-body')).toHaveText('重新生成的新正文')
 })
 
 for (const ending of ['cancelled', 'failed'] as const) test(`重新生成流式${ending === 'cancelled' ? '取消' : '失败'}恢复原回复，未采用的输出只留在生成记录`, async () => {
@@ -2369,7 +2385,7 @@ test('替换成功保留消息身份、位置和独立开关，锁定目标但�
   await expect(command({ type: 'message.move', sessionId: a.id, version: current.version, messageId: current.messages[0].id, direction: 'down' })).rejects.toThrow('替换目标')
   await expect(command({ type: 'message.insert', sessionId: a.id, version: current.version, role: 'user', text: '不能挤走目标' })).rejects.toThrow('聊天末尾')
   for (const intent of [{ type: 'generate' }, { type: 'regenerate', messageId: target.id }, { type: 'send', text: '重复发送' }, { type: 'retry', runId }] as RunIntent[]) {
-    await expect(startRun(a.id, intent)).rejects.toThrow('活动运行')
+    await expect(startRun(a.id, intent)).rejects.toThrow('本会话已有活动发言或状态结算')
   }
   await command({ type: 'message.save', sessionId: a.id, version: current.version, messageId: current.messages[0].id, text: '运行中编辑的旧问题', role: 'user', enabled: true })
   for (const response of held) response.end(packet('', 'stop') + 'data: [DONE]\n\n')
@@ -2467,7 +2483,11 @@ test('替换强退后旧回复与请求不丢失，中断运行不自动请求�
   await expect.poll(async () => (await load(a.id)).active[0]?.text).toBe('测试助手的回复')
   const before = (await load(a.id)).runs[0]
   const child = app.process(); const exited = new Promise<void>((done) => child.once('exit', () => done()))
-  expect(spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }).status).toBe(0)
+  if (process.platform === 'win32') {
+    expect(spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }).status).toBe(0)
+  } else {
+    expect(child.kill('SIGKILL')).toBe(true)
+  }
   await exited
   for (const response of held) response.destroy()
   mode = 'success'; await launch()
@@ -2486,7 +2506,7 @@ test('替换强退后旧回复与请求不丢失，中断运行不自动请求�
 
 test('输入区主按钮按正文和空白切换，点击与回车一致且生成中只能停止', async () => {
   const { session: a } = await setupAssistant()
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   const draft = page.getByRole('textbox', { name: '输入消息' })
   const generate = page.getByRole('button', { name: '生成回复', exact: true })
   const sendButton = page.getByRole('button', { name: '发送', exact: true })
@@ -2569,7 +2589,10 @@ test('发送键保存后立即生效，Enter 换行，组合键提交且不打�
   await expect(settings).toHaveCount(0)
   const hint = 'Ctrl/Cmd+Enter 提交，Enter 换行'
   await expect(draft).toHaveAccessibleDescription(hint)
-  await expect(page.getByRole('button', { name: '发送', exact: true })).toHaveAttribute('title', hint)
+  await page.getByRole('button', { name: '发送', exact: true }).hover()
+  const tooltip = page.getByRole('tooltip')
+  await expect(tooltip).toContainText('Enter 换行')
+  await expect(tooltip).toContainText(process.platform === 'darwin' ? '⌘↩' : 'Ctrl+Enter')
   await draft.press('Enter')
   await expect(draft).toHaveValue('第一行\n')
   await draft.fill('第一行\n第二行')
@@ -2842,7 +2865,7 @@ test('上下文预览从用量分析跳回折叠的早期消息，能继续用�
 test('重试和重新生成不提交草稿，预览排除替换目标，未保存编辑时禁止生成', async () => {
   const { session: a } = await setupAssistant()
   await sendAndWait(a.id, '已保存问题')
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   const draft = page.getByRole('textbox', { name: '输入消息' })
   await page.getByRole('button', { name: '生成回复', exact: true }).click()
   await expect(page.getByTestId('chat-message')).toHaveCount(3)
@@ -2942,7 +2965,11 @@ test('首个文本到达前取消不会创建空消息，替换的部分失败�
   const target = initial.session!.messages[0]
   mode = 'partial-failure'
   const failed = await waitRun(a.id, await startRun(a.id, { type: 'regenerate', messageId: target.id }))
-  expect(failed.runs[0]).toMatchObject({ status: 'failed', text: '测试助手的回复' })
+  const attempt = failed.runs[0]
+  expect(attempt).toMatchObject({ status: 'failed', text: '' })
+  expect(failed.runSteps.filter(step => step.runId === attempt.id)).toMatchObject([
+    { text: '测试助手的回复', toolCallIds: ['call-1'], toolTextOmitted: true },
+  ])
   expect(failed.session!.messages).toEqual(initial.session!.messages)
   expect(failed.session!.context).toEqual(initial.session!.context)
   expect(requests).toHaveLength(3)
@@ -3128,7 +3155,7 @@ test('锚点失效保留可编辑内容，发送前报错不落入新用户消�
   await expect(startRun(a.id, { type: 'send', text: '不可落库的输入' })).rejects.toThrow('位置失效')
   expect((await session(a.id)).messages).toEqual(invalid.session!.messages)
   expect((await load(a.id)).runs).toHaveLength(1); expect(requests).toHaveLength(1)
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   const usage = page.getByTestId('context-usage')
   const usageTrigger = usage.getByRole('button', { name: /估算不可用/ })
   await expect(usageTrigger).toHaveText('上下文')
@@ -3255,7 +3282,7 @@ test('后加模块纳入时选择位置，运行中更改自定义内容只影�
   const instance = { ...entity.instances[1], instanceId: randomUUID(), name: '后加定位资料', config: { ...entity.instances[1].config, text: 'LATER_POSITION' } }
   entity.instances.push(instance)
   await command({ type: 'entity.save', ...entity, confirmedRemovedIds: [], confirmedSessionIds: [] })
-  await page.reload(); await page.getByRole('navigation').getByRole('button', { name: '技术助手', exact: true }).click()
+  await page.reload(); await openSession(page, '会话 A')
   await page.getByRole('button', { name: '上下文', exact: true }).click()
   await page.getByText('模块参与', { exact: true }).click()
   await page.getByRole('button', { name: '未纳入 · 纳入当前会话' }).click()

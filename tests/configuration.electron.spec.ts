@@ -134,7 +134,7 @@ test('实体配置损坏只阻止打开所属会话，修复后恢复原消息�
   await expect(detail.getByText(/instances\.0\.instanceId/)).toBeVisible()
   await expect(page.getByLabel('输入消息')).toHaveCount(0)
   await captureWindow(app, test.info().outputPath('unavailable-entity.png'))
-  await nav.getByRole('button', { name: '健康实体', exact: true }).click()
+  await openSession(page, (await load(healthy.id)).session!.title)
   await page.getByLabel('输入消息').fill('继续当前对话')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByTestId('chat-message').filter({ hasText: '分层回复' })).toBeVisible()
@@ -327,7 +327,7 @@ test('不可用的模块不会阻止打开已有会话，停用后仍保留原�
 test('命令校验展示字段与中文原因，不暴露输入值或 Electron 包装', async () => {
   const before = await load(), secret = 'synthetic-private-key-'.repeat(200)
   const cases = [
-    { input: { type: 'send', sessionId: 'bad-session', version: 0, text: ' ' }, details: ['sessionId：无效UUID', 'version：', 'text：发送内容不能为空'] },
+    { input: { type: 'send', sessionId: 'bad-session', version: 0, text: ' ' }, details: ['sessionId：无效UUID', 'version：', '命令：发送内容不能为空'] },
     { input: { type: 'connection.key', key: secret }, details: ['connectionId：', 'key：', '4096'] },
     { input: { type: 'preset.save', id: null, revision: 0, content: { name: '非法', description: '', modules: [], workspaceDirectory: '/private-input-value' } }, details: ['content：', 'workspaceDirectory'] },
     { input: { type: 'global.save', config: { ...before.global, defaultModelProfileId: randomUUID() } }, details: ['config：默认模型配置不存在'] },

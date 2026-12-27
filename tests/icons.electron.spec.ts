@@ -17,14 +17,17 @@ test.beforeEach(async () => {
 })
 test.afterEach(async () => { await app.close(); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) })
 
-test('界面和页面使用新图标，窗口图标资源可解码且欢迎页图案一致', async () => {
+test('导航和页面使用应用图标，窗口图标与欢迎插图均可解码', async () => {
   const image = page.getByRole('img', { name: 'ChatsuPi 图标', exact: true })
   await expect(image).toBeVisible()
   const markSize = { width: 36, height: 36 }
   expect(await image.boundingBox()).toMatchObject(markSize)
   expect((await page.locator('.navigation-header').boundingBox())!.height).toBe(56)
   expect(await image.evaluate((element: HTMLImageElement) => ({ loaded: element.complete, width: element.naturalWidth, height: element.naturalHeight }))).toEqual({ loaded: true, width: 256, height: 256 })
-  await expect(page.locator('.welcome-icon')).toHaveAttribute('src', './app-icon.png')
+  await expect(image).toHaveAttribute('src', './app-icon.png')
+  const welcome = page.getByRole('region', { name: '快速上手' }).locator('img[src="./guide-welcome.svg"]')
+  await expect(welcome).toBeVisible()
+  await welcome.evaluate((element: HTMLImageElement) => element.decode())
   await expect(page).toHaveTitle('ChatsuPi')
   expect(await page.locator('link[rel="icon"]').getAttribute('href')).toBe('./app-icon.png')
   const native = await app.evaluate(({ app, BrowserWindow, nativeImage }) => {

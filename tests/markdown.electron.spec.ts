@@ -338,7 +338,11 @@ test('右键按选区、输入框、代码块和链接提供最小菜单', async
   expect(await menus.evaluate(m => m.roles())).toEqual(['cut', 'copy', 'paste'])
 
   const title = owner.getByRole('heading', { name: 'Markdown 回答', exact: true })
-  await title.click({ button: 'right' }) // 没有选区的普通正文不弹菜单。
+  await title.click({ button: 'right' })
+  await expect.poll(() => menus.evaluate(m => m.shown)).toEqual([
+    expect.arrayContaining(['复制消息', '编辑消息', '从上下文排除', '重新生成回复']),
+  ])
+  await menus.evaluate(m => m.shown.shift())
   const code = owner.locator('pre code')
   await code.click({ button: 'right', position: { x: 4, y: 5 } })
   await next(['复制代码'])

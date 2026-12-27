@@ -113,13 +113,13 @@ test('初始会话：场景中用键盘复制起点、调序和删除，主页�
   await page.keyboard.press('Escape')
 })
 
-// 只有需要验证模型引用不会随文件导出的用例才配置模型，其他用例从空配置开始。
-const configureExportModel = () => configureModel(page, {
+// 仅在检查模型引用或预览正式输入时配置模型，不发起请求。
+const configureDraftModel = () => configureModel(page, {
   provider: { kind: 'openai-compatible', modelId: 'draft', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'none' }, maxTokens: 512, temperature: null,
 })
 
 test('初始会话：单聊和场景分享全部起点，继续聊天不改变导出内容', async () => {
-  await configureExportModel()
+  await configureDraftModel()
   await createDefaultPersona(page)
   await configureRpOpening(page)
   const state = await start('rp'), entity = state.currentEntity!, session = state.session!
@@ -253,7 +253,7 @@ test('官方资源：离线浏览、刷新、取消与校验后分别导入实�
 })
 
 test('场景分享往返创建独立成员，素材损坏时回滚', async () => {
-  await configureExportModel()
+  await configureDraftModel()
   const state = await start('rp'), entity = state.currentEntity!
   const other = await command({ type: 'entity.create', name: '访客', presetId: null })
   if (other.kind !== 'entity') throw new Error('未创建成员')
@@ -313,7 +313,7 @@ function bookModule(...bookIds: string[]) {
 }
 
 test('配套资源随实体和场景跨库导入，参考录音需选择，冲突副本不影响本机绑定', async () => {
-  await configureExportModel()
+  await configureDraftModel()
   const sender = await start(), entity = sender.currentEntity!
   const book = { id: randomUUID(), name: '风土志', entries: [] }
   const style = { id: randomUUID(), name: '航海日志', html: '<panel-field ref="day"></panel-field>' }
@@ -725,6 +725,7 @@ test('首次使用没有预填人设，默认 RP 可直接创建空会话', asyn
   const initial = await load()
   expect(initial.global.personas).toEqual([])
   expect(initial.global.defaultUserPersonaId).toBeNull()
+  await page.getByRole('button', { name: '跳过引导', exact: true }).press('Enter')
   await page.getByRole('button', { name: '1v1 角色扮演', exact: true }).press('Enter')
   const dialog = page.getByRole('dialog', { name: '新建实体', exact: true })
   await dialog.getByLabel('实体名称', { exact: true }).fill('自建角色')
@@ -796,6 +797,7 @@ test('酒馆预设先预览再保存，从新建实体的逻辑输入检查角�
   expect(imported.modules.find((item) => item.moduleId === 'regex-processing')?.config.rules).toEqual([expect.objectContaining({ name: '擦除正文', pattern: '.+', enabled: true })])
   expect(JSON.stringify(imported.modules)).toContain('扩展文本')
   await createDefaultPersona(page)
+  await configureDraftModel()
   const state = await start(imported.id)
   const session = state.session!
   const persona = state.global.personas.find((item) => item.id === session.settings.userPersonaId)!
@@ -852,6 +854,7 @@ test('通用用途转换保留来源、多角色调度和包装，保存复制�
   const copied = await command({ type: 'preset.copy', id: imported.id, revision: imported.revision, name: '通用用途副本' })
   if (copied.kind !== 'preset') throw new Error('没有副本')
   expect((await readCatalog()).presets.find((item) => item.id === copied.id)?.importSource).toEqual(imported.importSource)
+  await configureDraftModel()
   const state = await start(imported.id)
   expect(JSON.stringify(state.currentEntity!)).not.toContain('NEVER_EXECUTE')
   const session = state.session!
@@ -1156,6 +1159,7 @@ test('实体设置共用模块列表和详情、独立模块选择器、基本�
   await fileToolsSwitch.click()
   await expect(fileToolsSwitch).not.toBeChecked()
   await character.click()
+  await dialog.locator('summary').filter({ hasText: /^开场白/ }).click()
   const opening = page.getByRole('textbox', { name: '开场白（可留空）', exact: true })
   await opening.fill('{{unknown}}')
   await returnModules.click()
@@ -1561,6 +1565,8 @@ test('窄窗口放大后模块目录只滚动搜索结果，筛选后从头显�
   await expect(tools).toBeInViewport({ ratio: 1 })
   await expect(picker.getByRole('button', { name: '返回模块装配' })).toBeInViewport({ ratio: 1 })
   await tools.click()
+  await expect(results.getByTestId('module-catalog-item').first().getByRole('button', { name: /^添加/ })).toBeInViewport({ ratio: 1 })
+  await search.fill('文件工具')
   await expect(results.getByRole('button', { name: '添加文件工具' })).toBeInViewport({ ratio: 1 })
   const fileRow = results.getByTestId('module-catalog-item').filter({ hasText: '文件工具' })
   const version = fileRow.getByText(/版本 \d.*只能添加一份/)

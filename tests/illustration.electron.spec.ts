@@ -58,7 +58,11 @@ test('手动与角色绘图共用预设，授权编辑、回复版本和指定�
   await mkdir(join(profile, 'state'))
   await writeFile(join(profile, 'state', 'opencode-go-catalog.json'), JSON.stringify([goCatalogEntry('step-5-preview')]))
   const env: Record<string,string | undefined> = { ...process.env, CHATSUPI_USER_DATA: profile, CHATSUPI_TEST_BACKGROUND: '1' }; delete env.ELECTRON_RUN_AS_NODE
-  const app = await electron.launch({ args: [resolve('apps/desktop')], env: Object.fromEntries(Object.entries(env).filter((e): e is [string,string] => e[1] !== undefined)) })
+  const executablePath = process.env.CHATSUPI_PACKAGED_EXE
+  const app = await electron.launch({
+    ...(executablePath ? { executablePath, args: [], cwd: profile } : { args: [resolve('apps/desktop')] }),
+    env: Object.fromEntries(Object.entries(env).filter((e): e is [string, string] => e[1] !== undefined)),
+  })
   try {
     const page = await app.firstWindow(), load = (id: string | null = null) => page.evaluate(id => window.chatsupiChat.load(id), id), command = (c: ChatCommand) => page.evaluate(c => window.chatsupiChat.command(c),c)
     const chatModelId = await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: `http://127.0.0.1:${address.port}/v1`, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null, capabilities: { imageInput: true } })

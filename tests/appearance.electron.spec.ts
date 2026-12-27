@@ -567,6 +567,7 @@ test('空白实体复用素材，单聊独立配色与排版按项继承，常�
   await expect(button('实体侧卡')).toBeVisible()
   await button('打开导航').click()
   await openEntitySettings(page)
+  await button('设置分类').click()
   await appearance.click()
   const panel = page.getByRole('tabpanel', { name: '外观' })
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
@@ -817,6 +818,7 @@ test('无角色模块也能设置背景和头像，封面入口移除，图片�
   }
   await page.getByRole('button', { name: '打开导航', exact: true }).click()
   await openEntitySettings(page)
+  await page.getByRole('button', { name: '设置分类', exact: true }).click()
   await page.getByRole('tab', { name: '基本信息', exact: true }).click()
   await noCover()
   await captureWindow(app, test.info().outputPath('appearance-editor-480.png'))
@@ -914,7 +916,7 @@ test('旧预设不再编辑、显示或复制外观，保留已有实体头像�
   await expect(basic.getByRole('button', { name: /头像|图片/ })).toHaveCount(0)
   await captureWindow(app, test.info().outputPath('preset-basic-without-avatar.png'))
   await page.getByRole('button', { name: '返回预设列表', exact: true }).click()
-  await page.getByRole('button', { name: '关闭' }).click()
+  await page.getByRole('contentinfo').getByRole('button', { name: '关闭', exact: true }).click()
 
   const created = await create('来自旧预设', preset.id)
   expect(created.instances.map((item) => item.moduleId)).toEqual(preset.modules.map((item) => item.moduleId))

@@ -321,7 +321,7 @@ test('内置向导：资源入口保留草稿，默认联网和只读文件工�
 
 test('配置向导：创建只读助手、拒绝与执行、作用范围和结果入口', async () => {
   await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
-  await page.getByRole('button', { name: '问问 ChatsuPi 向导' }).click()
+  await page.reload(); await openSidebarGuide()
   const guide = (await load()).sessions[0].id
   expect((await load(guide)).tools.map(t => t.name)).toContain('set_entity_instruction')
   const run = async (id: string, name: string, args: object) => {
@@ -1574,6 +1574,14 @@ test('配置向导：给出图片地址时改为确认下载，不再要求手�
   const { entity } = await setup(); await page.reload(); await openSidebarGuide()
   const catalog = await load(), guide = catalog.sessions.find(s => s.entityId === catalog.guideEntityId)!.id
   const remote = 'https://example.invalid/avatar.png'
+  // 在本用例独立的主进程拦截解析：拒绝时不应查域名，确认后也不访问外网。
+  const lookups = await app.evaluateHandle(() => {
+    const hosts: string[] = []
+    const dns = process.getBuiltinModule('node:dns/promises')
+    dns.lookup = async (host: string) => { hosts.push(host); throw new Error('合成的域名解析失败') }
+    process.getBuiltinModule('node:module').syncBuiltinESMExports()
+    return hosts
+  })
   const avatar = (imageUrl: string) => ({ target: entity.id, imageField: 'avatar', imageUrl })
   const request = async () => {
     planSetting(avatar(remote), 'update_entity_profile')
@@ -1589,8 +1597,11 @@ test('配置向导：给出图片地址时改为确认下载，不再要求手�
   await command({ ...approve, decision: 'deny' }); await finish(guide, run)
   expect((await load()).entities.find(e => e.id === entity.id)?.appearance?.avatar).toBeFalsy()
   const second = (await request()).runId
+  await expect(card).toBeVisible()
+  expect(await lookups.jsonValue()).toEqual([])
   await page.getByRole('button', { name: '下载并预览' }).click()
-  expect((await finish(guide, second)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('网络请求失败') })
+  expect((await finish(guide, second)).toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('无法解析目标网站域名') })
+  expect(await lookups.jsonValue()).toEqual([new URL(remote).hostname])
   const blocked = await proposeSetting(guide, avatar(`${endpoint}/avatar.png`), 'update_entity_profile')
   const refused = await finish(guide, blocked)
   expect(refused.toolCalls.at(-1)).toMatchObject({ status: 'failed', result: expect.stringContaining('公共 HTTP(S) 地址') })
@@ -1891,6 +1902,7 @@ test('场景成员管理：可选通用实体，只能邀请到本场景，其�
   await page.getByRole('region', { name: '场景主页' }).getByRole('button', { name: '场景设置' }).click()
   await page.getByRole('button', { name: '编辑成员：星遥' }).click()
   await page.getByRole('button', { name: '单独配置成员模块' }).click()
+  await page.getByRole('button', { name: '配置场景成员与会话管理', exact: true }).click()
   const scope = page.getByRole('combobox', { name: '可邀请范围', exact: true })
   await expect(scope).toHaveValue('roster')
   await scope.selectOption({ label: '本场景名册及通用实体' })
@@ -2976,8 +2988,8 @@ test('配置向导：可审批装配交互审稿面板，配置与会话动作�
   await edit(id, { type: 'module.include', instanceId: visualId })
   expect((await load(id)).visuals?.look).toEqual({})
   await page.reload(); await openSession(page, '工具验收会话')
-  const panel = page.getByRole('region', { name: '初始状态面板', exact: true }).frameLocator('iframe')
-  await panel.getByRole('button', { name: '开始逐段润色', exact: true }).click()
+  const panel = page.getByRole('region', { name: '初始状态面板', exact: true })
+  await panel.frameLocator('iframe').getByRole('button', { name: '开始逐段润色', exact: true }).click()
   await panel.getByText('最近动作 · 开始逐段润色', { exact: true }).click()
   await expect(panel.getByText('审稿阶段：讨论结构 → 逐段润色', { exact: false })).toBeVisible()
   const preview = await page.evaluate(async (id) => {
@@ -3481,7 +3493,7 @@ test('文件写入：预览后外部修改则保留磁盘版本，差异记录�
   const target = join(directory, 'note.txt')
   await writeFile(target, `正文旧版\n仅供本地审阅的相邻行 ${'x'.repeat(160)}\n`)
   toolNames = ['edit_file']; toolArgs = () => ({ path: 'note.txt', edits: [{ oldText: '正文旧版', newText: '正文新版' }] })
-  responsePlan = ['tool', 'answer']; await edit(id, { type: 'send', text: '修改 note.txt 的正文。' })
+  responsePlan = ['tool', 'answer']; await sendInChat('修改 note.txt 的正文。')
   const call = await waiting(id), card = page.getByTestId('tool-call')
   const diff = card.getByLabel('修改差异')
   await expect(diff).toContainText('仅供本地审阅的相邻行')
@@ -3599,7 +3611,9 @@ test('命令行：运行一次、按轮连续执行、独立工具仍须授权�
   await expect(recorded.locator('.tool-status')).toHaveText(/^退出码 3 · \d+ ms$/)
   expect(await readFile(audit, 'utf8')).toBe('--types\n--test 会话 目录\n--diff\n')
   toolNames = ['run_command']; batchSize = 1; toolArgs = () => ({ command: 'node check.cjs --fresh' }); responsePlan = ['tool', 'answer']
-  await edit(id, { type: 'regenerate', messageId: done.session!.messages.at(-1)!.id })
+  const reply = page.getByTestId('chat-message').last()
+  await reply.hover()
+  await reply.getByRole('button', { name: '重新生成', exact: true }).click()
   await expect(card.getByLabel('完整命令')).toHaveText('node check.cjs --fresh')
   const next = await waiting(id); await card.getByRole('button', { name: '拒绝', exact: true }).click()
   expect((await finish(id, next.runId)).toolCalls.at(-1)?.status).toBe('denied'); expect(await readFile(audit, 'utf8')).not.toContain('--fresh')
@@ -3614,7 +3628,7 @@ test('命令行：收回本轮授权并停止进程树，重试重新询问，�
   await writeFile(join(directory, 'parent.cjs'), "require('node:child_process').spawn(process.execPath, ['worker.cjs'], { stdio: 'inherit' })")
   await writeFile(join(directory, 'worker.cjs'), "require('node:fs').writeFileSync('worker.pid', String(process.pid)); setTimeout(() => {}, 30000)")
   toolArgs = () => ({ command: 'node parent.cjs' }); responsePlan = ['tool']
-  await edit(id, { type: 'send', text: '运行项目任务。' }); const pending = await waiting(id)
+  await sendInChat('运行项目任务。'); const pending = await waiting(id)
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 720)); await page.setViewportSize({ width: 480, height: 720 })
   const allow = page.getByRole('button', { name: '允许本轮命令' }); await allow.scrollIntoViewIfNeeded()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -3626,7 +3640,8 @@ test('命令行：收回本轮授权并停止进程树，重试重新询问，�
   const stopped = await finish(id, pending.runId); expect(stopped.runs[0].status).toBe('cancelled'); expect(stopped.toolCalls[0].status).toBe('unknown')
   await expect.poll(() => { try { process.kill(pid, 0); return 'alive' } catch (error) { return (error as NodeJS.ErrnoException).code } }).toBe('ESRCH')
   expect(stopped.toolGrants).toEqual([]); responsePlan = ['tool', 'answer']; toolArgs = () => ({ command: 'node --version' })
-  await edit(id, { type: 'retry', runId: pending.runId }); const retry = await waiting(id)
+  await page.getByRole('button', { name: '重试', exact: true }).click()
+  const retry = await waiting(id)
   await expect(page.getByRole('button', { name: '收回授权并停止' })).toHaveCount(0)
   await page.getByRole('button', { name: '拒绝', exact: true }).click()
   expect((await finish(id, retry.runId)).toolCalls.at(-1)?.status).toBe('denied')
@@ -3726,9 +3741,8 @@ test('助手短文、长文、代码与工具共享稳定阅读列，用户气�
         overflow: list.scrollWidth > list.clientWidth || document.documentElement.scrollWidth > innerWidth,
       }
     })
-    const limit = Math.min(sizes.available, 800)
     for (const card of sizes.assistants) {
-      expect(card.width).toBeCloseTo(limit, 0)
+      expect(card.width).toBeCloseTo(sizes.available, 0)
       expect(card.left).toBeCloseTo(sizes.left, 0)
       expect(card.background).toBe('rgba(0, 0, 0, 0)')
       expect(card.border).toBe('0px')
@@ -4819,6 +4833,8 @@ test('界面装配两个工具模块、独立纳入、逐项开关及批准调�
 })
 
 test('搜索服务双凭据加密保存与清除，不回传明文', async () => {
+  await configureModel(page, { provider: { kind: 'openai-compatible', baseUrl: endpoint, modelId: 'test-model', authMode: 'none' }, maxTokens: 256, temperature: null })
+  await page.reload()
   await page.getByRole('button', { name: '全局设置', exact: true }).click()
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
   const defaultConnection = settings.getByRole('button', { name: /新会话默认/ })
@@ -4949,17 +4965,18 @@ test('执行中断记录标为未知且不自动重放', async () => {
   expect((await load(id)).generation.resume?.issue).toContain('有工具结果未知')
 })
 
-test('运行中撤销本轮规则后，同批后续调用重新询问，已执行的记录不变', async () => {
+test('运行中撤销本轮规则后，同批后续调用重新询问，已批准的调用保留原授权', async () => {
   const { id } = await setup()
   await page.reload(); await openSession(page, '工具验收会话')
   batchSize = 3; toolNames = ['read_file', 'list_directory', 'read_file']
-  await edit(id, { type: 'send', text: '查阅、列目录再查阅' })
+  await sendInChat('查阅、列目录再查阅')
   const first = await waiting(id)
   await page.getByRole('button', { name: '本轮允许读取此文件', exact: true }).click()
   const list = await waiting(id)
   expect(list.name).toBe('list_directory')
   const before = await load(id), grant = before.toolGrants[0]
   expect(grant).toMatchObject({ duration: 'run', effect: 'allow' })
+  expect(before.toolCalls[0].authorization).toMatchObject({ source: 'granted', grant })
   await command({ type: 'tool.revoke', sessionId: id, grantId: grant.id })
   await expect(command({ type: 'tool.revoke', sessionId: id, grantId: grant.id })).rejects.toThrow('授权已失效')
   await command({ type: 'tool.approve', sessionId: id, runId: list.runId, callId: list.callId, approvalId: list.approval!.id, decision: 'once' })
@@ -4968,7 +4985,9 @@ test('运行中撤销本轮规则后，同批后续调用重新询问，已执�
   await page.getByRole('button', { name: '本轮拒绝此工具', exact: true }).click()
   const done = await finish(id, first.runId)
   expect(done.toolGrants).toEqual([])
-  expect(done.toolCalls[0]).toEqual(before.toolCalls[0])
+  // 同批先逐项审批再执行，撤销规则不追溯已批准的首次读取。
+  expect(done.toolCalls[0]).toMatchObject({ callId: first.callId, status: 'succeeded', result: expect.stringContaining('TOKEN_E2E_42') })
+  expect(done.toolCalls[0].authorization).toEqual(before.toolCalls[0].authorization)
   expect(done.toolCalls.at(-1)).toMatchObject({ status: 'denied', authorization: { grant: { effect: 'deny', duration: 'run' } } })
 })
 
@@ -5071,27 +5090,32 @@ test('网页读取按公网和内网分别授权，重启保留且可单独撤�
   await command({ type: 'search.key', provider: 'tavily', key: 'synthetic-test-key' })
   await page.reload(); await openSession(page, '工具验收会话')
 
-  const start = async (sessionId: string, name: string, args: object) => {
+  // 缺少快照的续读在工具内结束，不向真实网站发请求。错误表明调用已获准执行。
+  const webFetch = (url: string) => ({ url, offset: 1 })
+  const requestApproval = async (name: 'web_fetch' | 'web_search', args: object) => {
     toolNames = [name]; toolArgs = () => args; responsePlan = ['tool', 'answer']
+    await sendInChat('合成网络授权验收')
+    const call = await waiting(id)
+    expect(call.name).toBe(name)
+    return call
+  }
+  const readPage = async (url: string, sessionId = id) => {
+    toolNames = ['web_fetch']; toolArgs = () => webFetch(url); responsePlan = ['tool', 'answer']
     const result = await edit(sessionId, { type: 'send', text: '合成网络授权验收' })
     if (result.kind !== 'run') throw new Error('运行创建失败')
     return result.id
   }
-  // 缺少快照的续读在工具内结束，不向真实网站发请求。错误表明调用已获准执行。
-  const readPage = (url: string, sessionId = id) => start(sessionId, 'web_fetch', { url, offset: 1 })
   const callAfterFinish = async (sessionId: string, runId: string) => (await finish(sessionId, runId)).toolCalls.find((call) => call.runId === runId)
   const approvalButton = (name: string) => page.getByTestId('tool-call').getByRole('button', { name, exact: true })
   const allSites = '本会话允许读取所有公网网页'
 
-  const siteRun = await readPage('http://100.64.0.42:8080/tutorial')
-  await waiting(id)
+  const { runId: siteRun } = await requestApproval('web_fetch', webFetch('http://100.64.0.42:8080/tutorial'))
   await expect(approvalButton('允许这次调用')).toBeVisible()
   await approvalButton('本会话允许读取所有内网/本机网页').click()
   expect(await callAfterFinish(id, siteRun)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
   expect((await load(id)).toolGrants).toHaveLength(1)
 
-  const wideRun = await readPage('https://1.1.1.1/article')
-  await waiting(id)
+  const { runId: wideRun } = await requestApproval('web_fetch', webFetch('https://1.1.1.1/article'))
   await expect(page.getByText('读取公网网页，读取结果会发送给当前模型。', { exact: true })).toBeVisible()
   await approvalButton(allSites).click()
   expect(await callAfterFinish(id, wideRun)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
@@ -5104,9 +5128,8 @@ test('网页读取按公网和内网分别授权，重启保留且可单独撤�
   const local = await readPage('http://127.0.0.1/')
   expect(await callAfterFinish(id, local)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
 
-  const search = await start(id, 'web_search', { query: '合成搜索查询' })
-  const searchCall = await waiting(id)
-  expect(searchCall).toMatchObject({ runId: search, name: 'web_search' })
+  const searchCall = await requestApproval('web_search', { query: '合成搜索查询' })
+  const search = searchCall.runId
   await expect(approvalButton('允许这次调用')).toBeVisible()
   await expect(approvalButton(allSites)).toHaveCount(0)
   await expect(approvalButton('本会话允许搜索相同关键词')).toBeVisible()
@@ -5131,8 +5154,7 @@ test('网页读取按公网和内网分别授权，重启保留且可单独撤�
   await expect(dialog.getByTestId('tool-grant')).toHaveCount(1)
   await dialog.getByRole('button', { name: '关闭', exact: true }).click()
 
-  const finalRun = await readPage(thirdUrl)
-  expect((await waiting(id)).runId).toBe(finalRun)
+  const { runId: finalRun } = await requestApproval('web_fetch', webFetch(thirdUrl))
   await approvalButton('允许这次调用').click()
   expect(await callAfterFinish(id, finalRun)).toMatchObject({ status: 'failed', result: expect.stringContaining('续读需要') })
   expect((await load(id)).toolGrants).toHaveLength(1)
