@@ -67,7 +67,7 @@ export function ProviderModels({ state, config, outputs, storage, storageBlocked
   const setAddress = (baseUrl: string) => {
     if (baseUrl === connection?.baseUrl) return
     changeKey(selected, '')
-    updateConnection({ baseUrl, authMode: 'api-key', allowInsecureHttp: false, tokenizeWithService: undefined })
+    updateConnection({ baseUrl, allowInsecureHttp: false, tokenizeWithService: undefined })
   }
   const removeModel = (id: string) => change({
     ...config,

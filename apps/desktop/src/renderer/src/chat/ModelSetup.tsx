@@ -224,7 +224,7 @@ function SetupFields({ draft, path, signedIn, saved, edit, connect, saving, stor
   const updateConnection = (patch: Partial<GlobalConnection>) => edit({ connection: { ...connection, ...patch } })
   const clearKey = () => edit({ key: '' })
   const setAddress = (value: string) => {
-    if (value !== baseUrl) edit({ connection: { ...connection, baseUrl: value, authMode: 'api-key', allowInsecureHttp: false }, key: '' })
+    if (value !== baseUrl) edit({ connection: { ...connection, baseUrl: value, allowInsecureHttp: false }, key: '' })
   }
   const needsKey = usesConnectionKey(connection)
   const addressReady = kind !== 'openai-compatible' || !!baseUrl?.trim() && (!requiresHttpConsent(baseUrl) || connection.allowInsecureHttp)
