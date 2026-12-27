@@ -25,6 +25,7 @@ export function RemoveConnectionDialog({ config, connection, close, remove }: {
   </div>}>
     <p>删除连接「{connection.name || '未命名连接'}」{removedModels.length ? `及其全部 ${removedModels.length} 个模型配置` : ''}？</p>
     {removedModels.length > 0 && <ul className="delete-session-list" aria-label="一并删除的模型配置">{removedModels.map(m => <li key={m.id}>{m.name || m.modelId}</li>)}</ul>}
+    {removedModels.length > 0 && !remaining.models.length && <p>保存后将清空新会话默认模型，重新接入前仍可离线练习。</p>}
     {needsReplacement && <div className="delete-impact grid gap-2">
       {replacesDefault && <p>新会话默认模型需要更换。</p>}
       {affectedPresets.length > 0 && <p>以下绘图预设的画面描述模型也将改用所选模型：{affectedPresets.map(p => p.name).join('、')}。</p>}

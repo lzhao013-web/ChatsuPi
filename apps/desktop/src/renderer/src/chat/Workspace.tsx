@@ -18,8 +18,9 @@ import type { AppMenuAction } from '../../../shared/desktop'
 import { useChat } from './useChat'
 import { sessionReference } from './ConfigurationGuide'
 import { WorkspaceWelcome } from './WorkspaceWelcome'
+import { useModelSetupDraft } from './ModelSetup'
 import { GuideStart } from './GuideStart'
-import { isCoursePanel, openPracticeGuide } from './practice-guide'
+import { isCoursePanel, isPracticeEntity, openPracticeGuide } from './practice-guide'
 import { PracticeContext } from './PracticeControls'
 import { SessionTitleLabel, SessionTitleStatus } from './SessionTitleMotion'
 import { ContextPanel } from './ContextPanel'
@@ -66,6 +67,7 @@ export function Workspace() {
   const [notificationSessionId, setNotificationSessionId] = useState<string | null>(null)
   const [entityId, setEntityId] = useState<string | null>(null)
   const [homeGuideOpen, setHomeGuideOpen] = useState(false)
+  const setup = useModelSetupDraft(state)
   const [focusSessionId, setFocusSessionId] = useState<string>()
   const guideHeading = useRef<HTMLHeadingElement>(null)
   const [immersiveSession, setImmersiveSession] = useState<string | null>(null)
@@ -419,6 +421,8 @@ export function Workspace() {
   </div>, [activeDrawer, isHome, goHome])
   const navigationBrand = useMemo(() => renderBrand(true), [renderBrand])
   if (!state) return <main className="p-8" role="status">{error || '正在打开本地会话…'}</main>
+  const setupPractice = session && !session.scene && !state.global.models.length && (practicePanel || (entity && isPracticeEntity(entity)))
+    ? () => { setup.setPracticeId(session.id); goHome() } : undefined
   const editContext = (item: ContextItem) => {
     if (!session || state.selection !== 'session') return
     const entry = session.context.entries.find((entry) => entry.id === item.entryId)!
@@ -573,7 +577,7 @@ export function Workspace() {
             setAtBottom(nearBottom)
           }}>
             <PracticeContext.Provider value={practicePanel && !session.scene ? {
-              state, canSend, setEditor, followBottom, hasDraft: hasComposerContent,
+              state, canSend, setEditor, setupPractice, followBottom, hasDraft: hasComposerContent,
               openContext: () => { setImmersiveSession(null); setPortraitOpen(false); setContextOpen(true) },
             } : null}>
               <ConversationTimeline key={session.id} finding={findOpen}
@@ -586,7 +590,7 @@ export function Workspace() {
                 setInlineEditId, lockedMessage, setEditor, choose, follow, followBottom }} />
             </PracticeContext.Provider>
           </div>
-          <Composer {...{ state, actions, draftState, generation, setEditor, atBottom, scrollToBottom, follow }} editing={!!activeInlineEdit}
+          <Composer {...{ state, actions, draftState, generation, setEditor, setupPractice, atBottom, scrollToBottom, follow }} editing={!!activeInlineEdit}
             draftBudget={draftPreview?.budget} exitImmersive={immersive ? toggleImmersive : undefined}
             inputPreview={previewFromUsage ? inputPreview : undefined} />
           </section>
@@ -613,6 +617,7 @@ export function Workspace() {
         </> : owner ? <OwnerHome key={owner.id} {...{ state, owner, actions, activeBySession, choose, setEditor, error, previous }}
           start={memberIds => startSession(owner.id, memberIds)} /> :
           <WorkspaceWelcome
+            setup={setup}
             selected={unavailable}
             state={state}
             save={async command => {

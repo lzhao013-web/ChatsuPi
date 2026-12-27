@@ -79,7 +79,7 @@ export function FirstModel({ connection, choice, change, finish }: {
     {connection.kind !== 'opencode-go' && <button ref={toggle} type="button" className="text-button justify-self-start" onClick={toggleManual}>{manual ? '返回模型列表' : '手动添加模型'}</button>}
     <label className="check-label"><input type="checkbox" checked={choice.asDefault} onChange={event => change({ ...choice, asDefault: event.target.checked })} />设为新会话默认模型</label>
     <div className="setup-footer">
-      <p className="hint">保存后再选向导、操作练习或对话，不会自动发送消息。</p>
+      <p className="hint">保存后就可以开始聊天，不会自动发送消息。</p>
       <div className="home-actions">
         <Button size="lg" variant="quiet" disabled={!selected} onClick={() => selected && finish(selected, 'home')}>只保存配置</Button>
         <Button size="lg" className="setup-next" disabled={!selected} onClick={() => selected && finish(selected, 'choose')}>保存并继续<ArrowRight size={16} /></Button>

@@ -2,6 +2,7 @@ import type { ChatCommand, ChatResult, ChatState, Entity } from '@chatsupi/core/
 import { entityFileSchema, type EntityFile } from '@chatsupi/core/exchange'
 import { statusPanelModuleId, statusStyleEntry, type StatusPanel, type StatusPanelGroup } from '@chatsupi/core/status-panel'
 import rawPracticeEntity from '../../../../../../examples/entities/ChatsuPi操作向导.chatsupi.entity.json?raw'
+import { steps } from './practice-course'
 
 export const PRACTICE_ENTITY_NAME = 'ChatsuPi 操作向导'
 export const COURSE_PANEL_NAME = '课程导航'
@@ -16,8 +17,8 @@ function loadPracticeTemplate() {
   return { file, ...course }
 }
 
-// 上一版只改了说明文字。严格匹配整份原版设计，既不覆写进度，也不接管自定义面板。
-function previousCourse(current: string) {
+// 前两版只改了说明文字。严格匹配整份原版设计，既不覆写进度，也不接管自定义面板。
+function legacyCourse(current: string) {
   return current.replaceAll('在左侧「实体」下展开「操作练习」，找到这段会话', '在左侧「你的对话」里找到它')
     .replaceAll('请选择「AI 向导」。', '另一个「ChatsuPi 向导」负责这件事。')
     .replaceAll('选择接入方式或打开已有连接', '选已有连接或「添加连接」')
@@ -34,9 +35,20 @@ export function isCoursePanel(design: StatusPanel) {
   if (design.css !== style.css) return false
   if (!courseDesigns) {
     const current = JSON.stringify([style.html, group.fields, group.actions])
-    courseDesigns = new Set([current, previousCourse(current)])
+    const connect = steps.find(step => step.id === 'connect')!
+    const previous = current
+      .replaceAll(connect.result, '添加模型后点「保存全局设置」。回到这里，点输入框旁的「选择模型」或模型名，选中刚才添加的模型。')
+      .replaceAll(connect.help, '已有对应连接？展开「连接与凭据」，填入 API Key，点「保存凭据」。新连接按服务商说明选择接入方式，兼容接口还要填接口地址。保存连接后，从列表添加模型，或点「手动添加模型」填写供应商模型 ID。不要把密钥发进聊天。')
+      .replaceAll(connect.alternatives![0][1], '选择「ChatGPT 订阅」。点「保存并继续」，再点「登录 ChatGPT」，在浏览器里授权。回来后点「查看内置模型」，添加账户可用的模型。')
+    courseDesigns = new Set([current, previous, legacyCourse(previous)])
   }
   return courseDesigns.has(JSON.stringify([design.html, design.fields, design.actions]))
+}
+
+// 只有当前练习展示新版操作说明，历史快照和用户保存的面板保持原样。
+export function courseDisplay(design: StatusPanel): StatusPanel {
+  const { style } = loadPracticeTemplate()
+  return typeof style.html === 'string' && design.html !== style.html && isCoursePanel(design) ? { ...design, html: style.html } : design
 }
 
 function courseStyles(library: readonly StatusPanelGroup[]) {

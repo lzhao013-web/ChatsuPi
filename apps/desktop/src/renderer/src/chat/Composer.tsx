@@ -32,6 +32,7 @@ interface Props {
   draftState: ReturnType<typeof useComposerDraft>
   generation: GenerationControls
   setEditor: (editor: Editor) => void
+  setupPractice?: () => void
   editing: boolean
   atBottom: boolean
   scrollToBottom: (smooth: boolean) => void
@@ -41,7 +42,7 @@ interface Props {
   exitImmersive?: () => void
 }
 
-export function Composer({ state, actions, draftState, generation, setEditor, editing, atBottom, scrollToBottom, follow, inputPreview, exitImmersive, draftBudget }: Props) {
+export function Composer({ state, actions, draftState, generation, setEditor, setupPractice, editing, atBottom, scrollToBottom, follow, inputPreview, exitImmersive, draftBudget }: Props) {
   const { session, sceneTurn } = state
   const { busy, execute, send, setError, patchSessionSettings, sceneNotices } = actions
   const { active, phase, generationBlocked, canSend, canConnect, statusPending, statusFailed, modelChoosesSpeaker } = generation
@@ -209,8 +210,8 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
           blockerId={modelBlockerId} state={state} openSettings={setEditor}
           switchModel={!memberModel && !busy && !generationBlocked && !active && !statusPending ? updateSessionModel : undefined}
           resetThinking={() => updateSessionThinking(undefined, memberModel ?? session.settings.modelProfileId)}
-          openModelSettings={() => setEditor({ kind: 'global', showModelConnection: true,
-            initialConnectionId: state.global.models.find(m => m.id === (memberModel ?? session.settings.modelProfileId))?.connectionId })} />
+          openModelSettings={setupPractice ?? (() => setEditor({ kind: 'global', showModelConnection: true,
+            initialConnectionId: state.global.models.find(m => m.id === (memberModel ?? session.settings.modelProfileId))?.connectionId }))} />
       </div>
       {session.scene && <SceneSpeakerPicker key={session.id} scene={session.scene} entities={state.entities} activeId={active?.speakerId} activity={sceneTurn} modelChooses={modelChoosesSpeaker} disabled={busy || generationBlocked} choose={speakerId => {
         const current = modelChoosesSpeaker && !session.scene!.speakerPinned ? null : session.scene!.nextSpeakerId
@@ -220,7 +221,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, ed
       <div className="composer-actions">
         {!exitImmersive && memberModel && scene && <button type="button" className="composer-choice" onClick={() => setEditor({ kind: 'scene-settings', scene, memberId: session.entityId, focus: 'model' })}
           title="修改此成员在本场景中的发言模型" aria-haspopup="dialog"><span className="truncate">{session.scene?.names[session.entityId]} · {state.global.models.find(m => m.id === memberModel)?.name}</span><ArrowUpRight size={13} aria-hidden="true" /></button>}
-        {!exitImmersive && !memberModel && !state.global.models.length && <button type="button" className="composer-choice" onClick={() => setEditor({ kind: 'global', initialPage: 'models' })}>配置模型</button>}
+        {!exitImmersive && !memberModel && !state.global.models.length && <button type="button" className="composer-choice" onClick={setupPractice ?? (() => setEditor({ kind: 'global', initialPage: 'models' }))}>配置模型</button>}
         {!exitImmersive && !memberModel && state.global.models.length > 0 && <ComposerModelPicker key={session.id} openSettings={() => setEditor({ kind: 'session-settings', page: 'basic', focus: 'model' })} config={state.global} showToolNotice={state.toolGrants.length > 0 || state.toolGroups.some(group => group.enabled && !group.otherVersion)} modelProfileId={session.settings.modelProfileId}
           sessionThinkingLevels={session.settings.thinkingLevels}
           modelThinking={state.modelThinking} thinking={state.sessionThinking} busy={busy} locked={generationBlocked || !!active || statusPending}

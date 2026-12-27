@@ -1,7 +1,19 @@
 import { randomUUID } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { globalConfigurationSchema } from '@chatsupi/core/configuration'
-import { configuredModels, onboardingStatus } from './model-readiness'
+import { configuredModels, emptyModelsIssue, onboardingStatus } from './model-readiness'
+
+it('离线会话不阻止清空模型，仍有会话、场景、成员或绘图引用时先解除引用', () => {
+  const session = { kind: 'direct' as const, sceneId: 'owner', memberIds: ['owner'], contextOwnerIds: ['owner'], id: 'chat', entityId: 'owner', title: '练习', version: 1, modelProfileId: '', lastOpenedAt: null }
+  const scene = { id: 'scene', name: '场景甲', background: '', memberIds: ['owner'], revision: 1 }
+  const state = { sessions: [session], scenes: [scene] }
+  expect(emptyModelsIssue(state, {})).toBeUndefined()
+  expect(emptyModelsIssue({ ...state, sessions: [{ ...session, modelProfileId: 'in-use' }] }, {})).toContain('会话')
+  for (const options of [{ modelProfileId: 'in-use' }, { members: { owner: { modelProfileId: 'in-use' } } }]) {
+    expect(emptyModelsIssue({ ...state, scenes: [{ ...scene, options }] }, {})).toContain('场景甲')
+  }
+  expect(emptyModelsIssue(state, { imagePresets: [{ id: randomUUID(), name: '插画描述', service: 'openai', model: 'gpt-image-1.5', draftModelProfileId: randomUUID() }] })).toContain('插画描述')
+})
 
 it('区分未接入、缺模型、缺凭据与有其他可用模型，不代替用户改选默认模型', () => {
   const config = globalConfigurationSchema.parse({ schemaVersion: 1, revision: 1, chatPreferences: {},

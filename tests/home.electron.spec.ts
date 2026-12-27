@@ -94,7 +94,10 @@ test('主页快速上手跟随配置状态联动，支持收起持久化、起�
     await page.reload()
     await expect(page.getByRole('button', { name: '尚未配置模型 · 去设置 →', exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: '入门指引', exact: true }).click()
-    await expect(page.getByRole('region', { name: '快速上手', exact: true }).getByRole('button', { name: '已就绪', exact: true })).toBeVisible()
+    const reopened = page.getByRole('region', { name: '快速上手', exact: true })
+    await expect(reopened.getByRole('button', { name: '已就绪', exact: true })).toBeVisible()
+    await expect(reopened.getByRole('button', { name: '开始聊天', exact: true })).toBeVisible()
+    await captureWindow(app, test.info().outputPath('home-connected.png'))
 
     // 起点磁贴预选对应来源，未修改按 Esc 直接关闭不弹放弃确认框
     const tiles = page.getByRole('region', { name: '创建实体起点', exact: true })
@@ -392,7 +395,17 @@ test('从主页进入模型配置和新建实体，表单与弹窗操作保持�
   }
 })
 
-test('主页一键开启 ChatsuPi 操作向导练习课并绑定课程导航面板，重复开启复用原会话', async () => {
+async function openOptionalPractice(page: Page) {
+  const setup = page.getByRole('region', { name: '快速上手', exact: true })
+  const practice = setup.getByRole('button', { name: '操作练习（可选）' })
+  const help = setup.getByText('接入帮助', { exact: true })
+  await expect(help).toBeVisible()
+  await expect(practice).toBeHidden()
+  await help.press('Enter')
+  await practice.press('Enter')
+}
+
+test('从接入帮助打开可选的操作练习并绑定课程导航面板，重复开启复用原会话', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-home-practice-'))
   let app: ElectronApplication | undefined
   try {
@@ -400,7 +413,7 @@ test('主页一键开启 ChatsuPi 操作向导练习课并绑定课程导航面�
     app = launched.app
     const { page } = launched
 
-    await page.getByRole('region', { name: '快速上手', exact: true }).getByRole('button', { name: '先做操作练习', exact: true }).click()
+    await openOptionalPractice(page)
 
     await expect(page.getByRole('heading', { name: '对话 1', exact: true })).toBeVisible()
     await expect(page.getByTestId('chat-message').first()).toContainText('看课不需要发送消息')
@@ -411,8 +424,7 @@ test('主页一键开启 ChatsuPi 操作向导练习课并绑定课程导航面�
     await button('我找到了').press('Enter')
     await expect(button('完成这一步')).toBeDisabled()
     await button('配置模型').click()
-    const settings = page.getByRole('dialog', { name: '全局设置' })
-    await expect(settings.getByRole('button', { name: '模型配置', exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('list', { name: '接入进度' })).toBeVisible()
     await page.keyboard.press('Escape')
     await button('先学创建助手').click()
     await button('新建实体').click()
@@ -596,7 +608,7 @@ test('首次接入可跳过，手动添加的 Anthropic 不抢占入口或已存
     expect(await page.locator('.home-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await guide.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
     await captureWindow(app, test.info().outputPath('first-connect-narrow-dark.png'))
-    await guide.getByRole('button', { name: '先做操作练习' }).press('Enter')
+    await openOptionalPractice(page)
     const settings = page.getByRole('dialog', { name: '全局设置' })
     const button = (name: string) => settings.getByRole('button', { name, exact: true })
     await expect(page.getByRole('button', { name: '未选择模型', exact: true })).toBeVisible()
@@ -604,6 +616,13 @@ test('首次接入可跳过，手动添加的 Anthropic 不抢占入口或已存
     expect(before.global.connections).toEqual([])
     expect(before.sessions[0].modelProfileId).toBe('')
     await page.getByRole('button', { name: '配置模型', exact: true }).click()
+    await expect(guide.getByRole('list', { name: '接入进度' })).toBeVisible()
+    expect(await page.locator('.home-scroll').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await guide.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
+    await captureWindow(app, test.info().outputPath('practice-setup-narrow.png'))
+    await guide.getByRole('button', { name: '返回练习', exact: true }).click()
+    await expect(page.getByRole('button', { name: '配置模型', exact: true })).toBeVisible()
+    await page.keyboard.press('ControlOrMeta+,')
     await button('API 服务商').press('Enter')
     await button('Anthropic').press('Enter')
     await button('手动添加模型').click()
@@ -683,6 +702,125 @@ async function chooseCatalogModel(page: Page) {
   return { setup, button }
 }
 
+test('先练习再接入复用三步向导，明确选择后才给原练习设置模型，保留进度和草稿', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-practice-setup-'))
+  const { app, page } = await launchApp(profile)
+  try {
+    await page.evaluate(async () => {
+      const { global: config } = await window.chatsupiChat.load(null)
+      config.chatPreferences.downloadTokenizers = false
+      await window.chatsupiChat.command({ type: 'global.save', config })
+    })
+    await page.reload()
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const load = () => page.evaluate(() => window.chatsupiChat.load(null))
+    await openOptionalPractice(page)
+    const course = page.frameLocator('iframe[title="课程导航"]')
+    await course.getByRole('button', { name: '我找到了' }).press('Enter')
+    const configure = course.getByRole('button', { name: '配置模型' })
+    await expect(configure).toBeVisible()
+    const input = page.getByLabel('输入消息', { exact: true })
+    await input.fill('回来再发送')
+    const [practice] = (await load()).sessions
+    await button('ChatsuPi').click()
+    await button('去配置').click()
+    await expect(page.getByRole('list', { name: '接入进度' })).toBeVisible()
+    await button('返回练习').press('Enter')
+    await expect(input).toHaveValue('回来再发送')
+    await configure.click()
+    const { setup, button: action } = await chooseCatalogModel(page)
+    await setup.getByRole('checkbox', { name: '设为新会话默认模型' }).uncheck()
+    await action('保存并继续').press('Enter')
+    await expect(action('使用此模型继续练习')).toBeVisible()
+    await setup.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
+    await captureWindow(app, test.info().outputPath('practice-continue.png'))
+    const snapshot = await load()
+    expect(snapshot.global.defaultModelProfileId).toBe('')
+    expect(snapshot.sessions).toEqual([expect.objectContaining({ id: practice.id, modelProfileId: '' })])
+    await action('使用此模型继续练习').press('Enter')
+    await expect(course.getByRole('heading', { name: '选好聊天用的模型' })).toBeVisible()
+    await expect(course.getByRole('button', { name: '完成这一步' })).toBeEnabled()
+    await expect(input).toHaveValue('回来再发送')
+    await expect(page.getByTestId('chat-message')).toHaveCount(1)
+    expect((await load()).sessions).toEqual([expect.objectContaining({ id: practice.id, modelProfileId: snapshot.global.models[0].id })])
+  } finally {
+    await app.close(); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('密钥环不可用时阻止保存和登录，复检及快捷键不留下空连接，免密仍可用', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-keyring-'))
+  const { app, page } = await launchApp(profile)
+  try {
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const load = () => page.evaluate(() => window.chatsupiChat.load(null))
+    const before = (await load()).global
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await button('API 服务商').click()
+    await button('Anthropic').click()
+    const key = page.getByLabel('API Key', { exact: true })
+    await key.fill('synthetic-keyring-check')
+    const save = button('保存并获取模型')
+    // 系统支持加密时，模拟填写期间密钥环失效，验证提交前的复检。
+    const available = await page.evaluate(() => window.chatsupiChat.credentialStorage()) === null
+    const ring = await app.evaluateHandle(({ safeStorage }) => {
+      const original = safeStorage.isEncryptionAvailable
+      return { lock: () => { safeStorage.isEncryptionAvailable = () => false }, restore: () => { safeStorage.isEncryptionAvailable = original } }
+    })
+    if (available) {
+      await expect(save).toBeEnabled()
+      await ring.evaluate(mock => mock.lock())
+      await save.press('Enter')
+    }
+    await expect(button('重新检测')).toBeVisible()
+    await expect(save).toBeDisabled()
+    await button('重新检测').press('Enter')
+    await expect(button('重新检测')).toBeVisible()
+    await expect(save).toBeDisabled()
+    await expect(key).toHaveValue('synthetic-keyring-check')
+    await captureWindow(app, test.info().outputPath('storage-blocked.png'))
+    await button('上一步').click()
+    await button('ChatGPT 订阅').click()
+    await expect(button('重新检测')).toBeVisible()
+    await expect(button('保存并登录 ChatGPT')).toBeDisabled()
+    await button('上一步').click()
+    await button('API 服务商').click()
+    await button('Anthropic').click()
+    await expect(button('重新检测')).toBeVisible()
+    await expect(save).toBeDisabled()
+    expect((await load()).global).toEqual(before)
+    await button('全局设置').click()
+    const settings = page.getByRole('dialog', { name: '全局设置' })
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+    await page.setViewportSize({ width: 480, height: 640 })
+    await settings.getByRole('button', { name: '本地模型' }).click()
+    const field = settings.getByLabel('API Key', { exact: true })
+    await field.fill('synthetic-blocked-key')
+    await expect(settings.getByRole('button', { name: '重新检测' })).toBeVisible()
+    await expect(settings.getByRole('button', { name: '保存并获取模型' })).toBeDisabled()
+    await field.press('ControlOrMeta+s')
+    await captureWindow(app, test.info().outputPath('storage-settings-narrow.png'))
+    expect((await load()).global).toEqual(before)
+    await field.fill('')
+    await expect(button('保存并继续')).toBeDisabled()
+    await settings.getByLabel('此接口不需要 API Key').check()
+    await expect(settings.getByRole('button', { name: '保存并获取模型' })).toBeEnabled()
+    await settings.getByLabel('此接口不需要 API Key').press('ControlOrMeta+s')
+    await expect(settings.getByText('全局设置已保存')).toBeVisible()
+    expect((await load()).global.connections).toEqual([expect.objectContaining({ authMode: 'none' })])
+    if (available) {
+      await page.keyboard.press('Escape')
+      await expect(settings).toHaveCount(0)
+      await ring.evaluate(mock => mock.restore())
+      await button('重新检测').press('Enter')
+      await expect(save).toBeEnabled()
+      await expect(key).toHaveValue('synthetic-keyring-check')
+    }
+  } finally {
+    await app.close(); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
 test('首次接入没有基础助手预设时仍可选练习，也可直接回到主页', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-no-assistant-'))
   const { app, page } = await launchApp(profile)
@@ -695,8 +833,12 @@ test('首次接入没有基础助手预设时仍可选练习，也可直接回�
     await page.reload()
     const { button } = await chooseCatalogModel(page)
     await button('保存并继续').press('Enter')
-    await expect(button('开始操作练习')).toBeVisible()
-    await expect(button('开始日常对话')).toHaveCount(0)
+    await expect(button('创建实体')).toBeVisible()
+    await expect(button('开始聊天')).toHaveCount(0)
+    await expect(button('操作练习（可选）')).toBeVisible()
+    await button('创建实体').click()
+    await expect(page.getByRole('dialog', { name: '新建实体' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await button('回到主页').press('Enter')
     await expect(page.getByRole('heading', { name: '你的对话，由你组合' })).toBeVisible()
     const { global, sessions } = await page.evaluate(() => window.chatsupiChat.load(null))
@@ -725,13 +867,14 @@ test('首次接入后从起点进入操作练习，不设默认也能用刚保�
     const { setup, button } = await chooseCatalogModel(page)
     await setup.getByRole('checkbox', { name: '设为新会话默认模型' }).uncheck()
     await button('保存并继续').press('Enter')
-    await expect(setup.getByRole('heading', { name: '想从哪里开始？' })).toBeFocused()
+    await expect(setup.getByRole('heading', { name: '模型配置已保存' })).toBeFocused()
     const scroll = page.locator('.home-scroll')
     expect(await scroll.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollTop === 0)).toBe(true)
     await page.keyboard.press('Tab')
-    await expect(button('和 AI 向导聊聊')).toBeFocused()
-    await page.keyboard.press('Tab')
-    await expect(button('开始操作练习')).toBeFocused()
+    await expect(button('开始聊天')).toBeFocused()
+    await expect(button('开始聊天')).toBeInViewport()
+    await page.mouse.move(0, 0)
+    await expect(setup.getByRole('group', { name: '入门帮助' }).getByRole('button', { name: '操作练习（可选）' })).toBeVisible()
     await captureWindow(app, test.info().outputPath('first-steps-narrow.png'))
     const { global, sessions } = await page.evaluate(() => window.chatsupiChat.load(null))
     expect(sessions).toEqual([])
@@ -745,8 +888,8 @@ test('首次接入后从起点进入操作练习，不设默认也能用刚保�
     await create.getByRole('button', { name: '取消' }).click()
     await button('回到主页').focus()
     await expect(button('回到主页')).toBeInViewport()
-    expect(await scroll.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
-    await button('开始操作练习').press('Enter')
+    expect(await scroll.evaluate(el => el.scrollHeight <= el.clientHeight || el.scrollTop > 0)).toBe(true)
+    await button('操作练习（可选）').press('Enter')
     await expect(page.getByRole('heading', { name: '课程导航' })).toBeVisible()
     const after = await page.evaluate(() => window.chatsupiChat.load(null))
     expect(after.global.defaultModelProfileId).toBe('')
@@ -785,7 +928,8 @@ test('跳过引导后从主页设置接入模型，可选择进入 AI 向导', a
     await settings.getByRole('checkbox', { name: '设为新会话默认模型' }).uncheck()
     await button('保存并选择起点').click()
     const steps = page.getByRole('region', { name: '快速上手' })
-    await expect(steps.getByRole('heading', { name: '想从哪里开始？' })).toBeFocused()
+    await expect(steps.getByRole('heading', { name: '模型配置已保存' })).toBeFocused()
+    await expect(steps.getByRole('button').first()).toHaveAccessibleName('开始聊天')
     await steps.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
     await captureWindow(app, test.info().outputPath('first-steps-wallpaper.png'))
     await steps.getByRole('button', { name: '和 AI 向导聊聊' }).press('Enter')
@@ -802,7 +946,7 @@ test('跳过引导后从主页设置接入模型，可选择进入 AI 向导', a
   }
 })
 
-test('首次接入本地模型不预置连接，选择日常对话后开聊，认证错误可定位并重试', async () => {
+test('首次接入本地模型不预置连接，首选开始聊天且不自动发送，认证错误可定位并重试', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'chatsupi-first-chat-'))
   let app: ElectronApplication | undefined
   let reject = true, attempts = 0, lists = 0
@@ -836,7 +980,8 @@ test('首次接入本地模型不预置连接，选择日常对话后开聊，�
     const button = (name: string) => guide.getByRole('button', { name, exact: true })
     await expect(button('本地模型')).toBeVisible()
     await expect(guide.getByLabel('API Key', { exact: true })).toHaveCount(0)
-    await expect(button('先做操作练习')).toBeVisible()
+    await expect(guide.getByRole('button', { name: /练习|创建实体/ })).toHaveCount(0)
+    await expect(guide.getByText('接入帮助', { exact: true })).toBeVisible()
     await expect(page.getByRole('dialog', { name: '全局设置' })).toHaveCount(0)
     await guide.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
     await captureWindow(app, test.info().outputPath('first-connect.png'))
@@ -869,14 +1014,15 @@ test('首次接入本地模型不预置连接，选择日常对话后开聊，�
     await guide.getByRole('radio', { name: /local-chat/ }).check()
     await expect(guide.getByRole('checkbox', { name: '设为新会话默认模型' })).toBeChecked()
     await button('保存并继续').click()
-    await expect(button('开始日常对话')).toBeVisible()
+    await expect(button('开始聊天')).toBeVisible()
+    await expect(guide.getByRole('button').first()).toHaveAccessibleName('开始聊天')
     await page.mouse.move(0, 0)
     await guide.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
     await captureWindow(app, test.info().outputPath('first-steps.png'))
     const saved = await load()
     expect(saved.sessions).toEqual([])
     expect(saved.entities.some(item => item.name === '基础助手')).toBe(false)
-    await button('开始日常对话').click()
+    await button('开始聊天').click()
     const input = page.getByLabel('输入消息', { exact: true })
     await expect(input).toBeFocused()
     const { global, sessions } = await load()
@@ -912,5 +1058,118 @@ test('首次接入本地模型不预置连接，选择日常对话后开聊，�
     server.closeAllConnections()
     server.close()
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('首次接入从侧栏向导返回保留草稿，纠正错误地址后只保留新连接', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-correct-'))
+  const paths: string[] = []
+  const server = createServer((request, response) => {
+    paths.push(request.url!)
+    if (request.url !== '/v1/models') { response.writeHead(404).end(); return }
+    response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'local-chat' }] }))
+  })
+  const { app, page } = await launchApp(profile)
+  try {
+    await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('未取得测试端口')
+    const base = `http://127.0.0.1:${address.port}/v1`
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const load = () => page.evaluate(() => window.chatsupiChat.load(null))
+    await button('自定义兼容接口').click()
+    const field = page.getByLabel('接口地址', { exact: true })
+    const auth = page.getByLabel('此接口不需要 API Key')
+    await field.fill(`${base}/chat/completions`); await auth.check()
+    await button('AI 向导').click()
+    await expect(button('接入聊天模型')).toBeVisible()
+    await button('ChatsuPi').click()
+    await expect(field).toHaveValue(`${base}/chat/completions`)
+    await expect(auth).toBeChecked()
+    expect(paths).toEqual([])
+    await button('保存并获取模型').click()
+    await expect(page.getByRole('alert')).toContainText('HTTP 404')
+    const [old] = (await load()).global.connections
+    await button('上一步').click()
+    await button('更换地址').click()
+    await expect(button('使用新地址')).toBeDisabled()
+    await page.getByLabel('新接口地址').press('Escape')
+    await expect(button('更换地址')).toBeFocused()
+    await button('更换地址').press('Enter')
+    await page.getByLabel('新接口地址').fill('127.0.0.1:8080/v1')
+    await expect(button('使用新地址')).toBeDisabled()
+    await page.getByLabel('新接口地址').fill(base)
+    await button('使用新地址').press('Enter')
+    await expect(auth).not.toBeChecked()
+    await expect(page.getByLabel('API Key', { exact: true })).toHaveValue('')
+    await expect(button('保存并获取模型')).toBeDisabled()
+    expect((await load()).global.connections).toEqual([old])
+    await auth.check(); await button('保存并获取模型').click()
+    await page.getByRole('radio', { name: /local-chat/ }).check()
+    expect(paths).toEqual(['/v1/chat/completions/models', '/v1/models'])
+    await button('只保存配置').click()
+    await expect(button('已就绪')).toBeVisible()
+    const { global } = await load()
+    expect(global.connections).toEqual([expect.objectContaining({ baseUrl: base, authMode: 'none' })])
+    expect(global.connections[0].id).not.toBe(old.id)
+    expect(global.models[0].connectionId).toBe(global.connections[0].id)
+  } finally {
+    await app.close(); server.closeAllConnections(); server.close()
+    await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('无会话时可更换唯一连接的地址，删除默认模型或整条连接后恢复空配置', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'chatsupi-remove-last-'))
+  const { app, page } = await launchApp(profile)
+  try {
+    const load = () => page.evaluate(() => window.chatsupiChat.load(null))
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    await configureModel(page, { provider: { kind: 'openai-compatible', modelId: 'draft', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'none' }, maxTokens: 512, temperature: null })
+    const { global: before } = await load()
+    const [model] = before.models
+    const [connection] = before.connections
+    const open = async () => {
+      await button('已就绪').click()
+      const settings = page.getByRole('dialog', { name: '全局设置' })
+      await settings.getByRole('button').filter({ hasText: connection.name }).first().click()
+      await button('连接与凭据').click()
+    }
+    await page.reload(); await open()
+    await expect(button('删除连接')).toBeEnabled()
+    await button('更换地址').click()
+    const url = 'http://127.0.0.1:1234/v1'
+    await page.getByLabel('新接口地址').fill(url)
+    const dialog = page.getByRole('dialog', { name: '更换接口地址' })
+    await dialog.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)))
+    await captureWindow(app, test.info().outputPath('change-connection-address.png'))
+    await button('使用新地址').click()
+    await expect(page.getByText(`新地址待保存 · ${url}`, { exact: true })).toBeVisible()
+    await page.getByLabel('此接口不需要 API Key').check()
+    await button('保存全局设置').click()
+    await expect(button('已就绪')).toBeVisible()
+    const { global } = await load()
+    expect(global.connections).toHaveLength(1)
+    expect(global.connections[0].baseUrl).toBe(url)
+    expect(global.connections[0].id).not.toBe(connection.id)
+    expect(global.models).toEqual([{ ...model, connectionId: global.connections[0].id }])
+    expect(global.defaultModelProfileId).toBe(model.id)
+    await open()
+    await page.getByRole('region', { name: `模型配置 ${model.name}`, exact: true }).getByRole('button', { expanded: false }).click()
+    await button('删除模型配置').click()
+    await button('保存全局设置').click()
+    await expect(page.getByRole('list', { name: '接入进度' })).toBeVisible()
+    expect((await load()).global).toMatchObject({ models: [], defaultModelProfileId: '', connections: global.connections })
+    await page.evaluate(async config => { await window.chatsupiChat.command({ type: 'global.save', config }) }, { ...global, revision: (await load()).global.revision })
+    await page.reload(); await open()
+    await button('删除连接').click()
+    await expect(page.getByRole('alertdialog')).toContainText('清空新会话默认模型')
+    await page.getByRole('alertdialog').getByRole('button', { name: '删除连接' }).click()
+    await button('保存全局设置').click()
+    await expect(page.getByRole('list', { name: '接入进度' })).toBeVisible()
+    await page.reload(); await expect(button('本地模型')).toBeVisible()
+    expect((await load()).global).toMatchObject({ models: [], connections: [], defaultModelProfileId: '' })
+  } finally {
+    await app.close(); await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })

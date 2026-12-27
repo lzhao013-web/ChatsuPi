@@ -17,16 +17,17 @@ function thinkingSummary(model: GlobalModelProfile, saved: GlobalModelProfile | 
   return `思考：${thinkingLevelLabel(model.thinkingLevel, mode)}`
 }
 
-export function ModelProfileEditor({ model, connectionPending, connection, config, state, outputs, catalog, expanded, toggle, copy, remove }: {
+export function ModelProfileEditor({ model, connectionPending, connection, config, state, outputs, catalog, expanded, toggle, copy, remove, removalIssue }: {
   connectionPending: boolean; model: GlobalModelProfile; connection: GlobalConnection; config: GlobalConfiguration; state: ChatState
   outputs: ReturnType<typeof useModelOutputDefaults>; catalog: AvailableModel[] | null
-  expanded: boolean; toggle: () => void; copy: () => void; remove: () => void
+  expanded: boolean; toggle: () => void; copy: () => void; remove: () => void; removalIssue?: string
 }) {
   const [showCapabilities, setShowCapabilities] = useState(false)
   const row = useRef<HTMLElement>(null)
   const saved = state.global.models.find(item => item.id === model.id)
   const subscription = connection.kind === 'chatgpt-subscription'
   const isDefault = config.defaultModelProfileId === model.id
+  const blocked = removalIssue ?? (isDefault && config.models.length > 1 ? '请先更换或取消新会话默认模型' : undefined)
   const pending = connectionPending || JSON.stringify(saved) !== JSON.stringify(model)
   const thinking = thinkingSummary(model, saved, state)
   const max = model.maxTokens
@@ -97,7 +98,7 @@ export function ModelProfileEditor({ model, connectionPending, connection, confi
       <div className="model-profile-actions">
         <span className="hint">{saved ? '修改会影响使用此配置的后续请求。' : '待保存'}</span>
         <button type="button" className="text-button" onClick={copy}><Copy size={14} aria-hidden="true" />复制配置</button>
-        <ResourceRemove disabled={isDefault} title={isDefault ? '先更换新会话默认模型' : undefined} onClick={remove}>删除模型配置</ResourceRemove>
+        <ResourceRemove disabled={!!blocked} title={blocked} onClick={remove}>删除模型配置</ResourceRemove>
       </div>
     </div>}
   </section>

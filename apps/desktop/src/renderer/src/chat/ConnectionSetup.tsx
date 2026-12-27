@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Cable, ChevronRight, KeyRound, Laptop, LogIn } from 'lucide-react'
 import type { GlobalConnection } from '@chatsupi/core/configuration'
 import { Button } from '../components/ui/button'
@@ -58,15 +58,28 @@ export function LocalAddresses({ select, value }: { select: (address: string) =>
   </div>
 }
 
-export function CredentialWarning() {
-  const [version, setVersion] = useState(0)
-  const [warning, setWarning] = useState<string | null>(null)
+// 未检查和检查失败都不能写入凭据。提交前再检查一次，避免先写入连接才发现密钥环已失效。
+export function useCredentialStorage(enabled: boolean) {
+  const [issue, setIssue] = useState<string | null>()
+  const request = useRef(0)
+  const check = useCallback(async () => {
+    const id = ++request.current
+    setIssue(undefined)
+    const result = await window.chatsupiChat.credentialStorage().catch(() => '无法检查系统凭据存储。请确认系统密钥环可用。')
+    if (id !== request.current) return false
+    setIssue(result)
+    return result === null
+  }, [])
   useEffect(() => {
-    let active = true
-    void window.chatsupiChat.credentialStorage().then(message => { if (active) setWarning(message) }, () => {
-      if (active) setWarning('无法检查系统凭据存储。请确认系统密钥环可用。')
-    })
-    return () => { active = false }
-  }, [version])
-  return warning && <div role="status" className="warning-box">{warning} <button type="button" className="text-button" onClick={() => setVersion(v => v + 1)}>重新检测</button></div>
+    if (enabled) void check()
+    else setIssue(undefined)
+    return () => { request.current++ }
+  }, [enabled, check])
+  return { issue, ready: issue === null, check }
+}
+
+export function CredentialWarning({ storage }: { storage: ReturnType<typeof useCredentialStorage> }) {
+  if (storage.ready) return null
+  if (!storage.issue) return <p role="status" className="hint">正在检查系统凭据存储…</p>
+  return <div role="status" className="warning-box">{storage.issue} <button type="button" className="text-button" onClick={() => void storage.check()}>重新检测</button></div>
 }

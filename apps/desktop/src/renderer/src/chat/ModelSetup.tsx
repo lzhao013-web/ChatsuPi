@@ -6,8 +6,8 @@ import { requiresHttpConsent, type AvailableModel } from '@chatsupi/core/model'
 import { Button } from '../components/ui/button'
 import { Dialog } from '../components/ui/dialog'
 import { useConfirm } from '../components/ui/confirm-dialog'
-import { ApiProviders, ConnectionChoices, CredentialWarning, LocalAddresses, type ConnectionPath } from './ConnectionSetup'
-import { ApiKeyHint, ApiKeyInput, CompatibleAuth, ProxyField, VertexFields, withConnectionKind } from './ConnectionFields'
+import { ApiProviders, ConnectionChoices, CredentialWarning, LocalAddresses, useCredentialStorage, type ConnectionPath } from './ConnectionSetup'
+import { ApiKeyHint, ApiKeyInput, ChangeAddress, CompatibleAuth, ProxyField, VertexFields, withConnectionKind } from './ConnectionFields'
 import { needsCredential, saveConnectionKey, usesConnectionKey } from './model-readiness'
 import { newModelProfile } from './model-output-defaults'
 import { FirstModel, type ModelChoice } from './FirstModel'
@@ -29,14 +29,29 @@ const headings = {
   saved: ['继续配置连接', '请确认连接信息，再获取模型列表。'],
 }
 
-export function ModelSetup({ state, busy, save, ready, skip, create, practice }: {
-  state: ChatState; busy: boolean; save: (command: ChatCommand) => Promise<void>; ready: (modelProfileId: string) => void
-  skip: () => void; create: () => void; practice: () => void
-}) {
-  const { global } = state
+// 草稿只在当前工作区的首次接入期间保留。离开主页会卸载列表并取消请求，回来不自动联网。
+export function useModelSetupDraft(state: ChatState | null | undefined) {
+  const [practiceId, setPracticeId] = useState<string>()
+  const practiceSession = practiceId ? state?.sessions.find(session => session.id === practiceId && session.kind === 'direct') : undefined
+  const firstVisit = state && !state.global.chatPreferences.hideHomeGuide && !state.unavailableEntities.length
+    && state.sessions.every(session => session.sceneId === state.guideEntityId)
+  const active = !!state && !state.global.models.length && (!!practiceSession || firstVisit)
   const [path, setPath] = useState<Path>()
   const [slot, setSlot] = useState('')
   const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  useLayoutEffect(() => {
+    if (!active) { setPracticeId(undefined); setPath(undefined); setSlot(''); setDrafts({}) }
+  }, [active])
+  return { active, practiceSession, setPracticeId, path, setPath, slot, setSlot, drafts, setDrafts }
+}
+
+export function ModelSetup({ state, setup, busy, save, ready, skip, practice }: {
+  setup: ReturnType<typeof useModelSetupDraft>
+  state: ChatState; busy: boolean; save: (command: ChatCommand) => Promise<void>; ready: (modelProfileId: string) => void
+  skip: () => void; practice: () => void
+}) {
+  const { global } = state
+  const { path, setPath, slot, setSlot, drafts, setDrafts } = setup
   const [selecting, setSelecting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [loggingIn, setLoggingIn] = useState(false)
@@ -46,11 +61,13 @@ export function ModelSetup({ state, busy, save, ready, skip, create, practice }:
   const previous = useRef('')
   const draft = drafts[slot]
   const connection = draft?.connection
-  const saved = global.connections.find(item => item.id === connection?.id)
+  const saved = global.connections.find(item => item.id === draft?.original.id)
   const signedIn = !!connection && !!state.connectionCredentials[connection.id]
+  const needsStorage = !!connection && needsCredential(connection) && !selecting
+  const storage = useCredentialStorage(needsStorage)
   const step = selecting ? 3 : path ? 2 : 1
   const [title, help] = selecting ? ['选择聊天模型', '选择一个模型，用它开始第一次对话。']
-    : path ? headings[path] : ['欢迎使用 ChatsuPi', '你打算用哪种方式接入模型？']
+    : path ? headings[path] : [setup.practiceSession ? '接入聊天模型' : '欢迎使用 ChatsuPi', '开始聊天前，请先接入一个模型。']
   const locked = busy || saving
   const open = (path: Path, connection: GlobalConnection) => {
     const slot = path === 'saved' ? connection.id : `${path}:${connection.name}`
@@ -96,6 +113,10 @@ export function ModelSetup({ state, busy, save, ready, skip, create, practice }:
       target?.focus({ preventScroll: true })
     }
   }, [step, slot])
+  useLayoutEffect(() => {
+    if (step !== 2 || storage.issue === undefined || document.activeElement !== document.body) return
+    panel.current?.querySelector<HTMLElement>('.warning-box button:enabled, .setup-next:enabled')?.focus({ preventScroll: true })
+  }, [step, storage.issue])
   useLayoutEffect(() => { if (error) panel.current?.querySelector<HTMLElement>('[role="alert"]')?.focus() }, [error])
 
   const act = async (action: () => Promise<void>) => {
@@ -110,8 +131,9 @@ export function ModelSetup({ state, busy, save, ready, skip, create, practice }:
     if (!parsed.success) throw new Error(parsed.error.issues[0].message)
     const next = parsed.data
     if (path === 'saved' && JSON.stringify(saved) !== JSON.stringify(draft.original)) throw new Error('这条连接已被修改或删除，请返回上一步重新选择。')
+    if (needsStorage && (!storage.ready || !await storage.check())) return
     if (!saved || JSON.stringify(saved) !== JSON.stringify(next)) {
-      const connections = saved ? global.connections.map(item => item.id === next.id ? next : item) : [...global.connections, next]
+      const connections = saved ? global.connections.map(item => item.id === saved.id ? next : item) : [...global.connections, next]
       await save({ type: 'global.save', config: { ...global, connections } })
     }
     // 连接与凭据分开保存。凭据失败时保留输入，重试仍使用已保存的连接 ID。
@@ -145,13 +167,15 @@ export function ModelSetup({ state, busy, save, ready, skip, create, practice }:
     if (next === 'choose') ready(model.id)
   })
   return <section className="home-container model-setup" aria-label="快速上手" ref={panel} onKeyDown={event => {
-    if (event.key === 'Escape' && path && !locked && !confirmDialog && !event.nativeEvent.isComposing && !event.defaultPrevented) {
-      event.preventDefault(); back()
+    if ((event.target as Element).closest('dialog')) return
+    if (event.key === 'Escape' && !locked && !confirmDialog && !event.nativeEvent.isComposing && !event.defaultPrevented) {
+      if (path) { event.preventDefault(); back() }
+      else if (setup.practiceSession) { event.preventDefault(); void leave(skip) }
     }
   }}>
     <div className="home-header">
       {path && <button className="home-link" disabled={locked} onClick={back}><ArrowLeft size={16} />上一步</button>}
-      <button className="home-link ml-auto" disabled={locked} onClick={() => void leave(skip)}>{path ? '稍后再说' : '跳过引导'}</button>
+      <button className="home-link ml-auto" disabled={locked} onClick={() => void leave(skip)}>{setup.practiceSession ? '返回练习' : path ? '稍后再说' : '跳过引导'}</button>
     </div>
     <header className="home-hero">
       <div key={step} className="setup-enter" aria-live="polite"><h2 tabIndex={-1}>{title}</h2><p>{help}</p></div>
@@ -167,18 +191,18 @@ export function ModelSetup({ state, busy, save, ready, skip, create, practice }:
             <span>{item.name}{item.baseUrl && ` · ${item.baseUrl}`}</span><ChevronRight size={16} /></button>)}
         </div>}
         <ConnectionChoices choose={choose} />
-        <div className="setup-footer">
-          <div><strong>还没有模型？</strong><p className="hint">你可以先离线练习，也可以自己创建助手或角色。</p></div>
-          <div className="home-actions"><Button variant="quiet" size="lg" onClick={create}>创建实体</Button>
-            <Button variant="tinted" size="lg" onClick={() => void leave(practice)}>先做操作练习</Button></div>
-        </div>
+        {setup.practiceSession ? <p className="hint">练习进度和聊天草稿已保留。保存模型后，可以选择用它继续当前练习。</p> : <details className="advanced-connection">
+          <summary>接入帮助</summary>
+          <p className="hint">有 API Key，选「API 服务商」。如果服务商不在列表中，但提供了 OpenAI 兼容地址，选「自定义兼容接口」。</p>
+          <button type="button" className="home-link" onClick={() => void leave(practice)}>操作练习（可选）<ChevronRight size={15} /></button>
+        </details>}
       </> : selecting ? <FirstModel connection={connection} choice={draft.choice} change={choice => edit({ choice })} finish={finish} /> : <>
         {path === 'api' && !saved && <div className="grid gap-3"><strong>选择服务商</strong><ApiProviders selected={connection?.name ?? ''} add={(name, kind, address) => {
           const next = withConnectionKind({ id: crypto.randomUUID(), name, kind }, kind)
           if (address) next.baseUrl = address
           open('api', next)
         }} /></div>}
-        {draft && <SetupFields key={connection.id} {...{ draft, path, signedIn, edit, saving }} saved={!!saved} connect={() => void connect()} />}
+        {draft && <SetupFields key={connection.id} {...{ draft, path, signedIn, edit, saving, storage }} saved={!!saved} connect={() => void connect()} />}
       </>}
       {error && <p role="alert" tabIndex={-1} className="error-box">{error}</p>}
     </fieldset>
@@ -190,7 +214,8 @@ export function ModelSetup({ state, busy, save, ready, skip, create, practice }:
   </section>
 }
 
-function SetupFields({ draft, path, signedIn, saved, edit, connect, saving }: {
+function SetupFields({ draft, path, signedIn, saved, edit, connect, saving, storage }: {
+  storage: ReturnType<typeof useCredentialStorage>
   draft: Draft; path: Path; signedIn: boolean; saved: boolean; edit: (changes: Partial<Draft>) => void; connect: () => void; saving: boolean
 }) {
   const { connection, key } = draft
@@ -203,11 +228,13 @@ function SetupFields({ draft, path, signedIn, saved, edit, connect, saving }: {
   }
   const needsKey = usesConnectionKey(connection)
   const addressReady = kind !== 'openai-compatible' || !!baseUrl?.trim() && (!requiresHttpConsent(baseUrl) || connection.allowInsecureHttp)
-  const canContinue = addressReady && (!needsKey || signedIn || !!key.trim())
+  const canContinue = addressReady && (!needsKey || signedIn || !!key.trim()) && (!needsCredential(connection) || storage.ready)
   const login = kind === 'chatgpt-subscription' && !signedIn
   return <div className="setup-fields setup-section setup-enter">
-    {saved && <div className="setup-identity"><strong>{connection.name}</strong><span className="hint">已保存{baseUrl && ` · ${baseUrl}`}</span>
-      {baseUrl && <p className="hint">如需更换地址，请返回上一步新建连接。</p>}</div>}
+    {saved && <div className="setup-identity"><strong>{connection.name}</strong><span className="hint">{draft.original.id === connection.id ? '已保存' : '新地址待保存'}{baseUrl && ` · ${baseUrl}`}</span>
+      {kind === 'openai-compatible' && <ChangeAddress connection={connection} replace={next => edit({
+        connection: next, key: '', choice: { ...draft.choice, manual: false, manualId: '', id: '' },
+      })} />}</div>}
     {kind === 'openai-compatible' && <>
       {!saved && path === 'local' && <div className="grid gap-3"><strong>选择本地服务</strong><LocalAddresses value={baseUrl} select={value => { setAddress(value); address.current?.focus() }} /></div>}
       {!saved && path !== 'api' && <label>接口地址<input ref={address} autoComplete="off" spellCheck={false} value={baseUrl} placeholder={path === 'local' ? '选择上面的服务或直接填写地址' : 'https://…/v1'} onChange={event => setAddress(event.target.value)} /></label>}
@@ -216,7 +243,7 @@ function SetupFields({ draft, path, signedIn, saved, edit, connect, saving }: {
         <p className="hint">请先确认服务允许免密访问，再开启这个开关。</p></div>}
     </>}
     {vertex && <VertexFields {...{ vertex, saved, updateConnection, clearKey }} />}
-    {(needsKey || login) && <CredentialWarning />}
+    {needsCredential(connection) && <CredentialWarning storage={storage} />}
     {kind === 'chatgpt-subscription' && <p>{signedIn ? '已登录 ChatGPT。' : '使用现有订阅额度，无需 API Key。登录凭据在本机加密保存。'}</p>}
     {needsKey && <div className="grid gap-2"><ApiKeyInput signedIn={signedIn} value={key} change={key => edit({ key })} /><ApiKeyHint connection={connection} /></div>}
     <details className="advanced-connection"><summary>高级连接设置{connection.proxyUrl && ' · 已设置代理'}</summary><ProxyField {...{ connection, updateConnection }} /></details>

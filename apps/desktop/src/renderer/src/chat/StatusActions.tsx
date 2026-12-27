@@ -1,5 +1,6 @@
 import { useContext, useState } from 'react'
 import { PracticeContext, PracticeControls } from './PracticeControls'
+import { courseDisplay } from './practice-guide'
 import { formatStatusValue as format } from './StatusActionList'
 import { statusActionEvent, statusContextText, statusRangeIssue, statusValueIssue, validStatusValue,
   type StatusAction, type StatusActionRecord, type StatusChanges, type StatusPanel, type StatusPanelView, type StatusValues } from '@chatsupi/core/status-panel'
@@ -95,7 +96,7 @@ export function CurrentStatusContent({ panel, locked, operations }: {
   }
   const practice = useContext(PracticeContext)
   const lastAction = panel.actions?.at(-1)
-  return <StatusPanelContent design={panel.design} sources={panel.content} resources={panel.resources} values={panel.values} name={panel.name} controls={{
+  return <StatusPanelContent design={practice ? courseDisplay(panel.design) : panel.design} sources={panel.content} resources={panel.resources} values={panel.values} name={panel.name} controls={{
     locked: locked || blocked, editing, replyActions,
     perform: (action, _changes, fromReply) => perform(action, fromReply ? runId : undefined),
     practice: practice && <PracticeControls key={practice.state.session.id} practice={practice} panel={panel} locked={locked || blocked} perform={perform} />,

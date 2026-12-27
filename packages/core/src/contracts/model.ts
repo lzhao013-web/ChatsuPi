@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-const endpoint = z.url().max(2048).pipe(z.string().refine((value) => {
+export const compatibleEndpointSchema = z.url().max(2048).pipe(z.string().refine((value) => {
   const url = new URL(value)
   return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password && !url.search && !url.hash
 }, '接口须为 HTTP(S) 地址，不能包含凭据、查询参数或片段'))
@@ -37,7 +37,7 @@ export const providerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('google-gemini'), modelId: googleGeminiModelId }).strict(),
   z.object({ kind: z.literal('google-vertex'), modelId: googleGeminiModelId, vertex: vertexConnectionSchema }).strict(),
   z.object({
-    kind: z.literal('openai-compatible'), baseUrl: endpoint,
+    kind: z.literal('openai-compatible'), baseUrl: compatibleEndpointSchema,
     modelId: z.string().trim().min(1).max(200),
     // 只有显式允许才接受远程 HTTP，旧配置缺省等同关闭。
     allowInsecureHttp: z.boolean().optional(),
@@ -45,7 +45,7 @@ export const providerSchema = z.discriminatedUnion('kind', [
   }).strict(),
 ]).superRefine((provider, context) => {
   if (provider.kind !== 'openai-compatible') return
-  const parsed = endpoint.safeParse(provider.baseUrl)
+  const parsed = compatibleEndpointSchema.safeParse(provider.baseUrl)
   if (!parsed.success) return
   if (requiresHttpConsent(parsed.data) && !provider.allowInsecureHttp) {
     context.addIssue({ code: 'custom', path: ['baseUrl'], message: '远程 HTTP 未加密，须明确允许后才能保存' })

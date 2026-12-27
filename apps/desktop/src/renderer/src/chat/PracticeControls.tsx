@@ -12,14 +12,15 @@ interface PracticeSession {
   hasDraft: boolean
   followBottom: () => void
   openContext: () => void
+  setupPractice?: () => void
   setEditor: (editor: Editor) => void
 }
 export const PracticeContext = createContext<PracticeSession | null>(null)
 
-function shortcutFor(target: PracticeStep['shortcut'], { state, openContext, setEditor }: PracticeSession) {
+function shortcutFor(target: PracticeStep['shortcut'], { state, openContext, setEditor, setupPractice }: PracticeSession) {
   const editor = (label: string, next: Editor) => ({ label, open: () => setEditor(next) })
   switch (target) {
-    case 'model': return editor('配置模型', { kind: 'global', initialPage: 'models', showModelConnection: true })
+    case 'model': return setupPractice ? { label: '配置模型', open: setupPractice } : editor('配置模型', { kind: 'global', initialPage: 'models', showModelConnection: true })
     case 'context': return { label: '打开上下文', open: openContext }
     case 'entity': return editor('向导的实体设置', { kind: 'entity', entity: state.currentEntity })
     case 'session': return editor('打开会话设置', { kind: 'session-settings' })
@@ -49,7 +50,7 @@ function feedback(step: PracticeStep, { state, canSend }: PracticeSession) {
   const { session, executions } = state
   const model = state.global.models.find(item => item.id === session.settings.modelProfileId)?.name
   if ((step.requiresModel || step.id === 'connect') && !canSend) {
-    if (!state.sessionModel) return { blocked: true, message: '尚未选择模型。配置后点输入框旁的「选择模型」。' }
+    if (!state.sessionModel) return { blocked: true, message: state.global.models.length ? '尚未选择模型。点输入框旁的「选择模型」。' : '点「配置模型」完成接入，再选「使用此模型继续练习」。' }
     const reason = state.sessionThinking?.issue ? '思考设置冲突，请在会话设置里改为跟随模型。'
       : state.sessionModel.provider.kind === 'chatgpt-subscription' ? '需要先登录 ChatGPT。' : '还缺少连接凭据。'
     return { blocked: true, message: `「${model}」${reason}也可以换用已配置的模型。` }

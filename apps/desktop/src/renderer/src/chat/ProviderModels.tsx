@@ -1,7 +1,7 @@
 import { ResourceAdd, ResourceBrowser, ResourceLink, ResourceRemove } from '../components/ui/settings'
-import { ConnectionSetup, CredentialWarning, LocalAddresses } from './ConnectionSetup'
-import { ApiKeyHint, ApiKeyInput, CompatibleAuth, ProxyField, VertexFields, withConnectionKind } from './ConnectionFields'
-import { configuredModels, modelLabel, usesConnectionKey } from './model-readiness'
+import { ConnectionSetup, CredentialWarning, LocalAddresses, type useCredentialStorage } from './ConnectionSetup'
+import { ApiKeyHint, ApiKeyInput, ChangeAddress, CompatibleAuth, ProxyField, VertexFields, withConnectionKind } from './ConnectionFields'
+import { configuredModels, emptyModelsIssue, modelLabel, usesConnectionKey } from './model-readiness'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronRight, Plus, Search } from 'lucide-react'
 import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
@@ -17,8 +17,9 @@ import './provider-models.css'
 
 const outputOptions = outputTokenPresets.map((value) => <option key={value} value={value}>{value / 1024}K</option>)
 
-export function ProviderModels({ state, config, outputs, keys, changeKey, save, act, loginChatGpt, requestList, clearRequest, showConnection, initialConnectionId }: {
+export function ProviderModels({ state, config, outputs, storage, storageBlocked, keys, changeKey, save, act, loginChatGpt, requestList, clearRequest, showConnection, initialConnectionId }: {
   state: ChatState; config: GlobalConfiguration; outputs: ReturnType<typeof useModelOutputDefaults>
+  storage: ReturnType<typeof useCredentialStorage>; storageBlocked: boolean
   keys: Record<string, string>; changeKey: (id: string, key: string) => void
   loginChatGpt: (id: string) => void
   save: (command: ChatCommand) => Promise<void>; act: (action: () => Promise<void>) => Promise<void>; requestList: string; clearRequest: () => void; showConnection?: boolean; initialConnectionId?: string
@@ -45,6 +46,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
   const localCatalog = subscription || !!vertex
   const usesApiKey = connection && usesConnectionKey(connection)
   const models = config.models.filter((model) => model.connectionId === selected)
+  const movingModels = !saved && models.some(model => state.global.models.some(original => original.id === model.id))
   const filterWords = modelFilter.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   const visibleModels = filterWords.length
     ? models.filter((model) => filterWords.every((word) => `${model.name} ${model.modelId}`.toLocaleLowerCase().includes(word)))
@@ -62,9 +64,15 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
     setBrowsing(false); setEditing(undefined); setSelected(id); setCatalog(null); setChecked([]); setQuery(''); setModelFilter(''); setBatchOutput(unknownModelOutputTokens)
   }
   const updateConnection = (changes: Partial<GlobalConnection>) => change({ ...config, connections: config.connections.map((item) => item.id === selected ? { ...item, ...changes } : item) })
+  const setAddress = (baseUrl: string) => {
+    if (baseUrl === connection?.baseUrl) return
+    changeKey(selected, '')
+    updateConnection({ baseUrl, authMode: 'api-key', allowInsecureHttp: false, tokenizeWithService: undefined })
+  }
   const removeModel = (id: string) => change({
     ...config,
     models: config.models.filter((item) => item.id !== id),
+    defaultModelProfileId: config.defaultModelProfileId === id ? '' : config.defaultModelProfileId,
     ...(config.modelPicker && { modelPicker: config.modelPicker.filter((item) => item.modelProfileId !== id) }),
   })
   const addModels = (items: AvailableModel[], unknownTokens?: number) => act(async () => {
@@ -92,7 +100,15 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
     choose(id)
   }
   const [removingConnection, setRemovingConnection] = useState(false)
-  const lastModelConnection = !!saved && models.length > 0 && models.length === config.models.length
+  const removalIssue = models.length > 0 && models.length === config.models.length ? emptyModelsIssue(state, config) : undefined
+  const replaceAddress = (next: GlobalConnection) => {
+    changeKey(selected, '')
+    change({ ...config,
+      connections: config.connections.map(item => item.id === selected ? next : item),
+      models: config.models.map(model => model.connectionId === selected ? { ...model, connectionId: next.id } : model),
+    })
+    choose(next.id)
+  }
   const showFields = !saved || (editing ?? ((subscription || usesApiKey) && !signedIn))
   const needsSecret = !localCatalog && !go && usesApiKey && !signedIn
   const tokenizerAvailable = connection && privateTokenizerBase(connection)
@@ -142,10 +158,10 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
       {!browsing && connection && <div className="provider-editor" ref={editor} key={connection.id}>
         <header className="provider-heading">
           <div className="connection-title">
-            <h3>{saved ? connection.name || '未命名连接' : '添加连接'}</h3>
+            <h3>{saved ? connection.name || '未命名连接' : movingModels ? '更换地址' : '添加连接'}</h3>
             {saved && connectionStatus && <span className={'connection-status ' + connectionStatus.tone}>{connectionStatus.text}</span>}
           </div>
-          {!saved && <button type="button" className="text-button" disabled={lastModelConnection} onClick={() => setRemovingConnection(true)}>移除此草稿</button>}
+          {!saved && !movingModels && <button type="button" className="text-button" disabled={!!removalIssue} onClick={() => setRemovingConnection(true)}>移除此草稿</button>}
           {saved && <>
             <Button type="button" variant="quiet" size="sm" className="connection-toggle" aria-expanded={showFields} onClick={() => setEditing(!showFields)}>
               <ChevronRight size={16} aria-hidden="true" />连接与凭据
@@ -154,9 +170,9 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           </>}
         </header>
         <div className="connection-fields" hidden={!showFields}>
-          <div className={saved ? 'connection-name' : 'settings-field-grid'}>
+          <div className={saved || movingModels ? 'connection-name' : 'settings-field-grid'}>
             <label>连接名称<input value={connection.name} onChange={(event) => updateConnection({ name: event.target.value })} /></label>
-            {!saved && <label>接入方式<select className="settings-choice" disabled={subscription && models.length > 0} value={connection.kind} onChange={(event) => {
+            {!saved && !movingModels && <label>接入方式<select className="settings-choice" disabled={subscription && models.length > 0} value={connection.kind} onChange={(event) => {
               const kind = event.target.value as GlobalConnection['kind']
               changeKey(selected, '')
               change({ ...config, connections: config.connections.map((item) => item.id === selected ? withConnectionKind(item, kind) : item) })
@@ -164,15 +180,18 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           </div>
           {saved && !signedIn && usesApiKey && <p className="hint">此连接的接入方式固定。使用 ChatGPT 订阅或其他接口，请点「添加连接」。</p>}
           {connection.kind === 'openai-compatible' && <>
-            {!saved && <LocalAddresses select={baseUrl => { if (baseUrl !== connection.baseUrl) changeKey(selected, ''); updateConnection({ baseUrl }) }} />}
-            {!saved && <label>接口地址<input value={connection.baseUrl ?? ''} onChange={(event) => updateConnection({ baseUrl: event.target.value })} /></label>}
+            {movingModels && <p className="hint break-all">新地址待保存 · {connection.baseUrl}</p>}
+            {saved || movingModels ? <ChangeAddress connection={connection} models={models.length} replace={replaceAddress} /> : <>
+              <LocalAddresses select={setAddress} />
+              <label>接口地址<input value={connection.baseUrl ?? ''} onChange={event => setAddress(event.target.value)} /></label>
+            </>}
             <CompatibleAuth connection={connection} updateConnection={updateConnection} clearKey={() => changeKey(selected, '')} />
           </>}
           {vertex && <VertexFields vertex={vertex} saved={!!saved} updateConnection={updateConnection} clearKey={() => changeKey(selected, '')} />}
-          {showFields && (subscription || usesApiKey) && <CredentialWarning />}
+          {showFields && (subscription || usesApiKey) && !storageBlocked && <CredentialWarning storage={storage} />}
           {subscription && <>
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant={signedIn ? 'secondary' : 'tinted'} disabled={loginNeedsSave} onClick={() => loginChatGpt(selected)}>{signedIn ? '重新登录 ChatGPT' : '登录 ChatGPT'}</Button>
+              <Button type="button" variant={signedIn ? 'secondary' : 'tinted'} disabled={loginNeedsSave || !storage.ready} onClick={() => loginChatGpt(selected)}>{signedIn ? '重新登录 ChatGPT' : '登录 ChatGPT'}</Button>
               {signedIn && <Button type="button" variant="danger-soft" onClick={() => void (async () => {
                 if (await ask({ title: '断开 ChatGPT 连接？', description: '将删除这条连接的本机登录凭据，模型配置和聊天记录会保留。', confirmLabel: '断开连接' })) {
                   await act(() => save({ type: 'connection.chatgpt', connectionId: selected, action: 'disconnect' }))
@@ -184,7 +203,11 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
           {usesApiKey && <>
             <div className="settings-credential-row">
               <ApiKeyInput signedIn={signedIn} value={keys[selected] ?? ''} change={value => changeKey(selected, value)} />
-              {saved && <Button type="button" variant="secondary" disabled={connectionDirty || !keys[selected]?.trim()} onClick={() => void act(async () => { await save({ type: 'connection.key', connectionId: selected, key: keys[selected].trim() }); changeKey(selected, '') })}>保存凭据</Button>}
+              {saved && <Button type="button" variant="secondary" disabled={!storage.ready || connectionDirty || !keys[selected]?.trim()} onClick={() => void act(async () => {
+                if (!await storage.check()) return
+                await save({ type: 'connection.key', connectionId: selected, key: keys[selected].trim() })
+                changeKey(selected, '')
+              })}>保存凭据</Button>}
               {saved && signedIn && <Button type="button" variant="danger-quiet" onClick={() => void (async () => {
                 if (await ask({
                   title: '删除连接凭据？',
@@ -204,7 +227,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
               <label className="check-label"><input type="checkbox" checked={connection.tokenizeWithService === true} aria-describedby="service-tokenizer-description" onChange={(event) => updateConnection({ tokenizeWithService: event.target.checked || undefined })} />使用该服务估算上下文</label>
               <p id="service-tokenizer-description" className="hint">启用后，应用会将参与上下文的文本（含预览中的未发送草稿）提交给此本机或私网服务的分词接口。服务无法计数时改用本地估算。</p>
             </div>}
-            {!subscription && <p className="hint">{vertex ? '已保存连接的接入方式、鉴权方式和项目固定。更换时请新建连接。' : '已保存连接的地址与接入方式固定。更换地址请新建连接。'}</p>}
+            {vertex && <p className="hint">已保存连接的接入方式、鉴权方式和项目固定。更换时请新建连接。</p>}
           </details>
           <ModelCheck scope={JSON.stringify(connection)} label="测试连接" hint="仅检查服务是否可达，不发送凭据或生成内容。"
             request={async id => {
@@ -213,8 +236,8 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
               return `服务可达（HTTP ${status}）${detail}`
             }} />
           {saved && <div className="connection-remove">
-            {lastModelConnection && <p id="last-model-connection" className="hint">要删除此连接，请先在其他连接下添加至少一个模型。</p>}
-            <ResourceRemove disabled={lastModelConnection} aria-describedby={lastModelConnection ? 'last-model-connection' : undefined} onClick={() => setRemovingConnection(true)}>删除连接</ResourceRemove>
+            {removalIssue && <p id="last-model-connection" className="hint">{removalIssue}</p>}
+            <ResourceRemove disabled={!!removalIssue} aria-describedby={removalIssue ? 'last-model-connection' : undefined} onClick={() => setRemovingConnection(true)}>删除连接</ResourceRemove>
           </div>}
         </div>
         {!saved && !models.length ? <div className="connection-next hint">
@@ -264,7 +287,7 @@ export function ProviderModels({ state, config, outputs, keys, changeKey, save, 
             {visibleModels.map(model => <ModelProfileEditor key={model.id} model={model} connection={connection} state={state} config={config}
               connectionPending={connectionDirty || keyPending} outputs={outputs} catalog={available} expanded={expanded[model.id] ?? false}
               toggle={() => setExpanded(current => ({ ...current, [model.id]: !current[model.id] }))}
-              copy={() => copyModel(model)} remove={() => removeModel(model.id)} />)}
+              removalIssue={config.models.length === 1 ? removalIssue : undefined} copy={() => copyModel(model)} remove={() => removeModel(model.id)} />)}
           </div>
           {models.length > 0 && visibleModels.length === 0 && <p className="hint py-3">没有匹配的模型配置。<button type="button" className="text-button ml-1" onClick={() => setModelFilter('')}>清空筛选</button></p>}
           {!models.length && !available && !saveKeyBeforeFetch && !connectionDirty && <p className="hint py-4">{go ? '从公开目录选择需要的模型。' : '此连接还没有模型。可从列表添加，或手动填写模型 ID。'}</p>}

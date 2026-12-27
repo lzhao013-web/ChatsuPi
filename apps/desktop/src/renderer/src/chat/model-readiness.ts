@@ -1,6 +1,15 @@
-import type { ChatCommand } from '@chatsupi/core/chat-contracts'
+import type { ChatCommand, ChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalConfiguration, GlobalConnection, GlobalModelProfile } from '@chatsupi/core/configuration'
 import type { GlobalPreset } from '@chatsupi/core/preset-contracts'
+
+/** 删除后没有替代模型时，不能留下一条仍需模型的引用。默认值与快捷项可以随删除清空。 */
+export function emptyModelsIssue(state: Pick<ChatState, 'sessions' | 'scenes'>, config: Pick<GlobalConfiguration, 'imagePresets'>) {
+  const scene = state.scenes.find(({ options }) => options?.modelProfileId || Object.values(options?.members ?? {}).some(member => member.modelProfileId))
+  if (scene) return `请先更换或取消场景「${scene.name}」或其成员的模型。`
+  const preset = config.imagePresets?.find(item => item.draftModelProfileId)
+  if (preset) return `请先将绘图预设「${preset.name}」的画面描述模型改为跟随会话，或添加替代模型。`
+  if (state.sessions.some(session => session.modelProfileId)) return '仍有会话使用这些模型，请先添加替代模型。'
+}
 
 export function needsCredential(connection: GlobalConnection) {
   return connection.authMode !== 'none' && connection.vertex?.mode !== 'adc'

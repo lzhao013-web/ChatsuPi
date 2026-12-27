@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { GlobalConnection } from '@chatsupi/core/configuration'
-import { requiresHttpConsent } from '@chatsupi/core/model'
+import { compatibleEndpointSchema, requiresHttpConsent } from '@chatsupi/core/model'
+import { Button } from '../components/ui/button'
+import { Dialog } from '../components/ui/dialog'
 
 export function withConnectionKind(connection: GlobalConnection, kind: GlobalConnection['kind']): GlobalConnection {
   const { id, name, proxyUrl } = connection
@@ -8,6 +10,38 @@ export function withConnectionKind(connection: GlobalConnection, kind: GlobalCon
   if (kind === 'openai-compatible') return { ...fields, baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api-key', allowInsecureHttp: false, proxyUrl }
   if (kind === 'google-vertex') return { ...fields, vertex: { mode: 'express' }, proxyUrl }
   return { ...fields, proxyUrl }
+}
+
+export function ChangeAddress({ connection, models = 0, replace }: {
+  connection: GlobalConnection; models?: number; replace: (next: GlobalConnection) => void
+}) {
+  const [address, setAddress] = useState<string>()
+  const close = () => setAddress(undefined)
+  const baseUrl = address?.trim() ?? ''
+  const valid = compatibleEndpointSchema.safeParse(baseUrl).success
+  const apply = () => {
+    // 地址是凭据的信任边界。替换连接 ID，不继承原密钥、免密、远程 HTTP 和服务端分词授权。
+    replace({ id: crypto.randomUUID(), kind: 'openai-compatible', name: connection.name, baseUrl, authMode: 'api-key', proxyUrl: connection.proxyUrl })
+    close()
+  }
+  return <>
+    <button type="button" className="text-button justify-self-start" onClick={() => setAddress(connection.baseUrl)}>更换地址</button>
+    {address !== undefined && <Dialog title="更换接口地址" onClose={close} className="context-compact-dialog" footer={<div className="app-dialog-actions">
+      <Button variant="secondary" onClick={close}>取消</Button>
+      <Button disabled={!valid || baseUrl === connection.baseUrl} onClick={apply}>使用新地址</Button>
+    </div>}>
+      <div className="grid gap-3">
+        <p className="hint break-all">原地址：{connection.baseUrl}</p>
+        <div className="grid gap-1">
+          <label>新接口地址<input autoComplete="off" spellCheck={false} value={address} onChange={event => setAddress(event.target.value)} /></label>
+          <p className="hint">填写接口根地址，如 http://127.0.0.1:8080/v1，不含 /chat/completions。</p>
+          {!!baseUrl && !valid && <p role="alert" className="error-box">请填写完整的 HTTP(S) 地址，不要包含凭据、查询参数或片段。</p>}
+        </div>
+        <p className="settings-description">保存后将替换原连接。请重新填写 API Key 或确认免密，原密钥不会发送到新地址。</p>
+        {models > 0 && <p className="warning-box">将保留此连接下的 {models} 个模型配置。使用这些模型的会话和预设，后续请求将发往新地址。历史记录不变。</p>}
+      </div>
+    </Dialog>}
+  </>
 }
 
 const vertexLocations = [

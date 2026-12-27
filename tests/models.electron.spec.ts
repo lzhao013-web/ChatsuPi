@@ -1153,6 +1153,40 @@ test('删除当前会话引用的非默认模型后仍可编辑草稿，取消�
   await expect(page.getByRole('dialog', { name: '会话设置', exact: true }).getByRole('combobox', { name: '使用模型', exact: true })).toHaveValue(alternateId)
 })
 
+test('更换兼容接口地址不沿用旧密钥或待保存密钥，模型和会话引用保持不变', async () => {
+  const before = await load()
+  const original = before.global.connections.find(c => c.name === '备用网关')!
+  expect(before.connectionCredentials[original.id]).toBe(true)
+  const session = before.session!
+  await command({ type: 'session.settings', sessionId, version: session.version, settings: { ...session.settings, modelProfileId: backupId } })
+  await page.reload(); await openSession(page, '当前会话'); await openSettings('备用网关')
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  await button('连接与凭据').click()
+  const key = page.getByLabel('API Key', { exact: true })
+  await key.fill('synthetic-unsaved-key')
+  await button('更换地址').click()
+  await page.getByLabel('新接口地址').fill(endpoint.replace('/v1', '/new/v1'))
+  await button('使用新地址').click()
+  await expect(key).toHaveValue('')
+  await expect(button('获取模型列表')).toBeDisabled()
+  expect((await load()).global).toEqual(before.global)
+  await button('保存并继续').click()
+  await expect(button('连接与凭据')).toBeVisible()
+  const updated = await load()
+  const next = updated.global.connections.find(c => c.name === original.name)!
+  expect(next.id).not.toBe(original.id)
+  expect(updated.connectionCredentials[next.id]).toBe(false)
+  expect(updated.global.models.find(m => m.id === backupId)?.connectionId).toBe(next.id)
+  expect(updated.session!.settings.modelProfileId).toBe(backupId)
+  expect(lists).toHaveLength(0)
+  await key.fill('synthetic-new-key')
+  await button('保存凭据').click()
+  await button('获取模型列表').click()
+  await expect.poll(() => lists.length).toBe(1)
+  expect(lists[0].path).toBe('/new/v1/models')
+  expect(lists[0].headers.authorization).toBe('Bearer synthetic-new-key')
+})
+
 test('配置保存成功但凭据失败时说明部分结果，修正后可重试且保留旧凭据', async () => {
   await openSettings('备用网关')
   const settings = page.getByRole('dialog', { name: '全局设置', exact: true })
