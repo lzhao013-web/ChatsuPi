@@ -5,9 +5,15 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
 if (process.platform !== 'win32') throw new Error('此脚本仅验收 Windows NSIS 安装包。其他平台需执行对应安装验收。')
-const check = spawnSync('powershell.exe', ['-NoProfile', '-Command',
-  String.raw`$ErrorActionPreference='Stop'; Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'ChatsuPi' | Select-Object -ExpandProperty DisplayName`], { encoding: 'utf8', windowsHide: true })
-if (check.status !== 0) throw new Error('无法检查既有安装，停止安装测试')
+const check = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', String.raw`
+  $ErrorActionPreference = 'Stop'
+  foreach ($hive in 'HKCU:', 'HKLM:') {
+    $path = $hive + '\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    if (Test-Path -LiteralPath $path) {
+      Get-ChildItem -LiteralPath $path | Where-Object { $_.GetValue('DisplayName') -eq 'ChatsuPi' } | Select-Object -ExpandProperty PSChildName
+    }
+  }`], { encoding: 'utf8', windowsHide: true })
+if (check.status !== 0) throw new Error(`无法检查既有安装，停止安装测试：${check.error?.message ?? check.stderr.trim()}`)
 if (check.stdout.trim()) throw new Error('检测到已有 ChatsuPi 安装，为避免覆盖，停止安装测试')
 const { version } = JSON.parse(await readFile('apps/desktop/package.json', 'utf8'))
 const installer = resolve(`release/ChatsuPi-${version}-x64-setup.exe`)
