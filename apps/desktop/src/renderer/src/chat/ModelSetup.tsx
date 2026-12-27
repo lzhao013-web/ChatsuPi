@@ -159,7 +159,7 @@ export function ModelSetup({ state, busy, save, report, skip, create, practice }
     </div>
     <header className="home-hero">
       <div key={step} className="setup-enter" aria-live="polite"><h2 tabIndex={-1}>{title}</h2><p>{help}</p></div>
-      <img src="./guide-welcome.webp" alt="" width={852} height={498} />
+      <img src="./guide-welcome.svg" alt="" width={300} height={175} />
     </header>
     <ol className="setup-steps" aria-label="接入进度">{steps.map((label, index) => <li key={label} aria-current={index + 1 === step ? 'step' : undefined} className={index + 1 < step ? 'complete' : ''}>
       <span>{index + 1 < step ? <Check size={15} strokeWidth={2.5} /> : index + 1}</span>{label}

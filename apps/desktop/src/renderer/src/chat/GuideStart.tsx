@@ -89,7 +89,7 @@ export function GuideStart({ heading, state, busy, canConnect, hasDraft, prefill
         <div><h3 ref={heading} tabIndex={-1}>你想先做什么？</h3>
           <p>{canConnect ? '选一件事，我带你一步步做。你也可以直接问我。' : '你可以直接查看步骤，跟着练习。为这段对话选好模型后，我就能回答你的问题。'}</p>
         </div>
-        <img src="./guide-welcome.webp" alt="" width={852} height={498} />
+        <img src="./guide-welcome.svg" alt="" width={300} height={175} />
       </header>
       <div ref={choices} className="home-tiles">{topicKeys.map(key => {
         const { title, hint, Icon } = topics[key]

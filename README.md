@@ -1,6 +1,6 @@
 # ChatsuPi
 
-<img align="right" src="apps/desktop/src/renderer/public/guide-welcome.webp" alt="" width="156">
+<img align="right" src="apps/desktop/src/renderer/public/guide-welcome.svg" alt="" width="156">
 
 **ChatsuPi 是一款本地优先的桌面 AI 聊天客户端，支持日常助手和角色扮演（RP）。**
 

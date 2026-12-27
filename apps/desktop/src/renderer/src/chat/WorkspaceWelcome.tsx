@@ -99,7 +99,7 @@ function HomeGuide({ state, returning, setGuideOpen, setGuideHidden, status, mod
           <button type="button" className="home-link" disabled={busy} onClick={openPersonaSettings}>{persona?.name.trim() || '设人设'}<ChevronRight size={15} /></button>
         </div>}
       </div>
-      <img src="./guide-welcome.webp" alt="" width={852} height={498} />
+      <img src="./guide-welcome.svg" alt="" width={300} height={175} />
     </header>
     {expanded && <section className="home-setup" aria-label="快速上手">
       <div className="home-header">

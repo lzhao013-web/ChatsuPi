@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 175" width="300" height="175" stroke-linejoin="round" stroke-linecap="round">
+  <style>
+    .edge { stroke: #895021; }
+    .bubble { fill: #fff6e3; stroke: #955c26; }
+    .rays { stroke: #ab6622; }
+    .dots { fill: #ab6622; }
+    @media (prefers-color-scheme: dark) {
+      .edge { stroke: #ffc76d; }
+      .bubble { fill: #3e3024; stroke: #e6b56f; }
+      .rays { stroke: #f4c578; }
+      .dots { fill: #f4c578; }
+    }
+  </style>
+  <g transform="rotate(9 201 70)">
+    <path class="bubble" stroke-width="3.2" d="M196 24C239 22 263 39 263 66Q263 88 238 101L242 119Q242 124 237 121L212 109Q191 112 168 106C143 98 133 85 133 66C133 42 160 25 196 24Z"/>
+    <g class="dots">
+      <circle cx="185" cy="67" r="5.2"/>
+      <circle cx="206" cy="67" r="5.2"/>
+      <circle cx="227" cy="67" r="5.2"/>
+    </g>
+  </g>
+  <g transform="rotate(-10 111 92)">
+    <path class="edge" fill="#d78932" stroke-width="3" d="M60 130Q39 116 44 97Q36 82 48 69Q48 52 68 48Q76 34 94 38Q107 27 123 37Q140 31 152 46Q171 47 174 65Q189 77 181 94Q187 111 170 121Q164 139 146 136Q134 151 117 144Q100 152 90 145L63 154Q57 157 58 150Z"/>
+    <path fill="#f6bb56" stroke="#9f5c22" stroke-width="2.8" d="M61 125Q39 110 44 91Q36 76 48 63Q48 46 68 42Q76 28 94 32Q107 21 123 31Q140 25 152 40Q171 41 174 59Q189 71 181 88Q187 105 170 115Q164 133 146 130Q134 145 117 138Q100 146 90 139L63 148Q57 151 58 144Z"/>
+    <ellipse cx="113" cy="83" rx="56" ry="43" fill="#efaa42" stroke="#ffe0a2" stroke-width="2.6"/>
+    <g fill="#b97629">
+      <circle cx="73" cy="61" r="2.3"/>
+      <circle cx="92" cy="50" r="2.1"/>
+      <circle cx="118" cy="48" r="2.5"/>
+      <circle cx="143" cy="55" r="2.4"/>
+      <circle cx="157" cy="73" r="2.2"/>
+      <circle cx="155" cy="95" r="2.6"/>
+      <circle cx="136" cy="111" r="2.1"/>
+      <circle cx="111" cy="117" r="2.5"/>
+      <circle cx="85" cy="110" r="2.3"/>
+      <circle cx="69" cy="97" r="2.3"/>
+      <circle cx="66" cy="79" r="1.7"/>
+    </g>
+    <g fill="none" stroke-width="9.5">
+      <defs>
+        <path id="pi" d="M83 76C89 60 126 71 143 65M106 68Q106 89 94 101M128 68C125 83 117 112 137 97"/>
+      </defs>
+      <use href="#pi" stroke="#be7028" y="3"/>
+      <use href="#pi" stroke="#fffaeb"/>
+    </g>
+  </g>
+  <path class="rays" fill="none" stroke-width="3.2" d="M40 43l-9-9m23-1-4-12m149 104 5 11m6-18 12 7"/>
+  <path fill="#dc9030" d="M265 25Q266 38 277 40Q266 42 265 55Q263 42 252 40Q263 38 265 25M27 93q1 10 10 12-9 2-10 12-1-10-10-12 9-2 10-12"/>
+</svg>
