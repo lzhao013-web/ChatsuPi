@@ -5,6 +5,11 @@ import { ToolError } from '@chatsupi/core/modules'
 const blocked = (part: string) => /^(?:\.git|\.ssh|\.aws|\.azure|\.gnupg|\.kube|\.npmrc|\.netrc|\.git-credentials|id_rsa|id_ed25519|node_modules|credentials)$/i.test(part) || /^\.env(?:\.|$)/i.test(part) || /\.(?:pem|key|pfx|p12)$/i.test(part)
 export class FileAccessError extends ToolError {}
 
+const outsideRoot = (rel: string) => isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`)
+function checkRelativePath(rel: string) {
+  if (outsideRoot(rel) || rel.split(sep).some(part => part.includes(':') || blocked(part))) throw new FileAccessError('路径不在授权范围内或属于受保护内容')
+}
+
 export class FileAccess {
   private canonicalRoot: Promise<string> | null = null
   constructor(private readonly directory: string) {}
@@ -17,20 +22,19 @@ export class FileAccess {
     if (!(await stat(root)).isDirectory()) throw new FileAccessError('工作目录不存在或不是目录')
     return root
   }
-  private relativePath(root: string, target: string): string {
-    const rel = relative(root, target)
-    if (isAbsolute(rel) || rel === '..' || rel.startsWith(`..${sep}`) || rel.split(sep).some(part => part.includes(':') || blocked(part))) throw new FileAccessError('路径不在授权范围内或属于受保护内容')
-    return rel
-  }
   async path(value: string): Promise<string> {
-    const root = await this.root(), target = resolve(root, value), rel = this.relativePath(root, target)
+    const root = await this.root(), target = resolve(root, value)
+    let rel = relative(root, target)
+    // 所选目录可能使用 Windows 短路径。只用原路径计算相对位置，逐级检查和访问仍从真实根目录开始。
+    if (isAbsolute(value) && outsideRoot(rel)) rel = relative(this.directory, target)
+    checkRelativePath(rel)
     let current = root
     for (const part of rel.split(sep).filter(Boolean)) {
       current = resolve(current, part)
       if ((await lstat(current)).isSymbolicLink()) throw new FileAccessError('不访问符号链接或目录联接')
     }
-    const actual = await realpath(target)
-    this.relativePath(root, actual)
+    const actual = await realpath(current)
+    checkRelativePath(relative(root, actual))
     return actual
   }
   /** 新文件还没有真实路径。校验已有父目录，并单独校验目标文件名。 */

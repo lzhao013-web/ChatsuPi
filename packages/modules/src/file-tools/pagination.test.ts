@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest'
-import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileTools } from './index'
@@ -15,6 +15,10 @@ async function fixture() {
   folders.push(folder)
   const root = join(folder, 'workspace')
   await mkdir(root)
+  return { folder, root, ...toolsFor(root) }
+}
+
+function toolsFor(root: string) {
   const tools = fileTools.contributeTools!({ read: true, list: true, search: true }, { workspaceDirectory: root, userPersona: null })
   async function execute<T>(toolId: string, args: object, signal = new AbortController().signal): Promise<T> {
     const { tool } = tools.find((entry) => entry.toolId === toolId)!
@@ -24,7 +28,7 @@ async function fixture() {
     if (part.type !== 'text') throw new Error('缺少文件工具结果')
     return JSON.parse(part.text) as T
   }
-  return { folder, root,
+  return {
     read: (args: object) => execute<Awaited<ReturnType<typeof readFileRange>>>('read', args),
     list: (args: object) => execute<Awaited<ReturnType<typeof listDirectory>>>('list', args),
     search: (args: object, signal?: AbortSignal) => execute<Awaited<ReturnType<typeof searchFiles>>>('search', args, signal),
@@ -81,6 +85,26 @@ it('目录按返回的位置续页，越界路径、受保护内容和目录链�
     matches: [{ path: 'a.txt' }, { path: 'b.txt' }], skipped: 0, notice: expect.stringContaining('排除链接和受保护名称'),
   })
   expect(await search({ path: root, query: '受保护内容' })).toMatchObject({ matches: [], skipped: 0 })
+})
+
+it('工作目录的原始绝对路径和真实路径都可用，但不跟随目录内的链接', async () => {
+  const { folder, root } = await fixture()
+  const alias = join(folder, 'selected'), docs = join(root, 'docs')
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir'
+  await mkdir(docs)
+  await writeFile(join(docs, 'note.txt'), '搜索目标')
+  await symlink(root, alias, linkType)
+  await symlink(docs, join(root, 'linked'), linkType)
+  const { search, read } = toolsFor(alias)
+  expect((await search({ path: alias, query: '搜索目标' })).matches).toMatchObject([{ path: 'docs/note.txt' }])
+  for (const base of [alias, await realpath(root)]) {
+    expect((await read({ path: join(base, 'docs', 'note.txt') })).text).toBe('搜索目标')
+    await expect(read({ path: join(base, 'linked', 'note.txt') })).rejects.toThrow('链接')
+  }
+  await expect(read({ path: join(alias, '.env') })).rejects.toThrow('授权范围')
+  const other = join(folder, 'selected-other')
+  await symlink(docs, other, linkType)
+  await expect(read({ path: join(other, 'note.txt') })).rejects.toThrow('授权范围')
 })
 
 it('选择受保护目录作为工作目录时也不能读取内容', async () => {
