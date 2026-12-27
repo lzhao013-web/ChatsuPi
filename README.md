@@ -6,7 +6,7 @@
 
 在 ChatsuPi 里，助手和角色都叫「实体」。写推理小说时，你可以给审稿助手装上文件工具，让它对照原稿查找矛盾。再邀请故事里的侦探加入对话，听听她会怎样质疑证词。你可以决定让她看到哪段历史、下一句由谁回答。
 
-[快速开始](#快速开始) · [官方资源](#官方资源) · [数据与权限](#数据与权限) · [文档](#文档) · [参与贡献](CONTRIBUTING.md)
+**[下载正式版](https://github.com/lzhao013-web/ChatsuPi/releases/latest)** · [快速开始](#快速开始) · [官方资源](#官方资源) · [数据与权限](#数据与权限) · [文档](#文档) · [参与贡献](CONTRIBUTING.md)
 
 ## 功能概览
 
@@ -18,21 +18,23 @@
 
 ## 快速开始
 
-可以从源码启动，也可以登录 GitHub 下载 [Actions 测试包](doc/guides/running-and-testing.md#github-actions-打包)。测试包不是正式发行版。ChatsuPi 基于 Electron，不附带模型或 API Key。**首次聊天前，请先接入一个模型。**
+打开[最新正式版下载页](https://github.com/lzhao013-web/ChatsuPi/releases/latest)，按系统选择文件。使用正式版无需安装 Node.js 或 Bun。开发者也可以[从源码启动](#从源码启动)。
 
-安装 [Node.js](https://nodejs.org/) 24.x（至少 24.19.0）和 [Bun](https://bun.sh/) 1.4.2。在仓库根目录运行：
+| 系统 | 下载文件（按文件名结尾选择） | 安装与启动 |
+| --- | --- | --- |
+| Windows x64 | `-x64-setup.exe` | 运行安装程序，按提示安装 |
+| macOS · Apple Silicon（M 系列） | `-mac-arm64.dmg` 或 `-mac-arm64.zip` | 打开 DMG 或解压 ZIP，将 ChatsuPi 拖到「应用程序」 |
+| macOS · Intel | `-mac-x64.dmg` 或 `-mac-x64.zip` | 打开 DMG 或解压 ZIP，将 ChatsuPi 拖到「应用程序」 |
+| Linux x86_64 | `-linux-x86_64.AppImage` | 在文件属性中允许作为程序执行，再双击运行 |
 
-```sh
-bun install --frozen-lockfile
-bun run dev
-```
-
-首次安装会下载 Electron 并编译 `better-sqlite3`。遇到下载或编译问题，见[安装与构建](CONTRIBUTING.md#安装与构建)。
+Windows 安装包未签名，macOS 应用没有 Developer ID 签名或 Apple 公证，系统可能阻止打开。可用下载页的 `SHA256SUMS.txt` 核对文件。
 
 ### 第一次聊天
 
+ChatsuPi 不附带模型或 API Key。**首次聊天前，请先接入一个模型。**
+
 1. 选择接入方式：[ChatGPT 订阅](doc/configuration-design.md#使用-chatgpt-订阅)、API 服务商、本地模型或自定义兼容接口。使用本地模型时，请先启动 Ollama、LM Studio 或 llama.cpp 的模型服务。
-2. 按提示登录或填写连接信息。只有服务明确支持免密访问时，才勾选「此接口不需要 API Key」。
+2. 按提示登录或填写连接信息。只有服务明确支持免密访问时，才勾选「此接口不需要 API Key」。在 Linux 上无法保存凭据时，请[检查系统密钥环](doc/configuration-design.md#4-平台差异)。
 3. 选择有权使用的模型，点「保存并继续」。
 4. 点「开始聊天」创建基础助手，输入并发送第一条消息。
 
@@ -41,6 +43,19 @@ bun run dev
 练习是可选的。需要教程时，在模型配置保存后点「操作练习（可选）」，或从主页打开「入门指引」。尚未接入模型时，也可以展开「接入帮助」查看离线课程。
 
 不知道怎么设置？点「问问 AI 向导」，试着问：「我想让助手记住我的阅读偏好，但每本书单独记进度，怎么设？」[查看入门指南](doc/guides/getting-started.md)
+
+### 从源码启动
+
+安装 [Git](https://git-scm.com/)、[Node.js](https://nodejs.org/) 24.x（至少 24.19.0）和 [Bun](https://bun.sh/) 1.4.2，然后运行：
+
+```sh
+git clone https://github.com/lzhao013-web/ChatsuPi.git
+cd ChatsuPi
+bun install --frozen-lockfile
+bun run dev
+```
+
+首次安装会下载 Electron 并编译 `better-sqlite3`。遇到下载或编译问题，见[安装与构建](CONTRIBUTING.md#安装与构建)。
 
 ## 官方资源
 
@@ -51,7 +66,7 @@ bun run dev
 | ![福尔摩斯与华生场景封面](examples/official/covers/holmes-watson.webp) | ![新星超能事务集团场景封面](examples/official/covers/nova.webp) |
 | 从贝克街的日常聊起，或选一桩案件，和侦探一起核对证词。 | 在 30 天内经营一家英雄公司，招募伙伴、分派委托、准备资质复审。 |
 
-目录和封面随客户端提供。完整资源包在 GitHub Releases 发布后，点「刷新目录」再「下载并导入」。每次导入都创建独立副本，不覆盖已有对话。[各资源的玩法与配置](doc/guides/getting-started.md#选择官方资源)
+目录和封面随客户端提供。点「刷新目录」，选择资源，再点「下载并导入」。也可以[单独下载官方资源包](https://github.com/lzhao013-web/ChatsuPi/releases/tag/official-v1)。每次导入都创建独立副本，不覆盖已有对话。[各资源的玩法与配置](doc/guides/getting-started.md#选择官方资源)
 
 ## 数据与权限
 
@@ -73,7 +88,7 @@ bun run dev
 
 ## 平台与许可证
 
-提供 Windows x64、macOS（Apple Silicon 和 Intel）及 Linux x86_64 打包流程。Windows 安装包未签名，macOS 应用没有 Developer ID 签名或 Apple 公证。各平台的自动验证范围见[运行与验证](doc/guides/running-and-testing.md#github-actions-打包)。
+各平台的打包流程、Actions 测试包下载方式和自动验证范围见[运行与验证](doc/guides/running-and-testing.md#github-actions-打包)。
 
 ChatsuPi 的代码和自制素材统一采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.0-only`，仅第 3 版）。自制素材包括应用图标、界面插画、内置向导和[官方资源](examples/official/README.md#许可证)中的角色、场景、封面及配图。对于 AI 生成的图片，本项目仅在有权许可的范围内适用该协议。
 

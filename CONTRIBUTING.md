@@ -8,9 +8,12 @@
 
 ## 安装与构建
 
-先按 [README](README.md#快速开始) 安装 Node.js 和 Bun。版本以 [package.json](package.json) 为准。使用 `bun install --frozen-lockfile` 安装依赖，保留 `bun.lock` 和[模型 SDK 补丁](patches/README.md)，不混用包管理器。
+按 README 中的[源码启动步骤](README.md#从源码启动)准备开发环境。版本以 [package.json](package.json) 为准。使用 `bun install --frozen-lockfile` 安装依赖，保留 `bun.lock` 和[模型 SDK 补丁](patches/README.md)，不混用包管理器。
 
-- **Electron 下载或校验失败**：首次安装需要从 GitHub 下载 Electron。检查网络和下载来源后重跑安装命令，不要跳过校验。
+- **Electron 下载缓慢**：首次安装需要从 GitHub 下载 Electron。直连正常时无需设置代理。如果终端已设置 `HTTPS_PROXY` 或 `https_proxy`，可以让 Node.js 使用现有代理重试：
+  - Bash 或 Zsh：运行 `NODE_USE_ENV_PROXY=1 bun install --frozen-lockfile`。
+  - PowerShell：在新窗口中运行 `$env:NODE_USE_ENV_PROXY = '1'`，再运行 `bun install --frozen-lockfile`。关闭窗口后设置失效。
+- **Electron 下载或校验失败**：检查网络和下载来源后重跑安装命令，不要跳过校验。
 - **`better-sqlite3` 编译失败**：检查 Python、C++ 构建工具和 Electron 头文件下载，修复后运行 `bun run rebuild:native`。
 - **字体缺失**：`bun run dev` 默认回退到系统字体。需要预览内置字体时，设置环境变量 `CHATSUPI_DOWNLOAD_FONTS=1` 再启动。`bun run build` 会按[字体清单](apps/desktop/build-tools/fonts.ts)下载缺失的字体并校验，失败会中止构建。`bun run package` 会把字体和相应许可一起打包。
 

@@ -1,6 +1,6 @@
 # 运行与验证
 
-开发环境与首次启动见根目录 [README](../../README.md#快速开始)。实际脚本以 [package.json](../../package.json) 为准。
+安装正式版见[快速开始](../../README.md#快速开始)。准备开发环境见[从源码启动](../../README.md#从源码启动)。实际脚本以 [package.json](../../package.json) 为准。
 
 ## 检查、构建与桌面测试
 
