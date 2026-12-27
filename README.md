@@ -74,4 +74,8 @@ bun run dev
 
 已有 Windows x64 运行、打包和安装记录，相关安装包未签名。macOS 和 Linux 有打包配置，尚待实机验证。
 
-项目采用 [AGPL-3.0-only](LICENSE)。欢迎[反馈问题或参与开发](CONTRIBUTING.md)。发现安全问题请先看[安全报告说明](SECURITY.md)，不要在公开 Issue 中粘贴凭据或私人对话。
+ChatsuPi 的代码和自制素材统一采用 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.0-only`，仅第 3 版）。自制素材包括应用图标、界面插画、内置向导和[官方资源](examples/official/README.md#许可证)中的角色、场景、封面及配图。对于 AI 生成的图片，本项目仅在有权许可的范围内适用该协议。
+
+第三方依赖和[字体](apps/desktop/src/renderer/public/fonts/)保留各自的许可证。你自己的聊天记录、导入的素材和创作内容不会因为使用 ChatsuPi 而自动适用本协议。
+
+欢迎[反馈问题或参与开发](CONTRIBUTING.md)。发现安全问题请先看[安全报告说明](SECURITY.md)，不要在公开 Issue 中粘贴凭据或私人对话。
