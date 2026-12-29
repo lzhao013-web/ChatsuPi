@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, CircleAlert } from 'lucide-react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert } from 'lucide-react'
 import { useActionPopover } from '../components/ui/use-action-popover'
 import { Button } from '../components/ui/button'
 import { ActivityToggle } from './ActivityToggle'
@@ -93,10 +93,12 @@ function StatusPicker({ all, selected, expanded, body, show }: {
   const { triggerProps, panelProps, activate } = useActionPopover(active)
   const [level, setLevel] = useState<{ membersOf?: string; returnTo?: string }>({})
   const groups = panelMenu(all, selected), entries = groups.flatMap(group => group.panels)
-  const current = entries.find(entry => entry.current)!
+  const currentIndex = entries.findIndex(entry => entry.current)
+  const current = entries[currentIndex]
   const submenu = entries.find(entry => entry.instanceId === level.membersOf && entry.members.length)
   const focusPanel = level.returnTo ?? current.instanceId
-  const canChoose = entries.length > 1 || current.members.length > 0
+  const multiple = entries.length > 1
+  const canChoose = multiple || current.members.length > 0
   const toggle = expanded ? '收起状态面板' : '展开状态面板'
   const skipped = selected.panel.current?.state === 'skipped' ? '已跳过本轮结算' : undefined
   const choose = (item: PanelChoice) => activate(() => show(true, item.panel))
@@ -114,12 +116,16 @@ function StatusPicker({ all, selected, expanded, body, show }: {
   </span>
   const switchLabel = `切换状态面板：${current.summary}`
   const picker = canChoose && <button type="button" {...triggerProps} aria-haspopup="menu"
-    aria-label={switchLabel} title={switchLabel}>{summary}</button>
+    aria-label={switchLabel} title={switchLabel} aria-description={multiple ? `第 ${currentIndex + 1} 块，共 ${entries.length} 块` : undefined}>
+    {summary}<ChevronDown size={12} aria-hidden="true" />
+  </button>
   return <div className="status-dock-nav">
     <h3 aria-label={current.summary}>
       <ActivityToggle title={canChoose ? toggle : current.summary} aria-label={toggle} aria-description={skipped}
         expanded={expanded} controls={body} toggle={() => show(!expanded)} action={picker}>
-        <span>状态面板</span>{!canChoose && summary}
+        <span>状态面板</span>
+        {multiple && <span className="tabular-nums">{currentIndex + 1}/{entries.length}</span>}
+        {!canChoose && summary}
       </ActivityToggle>
     </h3>
     {canChoose && <div {...panelProps} className="status-picker-menu" role="menu" aria-label={submenu ? `${submenu.title} · 成员视角` : '切换状态面板'}
