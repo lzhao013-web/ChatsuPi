@@ -8,15 +8,20 @@ import { parseToolArguments } from './tool-arguments'
 import { publicUrl } from './web-tools/http'
 
 const labels = { avatar: '头像', portrait: '立绘', background: '氛围背景' }
-const image = {
-  entityId: z.uuid(), target: z.enum(['scene', 'entity']).optional().describe('默认修改专属实体原件或通用实体的场景覆盖。scene 只改本场景。entity 仅限本场景专属实体。'),
-  resourceId: z.uuid().optional().describe('消息附图或本会话工具生成图片的资源 ID，不是本机素材 ID。'),
-  imageUrl: z.string().min(1).max(8192).optional().describe('没有可用附图或资源时才提供的公开图片地址。'),
-}
-const picture = z.strictObject({ ...image, imageField: z.enum(['avatar', 'portrait', 'background']),
-  action: z.enum(['set', 'clear', 'follow']).optional(), assetId: z.uuid().optional().describe('仅可复用该成员素材库中已有的图片。') })
+const entityId = z.uuid()
+const target = z.enum(['scene', 'entity']).optional().describe('默认修改专属实体原件或通用实体的场景覆盖。scene 只改本场景。entity 仅限本场景专属实体。')
+const resourceId = z.uuid().optional().describe('消息附图或本会话工具生成图片的资源 ID，不是本机素材 ID。')
+const imageUrl = z.string().min(1).max(8192).optional().describe('没有可用附图或资源时才提供的公开图片地址。')
+const picture = z.strictObject({
+  entityId, imageField: z.enum(['avatar', 'portrait', 'background']),
+  target, action: z.enum(['set', 'clear', 'follow']).optional(),
+  resourceId, assetId: z.uuid().optional().describe('仅可复用该成员素材库中已有的图片。'), imageUrl,
+})
 const asset = imageLibrarySchema.element.omit({ id: true }).partial().extend({ group: imageLibrarySchema.element.shape.group.nullable() })
-const library = z.strictObject({ ...image, ...asset.shape, action: z.enum(['add', 'update', 'remove', 'follow']), assetId: z.uuid().optional() })
+const library = z.strictObject({
+  entityId, action: z.enum(['add', 'update', 'remove', 'follow']),
+  target, resourceId, assetId: z.uuid().optional(), imageUrl, ...asset.shape,
+})
 
 function imageScope(access: ConfigurationActions['members'], source: MemberScope, args: z.infer<typeof picture | typeof library>) {
   const { exclusive } = access.inspectMember(source, args.entityId)
@@ -29,7 +34,7 @@ function imageScope(access: ConfigurationActions['members'], source: MemberScope
 export function sceneMemberImages(access: ConfigurationActions['members'], source: MemberScope): ToolContribution[] {
   return [{ toolId: 'image', scope: async raw => imageScope(access, source, parseToolArguments(picture, raw)), tool: {
     name: 'set_scene_member_image', label: '设置成员图片', parameters: z.toJSONSchema(picture),
-    description: '设置成员头像、立绘或氛围背景。默认 set，提供 resourceId、该成员素材库 assetId 或 imageUrl 三者之一。省略来源使用可用附图或让用户本机选图。clear 清空，follow 恢复跟随原实体。',
+    description: '设置成员头像、立绘或氛围背景。默认 set。使用本会话生成的图片时，直接填写绘图结果中对应的 resourceId，无需用户重新选图。省略来源不会自动选用生成图，而是使用可用的消息附图或让用户从本机选图。resourceId、该成员素材库的 assetId 和 imageUrl 最多填一项。clear 清空，follow 恢复跟随原实体。',
     imageInput: raw => {
       const { action = 'set', imageField, resourceId, imageUrl, assetId } = parseToolArguments(picture, raw)
       if (action !== 'set' && assetId) throw new ToolError('清空或恢复跟随时不能指定素材。')
@@ -40,7 +45,7 @@ export function sceneMemberImages(access: ConfigurationActions['members'], sourc
       const label = labels[imageField], selected = assetId ?? imageId
       if (action === 'set' && !selected) throw new ToolError('请先选择图片。')
       const plan = access.prepareProfile(source, entityId, (member, before) => {
-        if (assetId && !(before.imageLibrary ?? member.imageLibrary)?.some(a => a.id === assetId)) throw new ToolError('只能选择该成员素材库中的图片。')
+        if (assetId && !(before.imageLibrary ?? member.imageLibrary)?.some(a => a.id === assetId)) throw new ToolError('assetId 只能引用该成员素材库中已有的图片。若要使用刚生成的图片，请改传 resourceId，不要传 assetId。')
         const profile = { ...before }
         if (action === 'follow') delete profile[imageField]
         else profile[imageField] = action === 'clear' ? null : selected
