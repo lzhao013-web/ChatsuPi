@@ -204,6 +204,8 @@ export interface ModuleSessionScope {
   otherEntityImages?: () => readonly { id: string; name: string; entityId: string; entityName: string }[]
   webProxyUrl?: string
   content?: import('./entity-content').EntityContentReader
+  tableMemberId?: string
+  tableValue?: (instanceId: string, viewId: string) => import('./entity-content').ContentResult
   publicField?: (instanceId: string, key: string) => import('./processing').FieldValue | undefined
   statusCurrent?: ReadonlyMap<string, import('./status-panel').StatusValues>
   statusUpdate?: readonly import('./status-panel').PanelTarget[]

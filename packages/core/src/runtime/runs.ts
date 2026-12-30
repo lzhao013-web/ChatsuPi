@@ -24,6 +24,8 @@ import type { ChatStore } from '../storage/chat-store'
 import { createSnapshotPacker } from '../storage/run-snapshots'
 import { StatusStore, type StatusTurn } from '../storage/status-store'
 import { archiveStatusIssue, sessionStatus, settlementInput, stagePanelBatch, settleStatus, statusBudget, statusFinishIssue, statusTurn } from './status-panel'
+import { DataTables } from '../storage/data-tables'
+import { adoptTableChanges } from './table-turns'
 import { publishReply, type ReplyWrite } from './publish-reply'
 import { syncSceneVersion, type SceneVersion } from './scene-status'
 import type { SceneMemberActions } from './scene-member-actions'
@@ -388,7 +390,7 @@ export class RunService {
             savedRunText = saved.text
             pendingStatus = saved.pending
             if (operation.result.kind === 'append' && current.scene && !current.scene.speakerPinned) advancedBy = entity.id
-            if (operation.result.kind === 'replace') finishNotice = formatMemoryNotice('regenerate-done', memoryPlan)
+            finishNotice = [saved.tableNotice, operation.result.kind === 'replace' && formatMemoryNotice('regenerate-done', memoryPlan)].filter(Boolean).join('')
           } else if (result.status !== 'succeeded' && operation.result.kind === 'replace') {
             const restored: { bookName: string; scope: 'session' | 'entity' | 'scene' }[] = []
             for (const [bookId, baseline] of restoreEntries) {
@@ -452,9 +454,9 @@ export class RunService {
   private adoptReply(current: Session, entity: Entity, change: ReplyWrite, settlement: {
     frames: readonly SettlementInput[]; statusUser: string | null; allowTools: boolean
   }) {
-    const prior = current.scene && change.operation.result.kind !== 'append' ? current.messages.find(m => m.id === change.replyId) : undefined
+    const prior = change.operation.result.kind !== 'append' ? current.messages.find(m => m.id === change.replyId) : undefined
     const previousId = prior && savedModelReply(prior) ? prior.runId : undefined
-    const previous = previousId ? this.status.selected([previousId]).get(previousId) : undefined
+    const previous = current.scene && previousId ? this.status.selected([previousId]).get(previousId) : undefined
     const registry = current.scene && settlement.frames.length ? this.registry.forGlobal(this.store.configs.global()) : this.registry
     const { reply, inherited } = publishReply(this.store, current, entity, change)
     const pending: StatusTurn[] = []
@@ -464,7 +466,8 @@ export class RunService {
       this.savePanel(current, registry, reply.runId, turn, previousId && old ? { runId: previousId, turn: old } : undefined, inherited)
       if (turn.state === 'pending') pending.push(turn)
     }
-    return { text: reply.text, pending }
+    const tableNotice = adoptTableChanges(new DataTables(this.store.db), previousId, change)
+    return { text: reply.text, pending, tableNotice }
   }
   private finishProcessing(turn: ProcessingTurn, failed: boolean) {
     this.store.transaction(() => {
@@ -523,6 +526,7 @@ export class RunService {
             const saved = this.adoptReply(current, entity, { operation: run, runId, replyId, text, linkedGroups, inheritFrom, partialId: resumePartialId ?? null },
               { frames: panels, statusUser: resume.statusUser, allowTools: resume.allowTools })
             this.store.adoptProcessedReply(session.id, runId, saved.text, replyId)
+            notice = [saved.tableNotice, notice].filter(Boolean).join('')
             pending = saved.pending
           }
           turn.persist(failures.length ? 'extra' : undefined)

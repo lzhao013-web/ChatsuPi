@@ -6,3 +6,8 @@
   --status-line: var(--border);
 }
 :where(.status-panel-content) { container: status-panel / inline-size; }
+:where(.status-records) { min-width: 0; max-width: 100%; overflow: auto; font-variant-numeric: tabular-nums; }
+:where(.status-records table) { width: 100%; border-collapse: collapse; font: inherit; color: inherit; }
+:where(.status-records th, .status-records td) { padding: 4px 8px; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); text-align: start; vertical-align: top; }
+:where(.status-records th) { white-space: nowrap; }
+:where(.status-records td) { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 4em; }

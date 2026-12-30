@@ -4,6 +4,29 @@ import { statusPanelModuleId } from '../contracts/status-panel'
 import type { SessionSettings } from '../contracts/configuration'
 import type { RuntimeRegexRule } from '../contracts/regex'
 
+export function migrateSceneOptions(db: Database.Database) {
+  const parent = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='entities'").get() ? 'entities' : 'entity_refs'
+  db.exec(`ALTER TABLE scenes ADD COLUMN options_json TEXT;
+   CREATE TABLE scene_status (
+     scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+     binding TEXT NOT NULL, owner TEXT NOT NULL, values_json TEXT NOT NULL,
+     PRIMARY KEY(scene_id, binding, owner)
+   );
+   ALTER TABLE memory_entries RENAME TO old_memory_entries;
+   ALTER TABLE memory_books RENAME TO old_memory_books;
+   CREATE TABLE memory_books (id TEXT PRIMARY KEY, instance_id TEXT NOT NULL,
+     entity_id TEXT REFERENCES ${parent}(id) ON DELETE CASCADE,
+     session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE, revision INTEGER NOT NULL DEFAULT 1,
+     scene_id TEXT REFERENCES scenes(id) ON DELETE CASCADE, CHECK ((entity_id IS NULL) != (scene_id IS NULL)));
+   INSERT INTO memory_books SELECT *, NULL FROM old_memory_books;
+   CREATE TABLE memory_entries (book_id TEXT NOT NULL REFERENCES memory_books(id) ON DELETE CASCADE,
+     key TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(book_id,key));
+   INSERT INTO memory_entries SELECT * FROM old_memory_entries;
+   DROP TABLE old_memory_entries;
+   DROP TABLE old_memory_books;
+   CREATE INDEX memory_instances ON memory_books(instance_id);`)
+}
+
 export const sceneTables = `
   CREATE TABLE scenes (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('direct','group')), name TEXT NOT NULL, background TEXT NOT NULL, members_json TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1);
   INSERT INTO scenes (id, kind, name, background, members_json) SELECT DISTINCT entity_id, 'direct', '', '', json_array(entity_id) FROM sessions;

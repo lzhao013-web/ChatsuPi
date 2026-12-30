@@ -1,5 +1,6 @@
 import type { FlowTrial, FlowTrialProgress, ProcessingAttempt, ProcessingTrial, ProcessingDetail } from './processing'
 import { z } from 'zod'
+import { cellsSchema, tableSchema, type TablePage } from './data-table'
 import { checkSchema, sheetSchema, type DiceView, type DiceRecord } from './dice'
 import { entityFileSchema, sceneFileSchema, type NativeExportRequest } from './exchange'
 import { customMacrosSchema, initialActionSchema, sessionTitleSchema, type InitialSummary } from './initial-sessions'
@@ -102,6 +103,7 @@ interface ChatView {
   memoryBooks: MemoryBookView[]
   /** 删除时可能回滚记忆的消息，包含断点前已完成的写入。 */
   memoryWriteMessageIds: string[]
+  tableWriteMessageIds: string[]
   dice?: DiceView
   statusPanels?: StatusPanelView[]
   statusPanel?: StatusPanelView | null
@@ -267,6 +269,9 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message.delete'), ...sessionTarget, messageId: id }).strict(),
   z.strictObject({ type: z.literal('message.deleteAfter'), ...sessionTarget, messageId: id }),
   z.object({ type: z.literal('message.move'), ...sessionTarget, messageId: id, direction: z.enum(['up', 'down']) }).strict(),
+  z.strictObject({ type: z.literal('table.preview'), config: tableSchema }),
+  z.strictObject({ type: z.literal('table.page'), ...memberTarget, instanceId: id, search: z.string().max(200), offset: z.int().nonnegative(), archived: z.boolean() }),
+  z.strictObject({ type: z.literal('table.save'), ...memberTarget, instanceId: id, revision: z.int().nonnegative(), rowId: id.optional(), values: cellsSchema, archived: z.boolean() }),
   z.object({ type: z.literal('memory.save'), ...sessionTarget, instanceId: id, revision: version, entry: memoryEntrySchema, create: z.boolean() }).strict(),
   z.object({ type: z.literal('memory.delete'), ...sessionTarget, instanceId: id, revision: version, key: memoryKey }).strict(),
   z.object({ type: z.literal('memory.read-only'), ...memberTarget, instanceId: id, readOnly: z.boolean() }).strict(),
@@ -296,7 +301,8 @@ export interface RunPage { runs: RunRecord[]; next: string | null }
 export interface HistoryIndex { runs: (RunSummary & { sequences: number[] })[]; next: string | null }
 export type ChatCommand = z.infer<typeof chatCommandSchema>
 export type ToolApprovalCommand = Extract<ChatCommand, { type: 'tool.approve' }>
-export type ChatResult = { kind: 'compression'; archives: HistoryArchive[]; before: number; after: number } | { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
+export type ChatResult = { kind: 'table.preview'; views: { name: string; result: TablePage | import('./entity-content').ContentResult }[] }
+  | { kind: 'table'; page: TablePage } | { kind: 'compression'; archives: HistoryArchive[]; before: number; after: number } | { kind: 'settings'; version: number } | { kind: 'entity' | 'run' | 'preset'; id: string }
   | { kind: 'session'; id: string; sceneId?: string; initialId?: string }
   | { kind: 'dice'; record: DiceRecord; replyIssue?: string }
   | { kind: 'status-action'; replyIssue: string } | { kind: 'draft'; text: string } | { kind: 'done'; entryId?: string; initialId?: string }

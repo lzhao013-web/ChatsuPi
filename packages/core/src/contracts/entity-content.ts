@@ -2,9 +2,9 @@ import { z } from 'zod'
 import { entityAppearanceSchema } from './appearance'
 import { imageLibrarySchema } from './illustration'
 
-export const contentKind = z.enum(['text', 'image', 'audio', 'number', 'boolean', 'list'])
+export const contentKind = z.enum(['text', 'image', 'audio', 'number', 'boolean', 'list', 'rows'])
 export type ContentKind = z.infer<typeof contentKind>
-export const contentKindLabels = { text: '文本', image: '图片', audio: '音频', number: '数值', boolean: '是 / 否', list: '文本列表' }
+export const contentKindLabels = { text: '文本', image: '图片', audio: '音频', number: '数值', boolean: '是 / 否', list: '文本列表', rows: '记录表格' }
 export const contentRefSchema = z.strictObject({ source: z.union([z.literal('entity'), z.strictObject({ $instance: z.uuid() }), z.strictObject({ $image: z.uuid() })]), key: z.string().min(1).max(120) })
 export type ContentRef = z.infer<typeof contentRefSchema>
 export const contentValueSchema = z.discriminatedUnion('kind', [
@@ -13,16 +13,17 @@ export const contentValueSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('number'), value: z.number() }),
   z.strictObject({ kind: z.literal('boolean'), value: z.boolean() }),
   z.strictObject({ kind: z.literal('list'), value: z.array(z.string()).readonly() }),
+  z.strictObject({ kind: z.literal('rows'), value: z.strictObject({ columns: z.array(z.string()), rows: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))), total: z.int().nonnegative() }) }),
 ])
 export type ContentValue = z.infer<typeof contentValueSchema>
 export type ContentResult = ContentValue | { issue: string }
-export interface ContentItem { ref: ContentRef; kind: ContentKind; label: string; automatic?: false }
+export interface ContentItem { ref: ContentRef; kind: ContentKind; label: string; automatic?: false; localOnly?: boolean }
 export const sceneSituationField = { ref: { source: 'entity', key: 'sceneSituation' }, kind: 'text', label: '本场情况' } as const satisfies ContentItem
 export interface EntityContentReader {
   /** 当前成员已启用的来源在所选回复版本上的产出。 */
   replies(kind?: ContentKind): readonly ReplyResource[]
   list(kind?: ContentKind): readonly ContentItem[]
-  read(ref: ContentRef): ContentResult
+  read(ref: ContentRef, usage?: 'model'): ContentResult
 }
 export function contentRefKey({ source, key }: ContentRef): string {
   return JSON.stringify([source === 'entity' ? source : '$instance' in source ? `module:${source.$instance}` : `image:${source.$image}`, key])
@@ -94,6 +95,7 @@ export function currentResources(reader: EntityContentReader, selections: readon
 }
 export type ContentSnapshot = Record<string, ContentResult>
 export const contentDraftSchema = z.strictObject({ name: z.string().max(120), appearance: entityAppearanceSchema.optional(), imageLibrary: imageLibrarySchema.optional(),
+  sceneMemberId: z.uuid().optional(),
   instances: z.array(z.strictObject({ instanceId: z.uuid(), name: z.string().max(120), moduleId: z.string(), configVersion: z.int().positive(), enabled: z.boolean(), config: z.record(z.string(), z.unknown()) })),
 })
 export type ContentDraft = z.infer<typeof contentDraftSchema>

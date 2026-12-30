@@ -1,3 +1,5 @@
+import { DataTables } from '../storage/data-tables'
+import { manageTable, sessionTables } from './data-table'
 import { appendMessage } from './run-input'
 import { resolveCheck, saveSheet, sessionDice } from './dice'
 import type { Check, DiceView } from '../contracts/dice'
@@ -81,7 +83,7 @@ export class ChatService {
   constructor(db: Database.Database, private readonly dependencies: ChatDependencies) {
     this.memory = new MemoryStore(db)
     this.store = new ChatStore(db, dependencies.configs)
-    const seed = (e: Entity, id: string | null) => this.entities.seedMemory(e.instances, e.id, id)
+    const seed = (e: Entity, id: string | null) => this.entities.seedModuleData(e.instances, e.id, id)
     this.initial = new InitialSessions(this.store, dependencies.registry, seed)
     this.scenes = new Scenes(this.store, dependencies.registry, seed, this.initial)
     this.tools = new ToolStore(db)
@@ -321,7 +323,10 @@ export class ChatService {
           ids.forEach(id => this.assertIdle(id))
           ids.forEach(id => this.store.deleteSession(id))
           for (const profile of Object.values(scene.options?.members ?? {})) {
-            for (const instance of profile.instances ?? []) this.memory.removeInstance(instance.instanceId)
+            for (const instance of profile.instances ?? []) {
+              this.memory.removeInstance(instance.instanceId)
+              new DataTables(this.store.db).remove(instance.instanceId)
+            }
           }
           if (!command.keepExclusiveEntities) for (const id of exclusiveIds) this.store.deleteEntity(id)
           this.store.scenes.deleteGroup(scene.id)
@@ -451,6 +456,12 @@ export class ChatService {
         this.selectBooks(session, command)
         this.store.saveSession(session)
         break
+      }
+      case 'table.preview': return { kind: 'table.preview', views: new DataTables(this.store.db).preview(command.config) }
+      case 'table.page': case 'table.save': {
+        const session = this.query.session(command.sessionId, command.version, command.memberId)
+        if (command.type === 'table.save') this.assertIdle(session.id)
+        return manageTable(new DataTables(this.store.db), this.dependencies.registry, this.scenes.speaker(session), session, command)
       }
       case 'memory.save': case 'memory.delete': case 'memory.read-only': {
         const session = this.query.session(command.sessionId, command.version, 'memberId' in command ? command.memberId : undefined)
@@ -589,7 +600,9 @@ export class ChatService {
         if (this.isActive(session.id)) throw new Error('请等待当前生成或结算结束')
         if (command.type === 'status.retry') { this.runs.retryStatus(session, command.runId, command.instanceId); break }
         const entity = this.scenes.speaker(session)
-        const { panels, scope } = sessionStatus(this.status, forSession(session), entity, session)
+        const base = forSession(session)
+        const { tableValue } = sessionTables(new DataTables(this.store.db), base, entity, session)
+        const { panels, scope } = sessionStatus(this.status, base.withRuntimeContext({ tableValue, tableMemberId: session.entityId }), entity, session)
         const frame = panels.find(p => command.instanceId ? p.view.instanceId === command.instanceId : panels.length === 1)
         if (!frame) throw new Error('请指定当前会话已启用的状态面板')
         const { view } = frame
@@ -607,7 +620,7 @@ export class ChatService {
             const candidates = command.runId ? (view.current?.runId === command.runId ? view.replyActions : undefined) : view.design.actions
             const action = candidates?.find(({ id }) => id === command.actionId)
             if (!action) throw new Error(command.runId ? '此回复按钮已不可用，请查看最新回复' : '此状态面板没有该动作')
-            const result = evaluateStatusAction(view.design.fields, view.values, action, !!command.runId)
+            const result = evaluateStatusAction(view.design.fields, view.values, action, !!command.runId, view.content)
             if (!result.ok) throw new Error(result.reason)
             const effect = statusActionEffect(action)
             if (effect.kind === 'chat.send' && effect.check) {
@@ -655,7 +668,7 @@ export class ChatService {
       case 'tool.state': {
         const session = this.query.session(command.sessionId, command.version, command.memberId)
         const entity = this.scenes.speaker(session)
-        const { registry, shared } = sessionModules(this.memory, this.status, forSession(session).forInstances(entity.instances), entity, session, { processing: new ProcessingStore(this.store.db) })
+        const { registry, shared } = sessionModules(this.memory, this.status, forSession(session).forInstances(entity.instances), entity, session, { tables: new DataTables(this.store.db), processing: new ProcessingStore(this.store.db) })
         const tool = resolveTools(entity, session, registry, shared).find((item) => item.info.key === command.key)
         if (!tool) throw new Error('工具不属于当前有效模块')
         if (tool.info.moduleManaged) throw new ToolError('此工具随所属模块启用，无需单独设置。')

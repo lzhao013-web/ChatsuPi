@@ -4,9 +4,13 @@ import { automaticResourceKind, contentKind, contentKindLabels, resourceSourceLa
 
 export const statusIdentifier = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/u, '标识须以小写字母开头，只用英文、数字和下划线且不超过 32 字符').refine(id => !Object.hasOwn(Object.prototype, id), '保留标识')
 const fieldReference = z.strictObject({ field: statusIdentifier })
-export const statusConditionSchema = z.union([
+export const fieldConditionSchema = z.union([
   z.strictObject({ field: statusIdentifier, op: z.enum(['eq', 'ne', 'lt', 'lte', 'gt', 'gte']), value: z.union([z.number().min(-1_000_000).max(1_000_000), z.string().max(600), fieldReference]) }),
   z.strictObject({ field: statusIdentifier, op: z.enum(['contains', 'notContains']), value: z.string().trim().min(1).max(120) }),
+])
+export const statusConditionSchema = z.union([
+  fieldConditionSchema,
+  z.strictObject({ slot: statusIdentifier, op: z.enum(['eq', 'ne', 'lt', 'lte', 'gt', 'gte']), value: z.union([z.number(), fieldReference]) }),
 ])
 export type StatusCondition = z.infer<typeof statusConditionSchema>
 
@@ -25,7 +29,7 @@ const contentBinding = z.strictObject({ slot: statusIdentifier, type: contentKin
 const resourceSources = z.union([
   z.literal('all'), z.string().trim().transform(value => value.split(/\s+/u)).pipe(resourceSourceList),
 ])
-const resourceBinding = z.strictObject({ type: contentKind, label: placeholderLabel, slot: statusIdentifier.optional(), sources: resourceSources.optional() })
+const resourceBinding = z.strictObject({ type: contentKind.exclude(['rows']), label: placeholderLabel, slot: statusIdentifier.optional(), sources: resourceSources.optional() })
   .refine(({ slot, sources }) => slot === undefined || sources === undefined, { path: ['sources'], message: '指定投递位置不能设置自动接管来源' })
   .refine(({ type, sources }) => !Array.isArray(sources) || sources.every(source => resourceSourcesFor(type).includes(source)), { path: ['sources'], message: '所选来源与内容类型不匹配' })
 const actionBinding = z.strictObject({ source: z.enum(['fixed', 'reply']) })
@@ -97,7 +101,7 @@ export function parseStatusTemplate(html: string): Template {
         let condition: unknown
         try { condition = JSON.parse(value) } catch { return fail('data-when 必须是条件 JSON') }
         const result = statusConditionSchema.safeParse(condition)
-        if (!result.success) return fail('data-when 需要有效的 field、op、value')
+        if (!result.success) return fail('data-when 需要有效的 field 或 slot，以及 op、value')
         when = result.data
         template.conditions.push(when)
       } else if (htmlAttributes.has(name) || globalAttribute.test(name) || tagAttributes.get(tag)?.includes(name)) {

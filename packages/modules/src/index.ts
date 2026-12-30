@@ -6,6 +6,7 @@ import { sceneMemberManagement } from './scene-member-tools'
 import type { ModuleRegistry } from '@chatsupi/core/modules'
 import { illustration, type DrawTool } from './illustration'
 import { memory } from './memory'
+import { dataTable } from './data-table'
 import { statusPanel } from './status-panel'
 import { dice } from './dice'
 export { dice }
@@ -35,6 +36,7 @@ export function registerBuiltinModules(registry: ModuleRegistry, search: { readK
   }
   registry.register(contextText)
   registry.register(memory)
+  registry.register(dataTable)
   registry.register(dice)
   registry.register(statusPanel)
   registry.register(visualLink)

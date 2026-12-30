@@ -12,8 +12,9 @@ import { entityLibraryTable } from './entity-library'
 import { migrateReplyResources, replyAudioTable } from './reply-resources'
 import { drawingJobTable, illustrationTables } from './illustrations'
 import { speechTables } from './speech'
+import { migrateDataTables } from './data-tables'
 import { migrateMemory } from './memory-store'
-import { sceneTables, sessionSituationColumn } from './scenes'
+import { migrateSceneOptions, sceneTables, sessionSituationColumn } from './scenes'
 import { processingTables, ProcessingStore } from './processing-store'
 import { sceneStatusWriters, statusTables, statusTurnTable } from './status-store'
 
@@ -82,28 +83,7 @@ const migrations = [
      session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
      opened_at INTEGER NOT NULL
    );`,
-  (db: Database.Database) => {
-    const parent = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='entities'").get() ? 'entities' : 'entity_refs'
-    db.exec(`ALTER TABLE scenes ADD COLUMN options_json TEXT;
-   CREATE TABLE scene_status (
-     scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
-     binding TEXT NOT NULL, owner TEXT NOT NULL, values_json TEXT NOT NULL,
-     PRIMARY KEY(scene_id, binding, owner)
-   );
-   ALTER TABLE memory_entries RENAME TO old_memory_entries;
-   ALTER TABLE memory_books RENAME TO old_memory_books;
-   CREATE TABLE memory_books (id TEXT PRIMARY KEY, instance_id TEXT NOT NULL,
-     entity_id TEXT REFERENCES ${parent}(id) ON DELETE CASCADE,
-     session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE, revision INTEGER NOT NULL DEFAULT 1,
-     scene_id TEXT REFERENCES scenes(id) ON DELETE CASCADE, CHECK ((entity_id IS NULL) != (scene_id IS NULL)));
-   INSERT INTO memory_books SELECT *, NULL FROM old_memory_books;
-   CREATE TABLE memory_entries (book_id TEXT NOT NULL REFERENCES memory_books(id) ON DELETE CASCADE,
-     key TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(book_id,key));
-   INSERT INTO memory_entries SELECT * FROM old_memory_entries;
-   DROP TABLE old_memory_entries;
-   DROP TABLE old_memory_books;
-   CREATE INDEX memory_instances ON memory_books(instance_id);`)
-  },
+  migrateSceneOptions,
   entityLibraryTable,
   runSnapshotTables,
   migrateSnapshotImages,
@@ -118,6 +98,7 @@ const migrations = [
   '', // 运行输入
   '', // 请求正文和来源
   sceneStatusWriters,
+  migrateDataTables,
 ]
 
 function reclaimSnapshotSpace(db: Database.Database) {

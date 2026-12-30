@@ -1,4 +1,5 @@
 import { Fragment, useId, useLayoutEffect, useRef, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from 'react'
+import type { ContentSnapshot } from '@chatsupi/core/entity-content'
 import { checkLabel } from '@chatsupi/core/dice'
 import { Sparkles } from 'lucide-react'
 import { actionStartsReply, availableReplyActions, evaluateStatusAction, statusActionEffect, statusFieldAllowsModelAction,
@@ -37,7 +38,8 @@ export function sampleReplyActions(design: StatusPanel, values: StatusValues) {
   return examples.filter(action => allowed.some(kind => kind === statusActionEffect(action).kind))
 }
 
-export function StatusActionList({ design, values, locked, perform, actions, preview, fromReply, renderItem }: {
+export function StatusActionList({ design, values, locked, perform, actions, preview, fromReply, renderItem, sources }: {
+  sources?: ContentSnapshot
   design: StatusPanel; values: StatusValues; actions: StatusAction[]; fromReply: boolean
   renderItem?: (item: BoundAction) => ReactNode
 } & Pick<StatusControls, 'locked' | 'preview' | 'perform'>) {
@@ -45,7 +47,7 @@ export function StatusActionList({ design, values, locked, perform, actions, pre
   const group = useRef<HTMLDivElement>(null)
   const lastButton = useRef<HTMLButtonElement | null>(null)
   const compact = !preview && !fromReply && !renderItem
-  const items = actions.map(action => ({ action, result: evaluateStatusAction(design.fields, values, action, fromReply) }))
+  const items = actions.map(action => ({ action, result: evaluateStatusAction(design.fields, values, action, fromReply, sources) }))
   const ready = compact ? items.filter(({ result }) => result.ok) : items
   const unavailable = compact ? items.filter(({ result }) => !result.ok) : []
   useLayoutEffect(() => {

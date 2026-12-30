@@ -1,3 +1,4 @@
+import { DataTables } from '../storage/data-tables'
 import { randomUUID } from 'node:crypto'
 import { includedToolIds } from '../context/archives'
 import { participatingEntity, speakerSettings, activeInstance } from './scene-profile'
@@ -78,7 +79,7 @@ export class SessionQuery {
   private memberModules(session: Session, entity: Entity, base: ModuleRegistry) {
     const includes = resourceScope(entity, session.context, session.messages)
     return sessionModules(this.memory, this.status, base, entity, session, {
-      processing: new ProcessingStore(this.store.db), replies: replyPublications(this.store, session.id, this.store.executions(session.id)).filter(includes),
+      tables: new DataTables(this.store.db), processing: new ProcessingStore(this.store.db), replies: replyPublications(this.store, session.id, this.store.executions(session.id)).filter(includes),
       illustrations: new IllustrationStore(this.store.db).resources(session.id), entities: () => this.store.entityCatalog().entities, settling: this.runs.settling(session.id),
     })
   }
@@ -205,7 +206,7 @@ export class SessionQuery {
       ...(session ? { selection: 'unavailable', unavailableSessionEntityId: session.entityId } as const : { selection: 'none', unavailableSessionEntityId: null } as const),
       session: null, currentEntity: null, sessionModel: null, sessionThinking: null, hasCredential: false, contextUsage: null, preview: null,
       generation: { regenerate: null, continue: null, retry: null, resume: null }, worldBookPreview: null, statusPanel: null, moduleIssues: {}, replyRegex: { rules: [], issue: null },
-      illustrations: [], tools: [], toolCalls: [], toolGroups: [], toolGrants: [], toolConnectionKey: null, executions: [], runSteps: [], memoryBooks: [], memoryWriteMessageIds: [],
+      illustrations: [], tools: [], toolCalls: [], toolGroups: [], toolGrants: [], toolConnectionKey: null, executions: [], runSteps: [], memoryBooks: [], memoryWriteMessageIds: [], tableWriteMessageIds: [],
     }
     const executions = this.store.executions(session.id), latest = executions.at(-1)
     const dismissedRunIds = this.store.dismissedRunIds(session.id)
@@ -225,7 +226,7 @@ export class SessionQuery {
     const presentation = new SessionPresentation()
     const scopeMember = (member: Entity, view: Session, base: ModuleRegistry) => {
       const includes = resourceScope(member, view.context, view.messages)
-      const result = sessionModules(this.memory, this.status, base, member, view, { processing: new ProcessingStore(this.store.db), replies: publications.filter(includes), illustrations: illustrationResources, entities: () => entities, settling: this.runs.settling(view.id), replacing })
+      const result = sessionModules(this.memory, this.status, base, member, view, { tables: new DataTables(this.store.db), processing: new ProcessingStore(this.store.db), replies: publications.filter(includes), illustrations: illustrationResources, entities: () => entities, settling: this.runs.settling(view.id), replacing })
       for (const { view: panel } of result.panels) {
         panel.turns = panel.turns.filter(turn => {
           const source = focus.get(turn.messageId)
@@ -250,7 +251,7 @@ export class SessionQuery {
     const environment = options?.instances ?? []
     // 本场情况属于整段会话。公共画面不读取下一位成员的私人覆盖。
     const sceneRegistry = session.scene && registry.withRuntimeContext({
-      imageLibrary: options?.imageLibrary, entityAppearance: options?.appearance, publicField: undefined,
+      imageLibrary: options?.imageLibrary, entityAppearance: options?.appearance, publicField: undefined, tableValue: undefined,
       statusCurrent: new Map(environment.map(i => [i.instanceId, sceneStatus[session.scene!.id]?.[i.instanceId] ?? {}])),
     }).withEntityContent({ name: session.scene.name, sceneSituation: session.scene.situation, appearance: options?.appearance, imageLibrary: options?.imageLibrary, instances: environment })
     const visuals = sceneRegistry
@@ -301,6 +302,7 @@ export class SessionQuery {
         resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },
       worldBookPreview: preview.ok ? { ok: true, books: describeWorldBookActivity(preview.value, session, global.worldBooks ?? [], null) } : { ok: false, error: preview.error },
       dice, moduleIssues, replyRegex, tools, executions, dismissedRunIds, replySelections: selections, statusPanels, statusPanel: statusPanels[0] ?? null,
+      tableWriteMessageIds: new DataTables(this.store.db).writeMessageIds(relations.saved),
       memoryWriteMessageIds: memoryWriteMessageIds(session, relations, toolCalls), memoryBooks: books.map(({ instanceId, scope, name, revision, entries, id }) => ({ instanceId, scope, name, revision, entries, lockedBy: this.runs.memoryOwner(id) })),
       ...(visuals && { visuals }), replyResources: publications, ...presentation.distribute(visible), illustrations: illustrations.list(session.id), toolCalls, toolGroups: groups,
       toolConnectionKey: resolved && toolConnectionKey(resolved.connection),

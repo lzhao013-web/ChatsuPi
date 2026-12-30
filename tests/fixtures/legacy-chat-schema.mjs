@@ -13,6 +13,7 @@ export function restoreLegacySchema(db, version) {
   }
   db.exec(`ALTER TABLE chat_runs ADD COLUMN input_json TEXT NOT NULL DEFAULT '{}';
     UPDATE chat_runs SET input_json = (SELECT input_json FROM run_inputs WHERE run_id=chat_runs.id);
+    DROP TABLE data_changes; DROP TABLE data_rows; DROP TABLE data_tables;
     DROP TABLE run_inputs;
     DROP TABLE drawing_jobs;
     DROP TRIGGER detach_initial;

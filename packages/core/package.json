@@ -17,6 +17,7 @@
     "./entity-content": "./src/contracts/entity-content.ts",
     "./dice": "./src/contracts/dice.ts",
     "./memory": "./src/contracts/memory.ts",
+    "./data-table": "./src/contracts/data-table.ts",
     "./status-panel": "./src/contracts/status-panel.ts",
     "./world-books": "./src/contracts/world-books.ts",
     "./random-sources": "./src/contracts/random-sources.ts",

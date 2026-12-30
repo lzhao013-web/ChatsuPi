@@ -1,3 +1,4 @@
+import { DataTables } from '../storage/data-tables'
 import { speakerSettings } from './scene-profile'
 import { compressionStepId } from '../contracts/compression'
 import { replyPublications } from './reply-publications'
@@ -58,6 +59,11 @@ export function prepareRunInput(store: ChatStore, base: ModuleRegistry, entity: 
   const user = intent.type === 'send' ? appendMessage(session, intent.text, 'user', 'user', runId) : null
   if (user && intent.type === 'send' && intent.imageIds?.length) user.images = intent.imageIds.map(assetId => ({ assetId, resourceId: randomUUID() }))
   const { panels, registry, shared, books } = sessionModules(memory, new StatusStore(store.db), scoped, entity, session, {
+    tables: new DataTables(store.db), tableRun: {
+      runId, prior: operation.result.kind === 'replace' ? relations.saved.get(operation.result.messageId) : undefined,
+      resume: retained?.chain.map(r => r.id) ?? [],
+      allowReply: operation.result.kind === 'append' || session.messages.at(-1)?.author === 'model',
+    },
     processing: new ProcessingStore(store.db), replies: replyPublications(store, session.id, runs).filter(resourceScope(entity, session.context, session.messages)),
     illustrations: new IllustrationStore(store.db).resources(session.id), entities: () => store.entityCatalog().entities,
     target: compileTarget, memoryEntries: memoryPlan.nextEntries,

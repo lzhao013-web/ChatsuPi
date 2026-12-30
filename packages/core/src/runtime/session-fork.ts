@@ -1,3 +1,5 @@
+import { DataTables } from '../storage/data-tables'
+import { forkTables } from './table-turns'
 import { participatingEntity } from './scene-profile'
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
@@ -167,6 +169,7 @@ export function forkSession(store: ChatStore, registry: ModuleRegistry, global: 
     const retired = store.scenes.retiredRules(source.id, view.entityId)
     if (retired) store.scenes.retire(id, view.entityId, retired)
   }
+  forkTables(new DataTables(store.db), source, id, prefix)
   new ReplyResourceStore(store.db).fork(source.id, id, kept)
   const memoryNotice = copySessionMemory(store, source, id, relations, runs, entities)
   return { id, notes: [...notes].join(''), memoryNotice }

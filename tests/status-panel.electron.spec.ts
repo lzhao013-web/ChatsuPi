@@ -271,6 +271,7 @@ test('多面板：升级旧结算后保留原回复版本，追加另一块面�
       CREATE TABLE status_turns (run_id TEXT PRIMARY KEY REFERENCES chat_runs(id) ON DELETE CASCADE, data_json TEXT NOT NULL);
       INSERT INTO status_turns SELECT run_id, json_remove(data_json,'$.label') FROM turns;
       DROP TABLE turns; DROP TABLE drawing_jobs; ALTER TABLE scenes DROP COLUMN pinned_at;
+      DROP TABLE data_changes; DROP TABLE data_rows; DROP TABLE data_tables;
       ALTER TABLE scene_status DROP COLUMN writers_json; PRAGMA user_version = 36`)
   } finally { db.close() }
   await launch()
@@ -844,7 +845,8 @@ test('持续场景：重新生成和切换版本不重复结算，冲突时不�
   await app.close()
   const legacy = new DatabaseSync(join(profile, 'data', 'conversations.sqlite'))
   try {
-    legacy.exec(`ALTER TABLE scene_status DROP COLUMN writers_json;
+    legacy.exec(`DROP TABLE data_changes; DROP TABLE data_rows; DROP TABLE data_tables;
+      ALTER TABLE scene_status DROP COLUMN writers_json;
       UPDATE status_turns SET data_json=json_remove(data_json,'$.sceneOrigin'); PRAGMA user_version = 41`)
   } finally { legacy.close() }
   changes = [{ field: 'hp', delta: -5 }]

@@ -1,3 +1,5 @@
+import { publishedTableValue } from './data-table'
+import { DataTables } from '../storage/data-tables'
 import { ProcessingStore } from '../storage/processing-store'
 import { currentResources, contentRefKey, type AutomaticResource, type ContentDraft, type ContentPreview, type ContentRef } from '../contracts/entity-content'
 import { randomUUID } from 'node:crypto'
@@ -26,8 +28,20 @@ export class StatusAssemblyService {
   }
 
   private entityContentDefaults(global: GlobalConfiguration, draft: ContentDraft) {
-    return this.registry.forSession({ ...emptyModuleScope, worldBooks: global.worldBooks, statusPanels: global.statusPanels, characterProfiles: global.characterProfiles,
-      userPersona: global.personas.find(p => p.id === global.defaultUserPersonaId) ?? null }).contentFor(draft)
+    const tables = new DataTables(this.store.db)
+    const registry = this.registry.forSession({ ...emptyModuleScope, worldBooks: global.worldBooks, statusPanels: global.statusPanels, characterProfiles: global.characterProfiles,
+      userPersona: global.personas.find(p => p.id === global.defaultUserPersonaId) ?? null }).forInstances(draft.instances)
+    return registry.withRuntimeContext({
+      tableMemberId: draft.sceneMemberId,
+      tableValue: (instanceId, viewId) => {
+        const instance = draft.instances.find(i => i.instanceId === instanceId)
+        const config = instance && registry.tableConfig(instance)
+        const view = config?.views.find(v => v.id === viewId && v.publish)
+        if (!config || !view) return { issue: '数据表视图不可用' }
+        const [preview] = tables.preview(config, [view])
+        return publishedTableValue(config, view, preview.result)
+      },
+    }).contentFor(draft)
   }
   previewEntityContent(draft: ContentDraft, refs: ContentRef[], selections: readonly AutomaticResource[] = []): ContentPreview {
     const reader = this.entityContentDefaults(this.store.configs.global(), draft)
@@ -156,7 +170,7 @@ export class StatusAssemblyService {
       includedInstances: [...new Set([...session.context.includedInstances, instance.instanceId])],
       instanceStates: { ...session.context.instanceStates, [instance.instanceId]: true },
     } }
-    const view = draftSession && sessionModules(this.memory, this.status, this.registry.forSession(resolveSessionScope(nextGlobal, draftSession.settings)), nextEntity, draftSession, { processing: new ProcessingStore(this.store.db) }).panels.find(p => p.view.instanceId === instance.instanceId)!.view
+    const view = draftSession && sessionModules(this.memory, this.status, this.registry.forSession(resolveSessionScope(nextGlobal, draftSession.settings)), nextEntity, draftSession, { tables: new DataTables(this.store.db), processing: new ProcessingStore(this.store.db) }).panels.find(p => p.view.instanceId === instance.instanceId)!.view
     const values = view ? view.values : statusValues(fields, initialValues)
     const reader = this.entityContentDefaults(nextGlobal, nextEntity)
     const content = view ? view.content : resolvePanelContent(html, contentBindings, reader)

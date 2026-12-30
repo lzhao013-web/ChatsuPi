@@ -180,6 +180,8 @@ export async function storageUsage(paths: StoragePaths, db: Database.Database, c
     ['records', '工具调用组', 'SELECT sum(octet_length(json)) FROM tool_groups'],
     ['records', '状态面板快照', 'SELECT sum(octet_length(data_json)) FROM status_turns'],
     ['resources', '场景共享状态', 'SELECT sum(octet_length(values_json) + octet_length(writers_json)) FROM scene_status'],
+    ['resources', '数据表记录', 'SELECT sum(octet_length(content)) FROM data_rows'],
+    ['records', '数据表变更', 'SELECT sum(octet_length(patch)) FROM data_changes'],
     ['resources', '记忆本条目', 'SELECT sum(octet_length(entry_json) + octet_length(key)) FROM memory_entries'],
   ] as const) dbItem(id, label, db.prepare(sql).pluck().get() as number | null ?? 0)
 

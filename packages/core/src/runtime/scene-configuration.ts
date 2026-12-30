@@ -5,6 +5,7 @@ import type { Scene } from '../contracts/chat'
 import { resolveSessionScope, type GlobalConfiguration } from '../contracts/configuration'
 import { ToolError, type ModuleRegistry } from '../modules/registry'
 import type { ChatStore } from '../storage/chat-store'
+import { DataTables } from '../storage/data-tables'
 import { MemoryStore } from '../storage/memory-store'
 import { ToolStore } from '../storage/tool-store'
 import { sceneInstances } from './scene-profile'
@@ -50,13 +51,20 @@ export function configureScene(store: ChatStore, base: ModuleRegistry, global: G
   if (new Set(owned.map(i => i.instanceId)).size !== owned.length) throw new Error('不能重复使用场景实例编号')
   const reserved = new Set(store.scenes.groups().filter(g => g.id !== scene.id).flatMap(g => sceneInstances(g.options)).map(i => i.instanceId))
   if (owned.length) for (const entity of store.entities()) for (const i of entity.instances) reserved.add(i.instanceId)
-  const memory = new MemoryStore(store.db)
+  const memory = new MemoryStore(store.db), tables = new DataTables(store.db)
   for (const i of owned) {
     if (reserved.has(i.instanceId)) throw new Error('实例编号已被其他实体或场景使用')
     const old = before.find(o => o.instanceId === i.instanceId)
     const member = owner(scene, i.instanceId)
     const book = registry.memoryConfig(i)
     if (old && (old.moduleId !== i.moduleId || owner(previous!, i.instanceId) !== member || book?.scope !== registry.memoryConfig(old)?.scope)) throw new Error('不能更换既有实例的归属、类型或记忆范围')
+    const table = registry.tableConfig(i)
+    if (table) {
+      if (old) tables.configure(i.instanceId, registry.tableConfig(old)!, table)
+      else if (table.scope === 'scene') tables.create(i.instanceId, { scene: scene.id }, table)
+      else if (table.scope === 'entity') tables.create(i.instanceId, { entity: member }, table)
+      if (table.scope === 'member') for (const entity of scene.memberIds) tables.create(i.instanceId, { scene: scene.id, entity }, table)
+    }
     if (!old && book) {
       if (!member) memory.createScene(i.instanceId, scene.id, book.initial)
       else if (book.scope === 'entity') memory.create(i.instanceId, member, null, book.initial)
@@ -66,6 +74,7 @@ export function configureScene(store: ChatStore, base: ModuleRegistry, global: G
   const removed = new Set(before.filter(i => !owned.some(o => o.instanceId === i.instanceId)).map(i => i.instanceId))
   for (const id of removed) {
     memory.removeInstance(id)
+    tables.remove(id)
     store.db.prepare('DELETE FROM scene_status WHERE scene_id=? AND binding LIKE ?').run(scene.id, `${id}:%`)
   }
   const tools = new ToolStore(store.db)
@@ -94,6 +103,9 @@ export function configureScene(store: ChatStore, base: ModuleRegistry, global: G
       for (const i of added) {
         context.includedInstances.push(i.instanceId)
         context.entries.push(...entriesFor(i, scoped))
+        const table = scoped.tableConfig(i)
+        if (table?.scope === 'session') tables.create(i.instanceId, { entity: id, session: sessionId }, table)
+        if (table?.scope === 'member') tables.create(i.instanceId, { entity: id, scene: scene.id }, table)
         const book = scoped.memoryConfig(i)
         if (book?.scope === 'session' && !modules.includes(i)) memory.create(i.instanceId, id, sessionId, book.initial)
       }

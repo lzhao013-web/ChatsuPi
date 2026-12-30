@@ -5,6 +5,7 @@ import type { InitialSession } from '../contracts/initial-sessions'
 import { restoreResources } from './resource-import'
 import { configureScene } from './scene-configuration'
 import { sceneInstances, speaker } from './scene-profile'
+import { DataTables } from '../storage/data-tables'
 import { randomUUID } from 'node:crypto'
 import type { ChatCommand, ChatInputPreviewQuery, Entity, Scene, Session, SessionContext } from '../contracts/chat'
 import { resolveSessionScope, type GlobalConfiguration } from '../contracts/configuration'
@@ -48,6 +49,10 @@ export class Scenes {
   }
 
   private seedMember(entity: Entity, scene: Scene, sessionId: string) {
+    for (const instance of scene.options?.instances ?? []) {
+      const table = this.registry.tableConfig(instance)
+      if (table?.scope === 'member') new DataTables(this.store.db).create(instance.instanceId, { scene: scene.id, entity: entity.id }, table)
+    }
     this.seed({ ...entity, instances: [...entity.instances, ...scene.options?.members?.[entity.id]?.instances ?? []] }, sessionId)
   }
 
@@ -87,6 +92,16 @@ export class Scenes {
       const next = restoreResources(content, this.registry.list(), global, this.store, command.confirmedMissingBookIds)
       const { entities, scene, images, initialSessions } = unpackScene(content)
       const registry = this.registry.forGlobal(next)
+      const members = new Map(content.members.map((member, index) => [member.id, entities[index].id]))
+      for (const instance of scene.options.instances ?? []) {
+        const table = registry.tableConfig(instance)
+        if (!table) continue
+        for (const item of [...table.views, ...table.actions]) {
+          // 保留空名单，不让已离场的成员引用变成对所有人开放。
+          if (item.members) item.members = item.members.flatMap(id => members.get(id) ?? [])
+        }
+        instance.config = table
+      }
       for (const entity of entities) {
         registry.validate(entity.instances)
         this.store.insertEntity(entity)

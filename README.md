@@ -80,7 +80,7 @@ bun run dev
 | 主题 | 指南 |
 | --- | --- |
 | 入门与设置 | [第一次使用](doc/guides/getting-started.md) · [AI 向导](doc/guides/configuration-tools.md) · [预设与分享](doc/reference/presets-design.md) · [导入 SillyTavern 预设](doc/reference/presets-design.md#导入酒馆聊天补全预设) |
-| 对话与场景 | [回复版本和上下文](doc/guides/chat-display.md) · [多人场景](doc/guides/scenes.md) · [记忆本](doc/guides/memory.md) · [世界书](doc/guides/world-books.md) · [状态面板](doc/guides/status-panel.md) |
+| 对话与场景 | [回复版本和上下文](doc/guides/chat-display.md) · [多人场景](doc/guides/scenes.md) · [记忆本](doc/guides/memory.md) · [数据表](doc/guides/data-tables.md) · [世界书](doc/guides/world-books.md) · [状态面板](doc/guides/status-panel.md) |
 | 外观与媒体 | [阅读布局](doc/guides/appearance.md) · [视觉联动](doc/guides/visual-link.md) · [插画](doc/guides/illustrations.md) · [角色语音](doc/guides/character-speech.md) · [Markdown](doc/guides/markdown.md) |
 | 内容处理 | [模板宏](doc/guides/macros.md) · [随机源](doc/guides/macros.md#从随机源抽取联想词或带权选项) · [正则处理](doc/guides/regex.md) · [处理流程](doc/guides/processing.md) · [工具正文传输](doc/guides/output-carrier.md) |
 | 工具与费用控制 | [模型能力与授权](doc/guides/limits.md) · [文件读写](doc/guides/limits.md#让助手新建或修改文本文件) · [本机命令](doc/guides/limits.md#在聊天里运行本机命令) · [运行预算与超时](doc/guides/run-budget.md) |

@@ -3381,6 +3381,48 @@ test('记忆本：空本同轮写入后可指定 book 读取，省略 book 仍�
   expect(done.memoryBooks.find(book => book.instanceId === local)?.entries).toMatchObject([{ content, mode: 'pinned' }])
 })
 
+test('数据表：授权说明具体修改和生效方式，生成中只读，停止后只保留独立登记', async () => {
+  const { id } = await setup(null)
+  const current = await load(id), entity = current.currentEntity!
+  const module = current.modules.find(m => m.moduleId === 'data-table')!, instanceId = randomUUID()
+  const config = module.starts!.find(s => s.name === '物品与背包')!.config as import('@chatsupi/core/data-table').TableConfig
+  config.initial = [{ name: '药水', quantity: 5 }]
+  for (const action of config.actions) action.model = true
+  entity.instances.push({ instanceId, moduleId: module.moduleId, configVersion: module.configVersion, name: '随身背包', enabled: true, config })
+  await command({type:'entity.save',...entity,confirmedRemovedIds:[],confirmedSessionIds:[]})
+  await edit(id,{type:'module.include',instanceId})
+  const records = async () => {
+    const result = await edit(id,{type:'table.page',instanceId,offset:0,search:'',archived:false})
+    if (result.kind!=='table') throw new Error('读取记录失败')
+    return result.page.rows
+  }
+  const [row] = await records()
+  const ops = [{action:'use',id:row.id,revision:row.revision,values:{quantity:2}}, {action:'new',values:{name:'钥匙',quantity:1}}]
+  batchSize = 2; toolNames = ['data_act']; toolArgs = () => ({table:instanceId,...ops.shift()}); holdAfterTool = true
+  await page.reload(); await openSession(page,'工具验收会话'); await sendInChat('整理背包')
+  for (const notice of ['数量减少2','随回复采用']) {
+    const call = await waiting(id)
+    expect(call.approval!.notice).toContain(notice)
+    await expect(page.getByText(new RegExp(notice)).first()).toBeVisible()
+    await command({type:'tool.approve',sessionId:id,runId:call.runId,callId:call.callId,approvalId:call.approval!.id,decision:'once'})
+  }
+  await expect.poll(()=>!!releaseModelResponse).toBe(true)
+  await page.getByRole('button',{name:'上下文',exact:true}).click()
+  await page.getByRole('region',{name:'数据表',exact:true}).locator('summary').first().click()
+  await page.getByRole('button',{name:'管理记录'}).click()
+  const dialog = page.getByRole('dialog',{name:'随身背包'})
+  await expect(dialog.getByText('生成中，仅可查看记录。')).toBeVisible()
+  await expect(dialog.getByLabel('数量（必填）')).toHaveValue('3')
+  await expect(dialog.getByLabel('数量（必填）')).toBeDisabled()
+  await expect(dialog).toHaveCSS('opacity','1')
+  await captureWindow(app,test.info().outputPath('table-running.png'))
+  await page.keyboard.press('Escape')
+  await page.getByRole('button',{name:'停止生成',exact:true}).click()
+  await expect.poll(async ()=>(await load(id)).active).toHaveLength(0)
+  await app.close(); await launch()
+  expect((await records()).map(r=>r.values)).toEqual([{name:'药水',quantity:3}])
+})
+
 test('记忆本：侧栏直接编辑、明文来源、重启和移除重装', async () => {
   const { a, b, shared, seed, entityId } = await memoryPair()
   await page.reload(); await openSession(page, '工具验收会话'); await page.getByRole('button', { name: '上下文', exact: true }).click()
@@ -4282,6 +4324,7 @@ test('v29 已移除卡片遗留的工具历史只排除一次，不覆盖升级�
       CREATE TABLE memory_entries (book_id TEXT NOT NULL REFERENCES memory_books(id) ON DELETE CASCADE, key TEXT NOT NULL, entry_json TEXT NOT NULL, PRIMARY KEY(book_id,key));
       DROP TABLE drawing_jobs; ALTER TABLE scenes DROP COLUMN pinned_at;
       DROP TRIGGER remove_initial_source; DROP TRIGGER detach_initial; DROP TABLE initial_sessions;
+      DROP TABLE data_changes; DROP TABLE data_rows; DROP TABLE data_tables;
       DROP TABLE session_visits; PRAGMA user_version = 29`)
   } finally { db.close() }
   await launch()

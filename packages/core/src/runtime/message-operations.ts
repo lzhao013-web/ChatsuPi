@@ -1,3 +1,5 @@
+import { deleteTableChanges, selectTableChanges } from './table-turns'
+import { DataTables } from '../storage/data-tables'
 import { sceneMember } from '../contracts/chat'
 import { ReplyRelations } from '../contracts/reply-relations'
 import type { ChatCommand, Entity, MessageEntry, Session } from '../contracts/chat'
@@ -107,7 +109,9 @@ export class MessageOperations {
         if (action.afterMessageId && removed.has(action.afterMessageId)) action.afterMessageId = previousMessageId
       }
     }
+    let tableNotice: string | null = null
     this.store.transaction(() => {
+      tableNotice = deleteTableChanges(new DataTables(this.store.db), session, targets, previousMessageId, relations)
       for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
       this.dismissAttempts(session.id, dismissed)
       this.tools.excludeForMessages(session.id, ids)
@@ -127,7 +131,7 @@ export class MessageOperations {
       session.messages = session.messages.filter(message => !removed.has(message.id))
       this.store.saveSession(session)
     })
-    const notice = formatMemoryNotice('delete', plan)
+    const notice = [tableNotice, formatMemoryNotice('delete', plan)].filter(Boolean).join('')
     if (notice) this.emit({ type: 'memory.notice', sessionId: session.id, message: notice })
   }
 
@@ -168,12 +172,14 @@ export class MessageOperations {
         const applyChanges = entity ? runMemoryChanges(calls, relations, command.runId, entity, this.registry) : []
         const plan = planMemorySync(this.memory, revertChanges, applyChanges)
         if (entity) this.assertMemoryIdle(plan.nextEntries.keys(), entity)
+        let tableNotice: string | null = null
         this.store.transaction(() => {
+          tableNotice = selectTableChanges(new DataTables(this.store.db), previousRunId, command.runId)
           for (const [bookId, entries] of plan.nextEntries) this.memory.restore(bookId, entries)
           if (session.scene) switchSceneVersions(new StatusStore(this.store.db), session, this.registry.forGlobal(this.store.configs.global()), previousRunId, command.runId)
           this.store.saveSession(session)
         })
-        const notice = formatMemoryNotice('version', plan)
+        const notice = [tableNotice, formatMemoryNotice('version', plan)].filter(Boolean).join('')
         if (notice) this.emit({ type: 'memory.notice', sessionId: session.id, message: notice })
         break
       }

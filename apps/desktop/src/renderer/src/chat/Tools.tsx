@@ -189,6 +189,7 @@ export function ToolsEditor({ state, send, busy, close, openSettings, openSessio
             </div>}
 
             {!included ? <p className="hint">此实例尚未纳入当前会话；纳入后可按需启用工具并单独控制授权。</p>
+              : descriptor?.fields.some(f => f.kind === 'data-table') ? <p className="hint">使用统一的数据表工具。请在模块设置中按视图和操作开放模型权限。</p>
               : state.memoryBooks.some((book) => book.instanceId === instance.instanceId) ? <p className="hint">通过统一记忆工具访问。可在上下文侧栏查看条目并限制本会话写入。</p> : instanceTools.length === 0 ? <p className="hint">当前实例未提供可调用工具（本会话或模块默认已停用，或模块内所有工具均关闭）。</p>
                 : <div className="tool-toggle-list">
                   {instanceTools.map((tool) => {

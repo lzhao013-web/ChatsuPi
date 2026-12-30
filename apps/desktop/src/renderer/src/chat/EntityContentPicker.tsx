@@ -16,7 +16,7 @@ export function useEntityContentPreview(draft: ContentDraft, bindings?: Record<s
 
 export function ProcessorContentPicker({ draft, selected, change }: { draft: ContentDraft; selected: ContentRef[]; change: (refs: ContentRef[]) => void }) {
   const { preview, error } = useEntityContentPreview(draft)
-  const available = preview?.items.filter(item => item.kind !== 'image' && item.kind !== 'audio')
+  const available = preview?.items.filter(item => !item.localOnly && item.kind !== 'image' && item.kind !== 'audio')
   const keys = new Set(selected.map(contentRefKey))
   return <details className="inspector-disclosure"><summary>引用实体公开内容 · {selected.length} 项</summary>
     <p className="hint">所选内容会作为材料发送给本步骤的模型。此处不读取图片或音频。</p>

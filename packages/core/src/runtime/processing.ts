@@ -91,6 +91,7 @@ export async function runStep(p: FrozenStep, work: Work, material: StepMaterial,
     for (const { label, result } of p.sources ?? []) {
       if ('issue' in result) throw new Error(`无法读取「${label}」：${result.issue}`)
       if (result.kind === 'image' || result.kind === 'audio') throw new Error(`处理步骤不接受媒体材料「${label}」`)
+      if (result.kind === 'rows') throw new Error(`记录表格「${label}」仅供本机引用`)
       a.material.push({ label, value: result.kind === 'list' ? [...result.value] : result.value })
     }
     if (s.raw && work.detail.raw !== undefined) a.material.push({ label: '模型原答', value: work.detail.raw })

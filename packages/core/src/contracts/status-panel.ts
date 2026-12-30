@@ -3,7 +3,7 @@ import { checkSchema, inventorySchema, type InventoryChange } from './dice'
 import type { ImageContent } from '@earendil-works/pi-ai'
 import { contentRefSchema, type ContentKind, type ResourceSlot, type SlottedResource, type ContentDraft, type ContentRef, type ContentSnapshot, type EntityContentReader } from './entity-content'
 
-import { parseStatusTemplate, statusConditionSchema as conditionSchema, statusContentSlots, statusIdentifier as fieldId, statusTemplateTagList, type StatusCondition } from './status-template'
+import { parseStatusTemplate, fieldConditionSchema, statusConditionSchema as conditionSchema, statusContentSlots, statusIdentifier as fieldId, statusTemplateTagList, type StatusCondition } from './status-template'
 
 export { describeStatusAutomaticResources, parseStatusTemplate, statusContentSlots, statusResourceAreas, statusResourcePresentation, resourceKinds, statusContentTag, type StatusCondition, type StatusTemplateNode } from './status-template'
 const label = z.string().trim().min(1).max(80)
@@ -77,7 +77,7 @@ const actionSchema = z.union([
   declaredActionSchema.extend({ requirements: requirements.optional(), openingOnly: z.boolean().optional() }),
   z.strictObject({ ...actionIdentity, requirements: requirements.optional(), event: actionEvent, generateReply: z.boolean().optional(), changes: actionChanges }),
 ])
-const contextRuleSchema = z.strictObject({ when: conditionSchema, text: words })
+const contextRuleSchema = z.strictObject({ when: fieldConditionSchema, text: words })
 const behaviorShape = {
   actions: z.array(actionSchema).optional(), contextRules: z.array(contextRuleSchema).max(8).optional(),
   modelActions: z.array(effectKind).max(4).optional().describe('新设计只用 chat.send（开始下一轮）或 status.change（切换设置）。旧配置中的其他值不产生选项。'),
@@ -273,7 +273,13 @@ export const statusPanelSchema = z.strictObject({
   const byId = new Map(fields.map((field) => [field.id, field]))
   if (byId.size !== fields.length) ctx.addIssue({ code: 'custom', path: ['fields'], message: '字段标识不可重复' })
   const issue = (path: (string | number)[], message: string) => ctx.addIssue({ code: 'custom', path, message })
+  const template = parseStatusTemplate(html)
   const check = (condition: StatusCondition, path: (string | number)[]) => {
+    if ('slot' in condition) {
+      if (!template.bindings.some(n => n.kind === 'panel-content' && n.binding.slot === condition.slot && n.binding.type === 'number') ||
+        (typeof condition.value === 'object' && byId.get(condition.value.field)?.kind !== 'number')) issue(path, '只读条件须引用数值位置，与数字或数值字段比较')
+      return
+    }
     const field = byId.get(condition.field)
     const ordered = ['lt', 'lte', 'gt', 'gte'].includes(condition.op)
     const membership = condition.op === 'contains' || condition.op === 'notContains'
@@ -304,7 +310,6 @@ export const statusPanelSchema = z.strictObject({
     if (problem) issue(['actions', index, 'effect'], problem)
   })
   contextRules?.forEach(({ when }, index) => check(when, ['contextRules', index, 'when']))
-  const template = parseStatusTemplate(html)
   for (const problem of template.issues) issue(['html'], problem)
   if (template.issues.length) return
   for (const { ref, kind } of template.fields) {
@@ -351,7 +356,7 @@ export const statusPanelAuthoringGuide = [
   '固定动作：<nav><template panel-each="actions.fixed"><button panel-action><b panel-text="action.label"></b><small panel-text="action.description"></small></button></template></nav>。本轮选项把 actions.fixed 换成 actions.reply。各最多一处。循环仅展开子节点，不生成包装元素，不允许嵌套。每个动作循环内须有一个 button panel-action，不能写动作 ID。只在这里允许 button。固定动作在 actions 定义 id、label、effect，可附 requirements。',
   'action.description 是发送或预填文字、变更说明或不可用原因，action.reason 只在不可用时有值，action.kind 是行为类型。请显示真实标签和本轮选项的说明，用 [data-generate-reply] 标出生成回复的动作，用 [aria-disabled="true"] 区分不可用动作。按钮数量和文案长度会变，说明应可换行。',
   '根据面板用途决定收纳哪些来源。自动接管用 <panel-resources type="image" label="会话插画" sources="reply"><figure><panel-value></panel-value><figcaption panel-text="resource.label"></figcaption></figure></panel-resources>，每种类型最多一处。sources 是空格分隔的来源列表：reply 是会话产出，module 是模块公开内容，avatar、portrait、background、library 分别是实体头像、立绘、氛围背景、图片素材（仅 image），name 是实体名称（仅 text）。例如 sources="portrait reply" 收立绘和会话插画，不收头像或背景。只有需要全部同类来源时才写 sources="all"。旧标记省略 sources 等同于 all。只调整外观时保留原有接管范围。不要用 CSS 隐藏不想接管的资源，未接管的产出留在原消息。',
-  '绑定单个来源用 <panel-content slot="portrait" type="image" label="立绘"><panel-value></panel-value></panel-content>，在实体中选择来源。让正文模型逐项决定是否投递时，用 <panel-resources slot="scene_art" type="image" label="场景图"><panel-value></panel-value></panel-resources>。需要模型生成语音再投递时，用带 slot 的 type="audio" 区域。回复结束后自动配的语音用自动接管。有 slot 的资源区域不允许 sources，可以有多个同类型的位置，投递位置 ID 在面板内不能重复。两种标记都必须提供非空 label（最多 80 字符）。slot 须符合 ^[a-z][a-z0-9_]{0,31}$，不得使用保留名称。type 可为 text、image、audio、number、boolean、list。纯资料面板可用 fields:[]，但须有内容或资源标记。',
+  '绑定单个来源用 <panel-content slot="portrait" type="image" label="立绘"><panel-value></panel-value></panel-content>，在实体中选择来源。让正文模型逐项决定是否投递时，用 <panel-resources slot="scene_art" type="image" label="场景图"><panel-value></panel-value></panel-resources>。需要模型生成语音再投递时，用带 slot 的 type="audio" 区域。回复结束后自动配的语音用自动接管。有 slot 的资源区域不允许 sources，可以有多个同类型的位置，投递位置 ID 在面板内不能重复。两种标记都必须提供非空 label（最多 80 字符）。slot 须符合 ^[a-z][a-z0-9_]{0,31}$，不得使用保留名称。type 可为 text、image、audio、number、boolean、list。panel-content 还可用 rows 显示数据表所选列的第一页，内部用 panel-value。数值位置可用于 data-when 或固定动作 requirements，例如 {"slot":"balance","op":"gte","value":{"field":"cost"}}，不能用于 contextRules。纯资料面板可用 fields:[]，但须有内容或资源标记。',
   'panel-content 展开一次，panel-resources 按资源逐项展开，内部用一个空的 panel-value 输出实际内容，或者对列表用 <template panel-each="resource.items"><li panel-text="item"></li></template>。把 class 放在普通元素上。媒体由应用提供图片查看按钮和音频播放器，外观用 CSS 设置。',
   `任何元素都可用 data-when 属性按当前字段值条件渲染，例如 data-when='{"field":"energy","op":"lte","value":2}'，CSS 可用 :has() 感知它是否出现。op 为 eq/ne/lt/lte/gt/gte（大小比较只用于数值），列表用 contains/notContains。value 可用常量或 {"field":"另一个字段ID"}。`,
   'CSS 中 [data-layout-root] 是模板根，[data-field] 是字段（数值与选项有 data-value），[data-action="动作ID"] 是按钮。@container status-panel 可按面板宽度调整。主题变量有 --status-canvas、--status-ink、--status-muted、--status-line、--status-accent，html[data-theme] 可区分明暗。',
@@ -556,8 +561,10 @@ export function statusValues(fields: StatusField[], saved?: StatusValues, defaul
   return values
 }
 
-export function matchesStatus(values: StatusValues, { field, op, value }: StatusCondition): boolean {
-  const current = values[field]
+export function matchesStatus(values: StatusValues, condition: StatusCondition, sources?: ContentSnapshot): boolean {
+  const { op, value } = condition
+  const source = 'slot' in condition ? sources?.[condition.slot] : undefined
+  const current = 'field' in condition ? values[condition.field] : source && 'kind' in source && source.kind === 'number' ? source.value : undefined
   const other = typeof value === 'object' ? values[value.field] : value
   if (current === undefined || other === undefined) return false
   if (op === 'contains' || op === 'notContains') {
@@ -594,9 +601,9 @@ export function statusActionEffectIssue(fields: StatusField[], effect: PanelActi
   return undefined
 }
 
-export function evaluateStatusAction(fields: StatusField[], values: StatusValues, action: StatusAction, modelOnly = false):
+export function evaluateStatusAction(fields: StatusField[], values: StatusValues, action: StatusAction, modelOnly = false, sources?: ContentSnapshot):
   { ok: true; changes: StatusActionRecord['changes'] } | { ok: false; reason: string } {
-  const unmet = action.requirements?.find(({ when }) => !matchesStatus(values, when))
+  const unmet = action.requirements?.find(({ when }) => !matchesStatus(values, when, sources))
   if (unmet) return { ok: false, reason: unmet.reason }
   const behavior = statusActionEffect(action)
   const effectIssue = statusActionEffectIssue(fields, behavior, modelOnly)

@@ -56,6 +56,6 @@ export const processingModule: ModuleDefinition<{ flow: ProcessingFlow }> = {
   contributeProcessor: ({ flow }, { content }) => flowNodes(flow).map(n => {
     if (!n.step.contentInputs?.length || !content) return n
     const labels = new Map(content.list().map(item => [contentRefKey(item.ref), item.label]))
-    return { ...n, sources: n.step.contentInputs.map(ref => ({ label: labels.get(contentRefKey(ref)) ?? ref.key, result: content.read(ref) })) }
+    return { ...n, sources: n.step.contentInputs.map(ref => ({ label: labels.get(contentRefKey(ref)) ?? ref.key, result: content.read(ref, 'model') })) }
   }),
 }

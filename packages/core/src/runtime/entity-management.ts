@@ -12,6 +12,7 @@ import { assemblyIds, instantiatePreset, templatesFromInstances } from '../modul
 import { PresetStore } from '../storage/preset-store'
 import type { ChatStore } from '../storage/chat-store'
 import { initializeMessages } from './initialize'
+import { DataTables } from '../storage/data-tables'
 import { MemoryStore } from '../storage/memory-store'
 import { ToolStore } from '../storage/tool-store'
 import { resolveSessionScope, type SessionSettings, type GlobalConfiguration } from '../contracts/configuration'
@@ -157,14 +158,20 @@ export class EntityManagement {
     this.initial.assertRemovable(removed)
     if (removed.length) for (const session of affected) if (session.id !== finishedSessionId) this.assertIdle(session.id)
     this.store.transaction(() => {
+      for (const item of command.instances) {
+        const previous = old.instances.find(i => i.instanceId === item.instanceId)
+        const config = this.dependencies.registry.tableConfig(item)
+        if (config && previous) new DataTables(this.store.db).configure(item.instanceId, this.dependencies.registry.tableConfig(previous)!, config)
+      }
       this.store.saveEntity({ ...old, name: command.name, instances: command.instances,
         ...(command.imageLibrary === undefined ? {} : { imageLibrary: command.imageLibrary }),
         ...(command.appearance === undefined ? {} : { appearance: command.appearance }),
         ...(command.replyDisplayMode === undefined ? {} : { replyDisplayMode: command.replyDisplayMode }),
       })
-      this.seedMemory(command.instances.filter((item) => !old.instances.some((prior) => prior.instanceId === item.instanceId)), old.id, null)
+      this.seedModuleData(command.instances.filter((item) => !old.instances.some((prior) => prior.instanceId === item.instanceId)), old.id, null)
       for (const id of removed) {
         this.memory.removeInstance(id)
+        new DataTables(this.store.db).remove(id)
         this.tools.revokeEntityInstanceGrants(old.id, id)
       }
       if (!removed.length) return
@@ -190,8 +197,10 @@ export class EntityManagement {
     })
   }
 
-  seedMemory(instances: Entity['instances'], entityId: string, sessionId: string | null): void {
+  seedModuleData(instances: Entity['instances'], entityId: string, sessionId: string | null): void {
     for (const instance of instances) {
+      const table = this.dependencies.registry.tableConfig(instance)
+      if (table && (table.scope === 'session') === (sessionId !== null)) new DataTables(this.store.db).create(instance.instanceId, { entity: entityId, session: sessionId ?? undefined }, table)
       const config = this.dependencies.registry.memoryConfig(instance)
       if (config && (config.scope === 'session') === (sessionId !== null)) this.memory.create(instance.instanceId, entityId, sessionId, config.initial)
     }
@@ -208,7 +217,7 @@ export class EntityManagement {
     const session = this.newSession(entity, title ?? this.store.nextSessionTitle(entity.id), settings, global)
     this.store.transaction(() => {
       this.store.insertSession(session, title === undefined)
-      this.seedMemory(entity.instances, entity.id, session.id)
+      this.seedModuleData(entity.instances, entity.id, session.id)
       this.store.rememberGuideSession(entity.id, session.id)
     })
     return session.id
@@ -258,7 +267,7 @@ export class EntityManagement {
   }
   private createEntity(entity: Entity, global: GlobalConfiguration) {
     this.dependencies.registry.forGlobal(global).validate(entity.instances)
-    this.store.transaction(() => { this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null) })
+    this.store.transaction(() => { this.store.insertEntity(entity); this.seedModuleData(entity.instances, entity.id, null) })
   }
   copySceneMember(member: Entity, name: string, target: SceneTarget, sourceSessionId: string) {
     const instances = instantiatePreset({ modules: templatesFromInstances(member.instances) })
@@ -276,7 +285,7 @@ export class EntityManagement {
       this.store.scenes.update({ ...scene, memberIds: [...scene.memberIds, entity.id] })
       this.store.insertEntity(entity)
       this.store.library.addExclusive(entity.id, scene.id)
-      this.seedMemory(entity.instances, entity.id, null)
+      this.seedModuleData(entity.instances, entity.id, null)
       if (images) this.dependencies.restoreEntityImages(images)
     })
   }
@@ -284,8 +293,8 @@ export class EntityManagement {
     this.dependencies.registry.forGlobal(global).validate(entity.instances)
     const session = this.newSession(entity, '对话 1', settings, global)
     this.store.transaction(() => {
-      this.store.insertEntity(entity); this.seedMemory(entity.instances, entity.id, null)
-      this.store.insertSession(session, true); this.seedMemory(entity.instances, entity.id, session.id)
+      this.store.insertEntity(entity); this.seedModuleData(entity.instances, entity.id, null)
+      this.store.insertSession(session, true); this.seedModuleData(entity.instances, entity.id, session.id)
       if (images) this.dependencies.restoreEntityImages(images)
     })
     return session.id
@@ -294,7 +303,7 @@ export class EntityManagement {
     const entity: Entity = { id: randomUUID(), revision: 1, name: 'ChatsuPi 向导', instances: instantiatePreset({ modules: this.dependencies.guideModules() }) }
     this.dependencies.registry.forGlobal(global).validate(entity.instances)
     this.store.insertEntity(entity)
-    this.seedMemory(entity.instances, entity.id, null)
+    this.seedModuleData(entity.instances, entity.id, null)
     this.store.registerGuide(entity.id)
     this.store.pinEntity(entity.id, true)
     return entity
@@ -342,6 +351,6 @@ export class EntityManagement {
     }
     session.context.includedInstances.push(instance.instanceId)
     session.context.entries.push(...entries)
-    this.store.transaction(() => { this.store.saveSession(session); this.seedMemory([instance], session.entityId, session.id) })
+    this.store.transaction(() => { this.store.saveSession(session); this.seedModuleData([instance], session.entityId, session.id) })
   }
 }

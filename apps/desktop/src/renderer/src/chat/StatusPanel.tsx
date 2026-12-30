@@ -40,7 +40,7 @@ export function StatusPanelContent({ design, values, name, historical = false, c
     const items = fromReply ? replyActions : design.actions
     const practice = !fromReply && controls.practice
     if (!items?.length && !practice) return null
-    const list = practice || <StatusActionList key={key} design={design} values={values} actions={items ?? []} fromReply={fromReply}
+    const list = practice || <StatusActionList key={key} sources={sources} design={design} values={values} actions={items ?? []} fromReply={fromReply}
       locked={controls.locked} preview={controls.preview} perform={fromReply && controls.preview ? action => setPicked(action.label) : controls.perform}
       renderItem={children ? action => render(children, { action }) : undefined} />
     if (children) return list
@@ -51,7 +51,7 @@ export function StatusPanelContent({ design, values, name, historical = false, c
   }
   const render = (nodes: StatusTemplateNode[], scope: RenderScope = {}): ReactNode => nodes.map((node, key) => {
     if (typeof node === 'string') return node
-    if (node.when && !matchesStatus(values, node.when)) return null
+    if (node.when && !matchesStatus(values, node.when, sources)) return null
     if (node.kind === 'element') {
       const { text, meter, tag } = node
       const field = typeof text === 'object' ? fieldMap.get(text.ref) : undefined
@@ -86,7 +86,7 @@ export function StatusPanelContent({ design, values, name, historical = false, c
       const resource = scope.resource!
       const result = resource.result
       if ('issue' in result) return result.issue
-      if (result.kind === 'image' || result.kind === 'audio') return <ResourceValue key={key} {...resource} />
+      if (result.kind === 'image' || result.kind === 'audio' || result.kind === 'rows') return <ResourceValue key={key} {...resource} />
       if (result.kind === 'boolean') return result.value ? '是' : '否'
       return result.kind === 'list' ? result.value.join('、') : result.value
     }

@@ -9,6 +9,7 @@ import type { ChatCommand, FullChatState } from '@chatsupi/core/chat-contracts'
 import type { GlobalPreset, PresetLibrary } from '@chatsupi/core/preset-contracts'
 import { createDefaultPersona, configureModel, configureRpOpening } from './fixtures/global-config'
 import { captureWindow } from './fixtures/capture-window'
+import { openSession } from './fixtures/session-navigation'
 import type { EntityFile, SceneFile } from '@chatsupi/core/exchange'
 import { openEntityMenu, openEntityModules, openEntitySettings, pickEntityFile } from './fixtures/entity-actions'
 
@@ -1654,6 +1655,142 @@ test('上下文文本从历史内指令起步，可在同一实例切换角色�
   if (created.kind !== 'session') throw new Error('未创建会话')
   const preview = (await load(created.id)).preview
   expect(preview?.ok && preview.value.messages).toContainEqual({ role: 'assistant', content: '[历史内注入：历史内指令 · 正文]\n{{unknown}}\n[/历史内注入]' })
+})
+
+test('数据表：窄屏粘贴先核对字段，保留带前导零的编号，试用按全部记录计数', async () => {
+  await start(); await page.reload()
+  await openEntityModules(page, '预设验收实体')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 620))
+  await page.setViewportSize({ width: 480, height: 620 })
+  await page.getByRole('button', { name: '添加模块', exact: true }).click()
+  await page.getByRole('searchbox', { name: '搜索模块' }).fill('数据表')
+  await page.getByRole('button', { name: '添加空白数据表' }).click()
+  await page.locator('summary').filter({hasText:'从表格粘贴'}).press('Enter')
+  await page.getByLabel('带表头的样例').fill('编号\t数量\n001\t2\n002\t5')
+  await page.getByRole('button', { name: '识别字段' }).press('Enter')
+  await expect(page.getByText('编号（文本）、数量（整数）')).toBeVisible()
+  await page.getByRole('button', { name: '使用字段和 2 条初始记录' }).press('Enter')
+  await page.locator('summary').filter({hasText:'本机试用'}).press('Enter')
+  await page.getByRole('button',{name:'查看结果',exact:true}).press('Enter')
+  const count = page.getByText('记录数：2',{exact:true})
+  await count.scrollIntoViewIfNeeded(); await expect(count).toBeInViewport()
+  await expect(page.getByText(/编号：001 · 数量：2/)).toBeVisible()
+  await captureWindow(app,test.info().outputPath('table-sample.png'))
+})
+
+test('数据表：成员面板按实例选择场景记录，预览与窄屏会话只显示所选列', async () => {
+  const state = await load(), styleId = randomUUID(), name = '委托公示'
+  const html = '<panel-content slot="jobs" type="rows" label="在办委托"><panel-value></panel-value></panel-content>'
+  await command({ type: 'global.save', config: { ...state.global, appearance: { theme: 'light', background: null },
+    statusPanels: [{ id: randomUUID(), fields: [], styles: [{ id: styleId, name, html }] }] } })
+  const host = await command({ type: 'entity.create', name: '经办人', presetId: null })
+  if (host.kind !== 'entity') throw new Error('未创建经办人')
+  const make = (moduleId: string, name: string, config: Record<string, unknown>) => ({ instanceId: randomUUID(), name, moduleId, enabled: true,
+    configVersion: state.modules.find(m => m.moduleId === moduleId)!.configVersion, config })
+  const entity = (await load()).entities.find(e => e.id === host.id)!
+  await command({ type: 'entity.save', ...entity, instances: [make('status-panel', name, { styleId, update: { mode: 'tool' } })], confirmedRemovedIds: [], confirmedSessionIds: [] })
+  const columns = ['唯一委托编号', '受理营业区域', '任务公开简报', '截止经营日', '实际交接地点', '内部单价']
+  const fields = columns.map((name, i) => ({ name, id: `c${i}`, kind: 'text' }))
+  const initial = ['巡查', '护送'].map((c2, i) => ({ c0: '1-' + i, c1: '码头', c2, c3: '第 7 天', c4: '办公室', c5: '机密报价' }))
+  const table = make('data-table', '公共委托簿', { scope: 'scene', fields, initial, actions: [], views: [
+    { id: 'brief', name: '面板摘要', kind: 'rows', fields: fields.slice(0, 5).map(f => f.id), order: 'c0', where: [], limit: 1, publish: true, model: false },
+    { id: 'restricted', name: '未向经办人开放', kind: 'rows', fields: ['c5'], where: [], members: [], publish: true, model: false },
+  ] })
+  await command({ type: 'scene.create', name: '委托中心', background: '', memberIds: [host.id], options: { instances: [table] } })
+  await page.reload()
+  await page.getByRole('button', { name: '委托中心', exact: true }).click()
+  await page.getByRole('region', { name: '场景主页' }).getByRole('button', { name: /经办人/ }).click()
+  await page.getByRole('button', { name: '单独配置成员模块' }).click()
+  await page.getByRole('button', { name: '配置委托公示', exact: true }).click()
+  const picker = page.getByRole('combobox', { name: /在办委托 · 记录表格/ })
+  await expect(picker.locator('option')).toHaveText(['未绑定', '场景 · 公共委托簿 · 面板摘要'])
+  await picker.selectOption({ label: '场景 · 公共委托簿 · 面板摘要' })
+  await page.getByText('预览绑定结果', { exact: true }).press('Enter')
+  const preview = page.frameLocator('iframe[title="实体内容预览"]').getByRole('table')
+  await expect(preview).toContainText('巡查')
+  await expect(preview).not.toContainText('机密报价')
+  await preview.scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('scene-table-preview.png'))
+  await page.getByRole('button', { name: '保存场景', exact: true }).press('Enter')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  const scene = (await load()).scenes.find(s => s.name === '委托中心')!
+  await command({ type: 'scene.session', sceneId: scene.id, title: '核对委托' })
+  await page.reload(); await openSession(page, '核对委托')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 620))
+  await page.setViewportSize({ width: 480, height: 620 })
+  const frame = page.frameLocator('iframe.status-style-frame')
+  const grid = frame.getByRole('region', { name: '在办委托' })
+  await expect(grid).toContainText('显示前 1 条，共 2 条')
+  await expect(grid).not.toContainText('机密报价')
+  await expect.poll(() => grid.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0)
+  await grid.focus(); await grid.press('ArrowRight')
+  await expect.poll(() => grid.evaluate(el => el.scrollLeft)).toBeGreaterThan(0)
+  expect(await frame.locator('body').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  await captureWindow(app, test.info().outputPath('scene-table-narrow.png'))
+})
+
+test('数据表：从模板配置到会话记录，窄屏键盘保存和归档不改初始值', async () => {
+  const state = await start()
+  const theme = async (theme: 'dark' | 'light') => {
+    const background = theme === 'dark' ? await page.evaluate(() => {
+      const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!
+      ctx.fillStyle = '#203844'; ctx.fillRect(0, 0, canvas.width, canvas.height)
+      return window.chatsupiImages.importImage(Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c => c.charCodeAt(0)))
+    }) : null
+    await command({ type: 'global.save', config: { ...(await load()).global, appearance: { theme, background } } })
+    await page.reload()
+  }
+  await theme('light')
+  await openEntityModules(page, '预设验收实体')
+  await page.getByRole('button', { name: '添加模块', exact: true }).click()
+  await page.getByRole('searchbox', { name: '搜索模块' }).fill('数据表')
+  await page.getByRole('button', { name: '添加物品与背包' }).click()
+  const fold = (name: string) => page.locator('summary').filter({ hasText: name }).first()
+  await fold('初始记录').press('Enter')
+  await page.getByRole('button', { name: '添加初始记录' }).click()
+  await page.getByLabel('物品（必填）').fill('药水')
+  await page.getByLabel('数量（必填）').fill('5')
+  await captureWindow(app, test.info().outputPath('table-settings.png'))
+  await fold('本机试用').press('Enter')
+  await page.getByLabel('试用操作').selectOption({ label: '消耗物品' })
+  await page.getByRole('button', {name:'试用并查看结果'}).press('Enter')
+  await expect(page.getByText('库存总数：4',{exact:true})).toBeVisible()
+  await fold('本机试用').press('Enter')
+  await fold('操作与写入').press('Enter')
+  await fold('消耗物品').press('Enter')
+  await expect(page.getByRole('combobox', { name: '生效方式' })).toHaveValue('direct')
+  await page.getByRole('button', { name: '保存实体', exact: true }).click()
+  const result = await command({ type: 'session.create', entityId: state.currentEntity!.id, title: '背包记录' })
+  if (result.kind !== 'session') throw new Error('未创建会话')
+  await theme('dark')
+  await openSession(page, '背包记录')
+  await page.getByRole('button', { name: '上下文', exact: true }).click()
+  await fold('数据表').press('Enter')
+  await page.getByRole('button', { name: '管理记录', exact: true }).press('Enter')
+  const editor = page.getByRole('dialog', { name: '物品与背包', exact: true })
+  await expect(editor).toHaveAttribute('data-theme', 'dark')
+  const qty = editor.getByLabel('数量（必填）')
+  await expect(qty).toHaveValue('5')
+  await expect(editor).toHaveCSS('opacity','1')
+  await captureWindow(app, test.info().outputPath('table-records.png'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 620))
+  await page.setViewportSize({ width: 480, height: 620 })
+  await qty.fill('-1'); await expect(editor.getByRole('alert')).toContainText('不能小于')
+  await expect(editor.getByRole('button', { name: '保存记录' })).toBeDisabled()
+  await qty.fill('3'); await qty.press('Control+s')
+  await expect(editor.getByRole('status')).toHaveText('记录已保存。')
+  await expect(qty).toHaveValue('3')
+  await expect.poll(() => editor.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await qty.focus()
+  await qty.scrollIntoViewIfNeeded()
+  await expect(qty).toBeInViewport()
+  await captureWindow(app, test.info().outputPath('table-narrow.png'))
+  await editor.getByRole('button', { name: '归档记录' }).press('Enter')
+  await expect(editor.getByRole('status')).toContainText('已归档')
+  await editor.getByLabel('已归档', { exact: true }).check()
+  await expect(qty).toHaveValue('3')
+  await page.keyboard.press('Escape'); await expect(editor).toHaveCount(0)
+  expect((await load(result.id)).currentEntity!.instances[0].config.initial).toEqual([{ name: '药水', quantity: 5 }])
 })
 
 test('读取旧静态文本只转换配置，保存后原实例、模板与会话覆盖保持关联', async () => {

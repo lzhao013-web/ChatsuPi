@@ -85,13 +85,13 @@ describe('全局预设模板', () => {
 describe('模块目录契约', () => {
   it('模块拥有唯一默认配置和可序列化表单描述，列表改动不改变注册内容', () => {
     const modules = registry(), first = modules.list()
-    expect(first.map(item => item.moduleId)).toEqual(expect.arrayContaining(['processing-flow', 'visual-link', 'dice']))
+    expect(first.map(item => item.moduleId)).toEqual(expect.arrayContaining(['processing-flow', 'visual-link', 'dice', 'data-table']))
     expect(first.find(m => m.moduleId === 'processing-flow')?.repeatable).toBe(false)
-    expect(first).toHaveLength(15)
+    expect(first).toHaveLength(16)
     for (const item of first) {
       // 语音预设缺省时跟随全局默认，显式 null 表示不选用预设。
       const fields = item.fields.filter(field => field.kind !== 'speech-preset')
-      expect(Object.keys(item.defaultConfig).sort()).toEqual(fields.map(field => field.key).sort())
+      expect(Object.keys(item.defaultConfig).sort()).toEqual(fields.flatMap(field => field.kind === 'data-table' ? [field.key, ...field.additionalKeys] : [field.key]).sort())
       expect(JSON.parse(JSON.stringify(item))).toEqual(item)
       modules.validate([{ instanceId: randomUUID(), moduleId: item.moduleId, name: item.name, enabled: true, configVersion: item.configVersion, config: item.defaultConfig }])
     }

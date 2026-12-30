@@ -270,15 +270,18 @@ const TimelineRow = memo(function TimelineRow(props: RowProps) {
     else if (ref.kind === 'preset') setEditor({ kind: 'presets', presetId: ref.id })
     else setEditor({ kind: 'entity', entity: state.entities.find(e => e.id === ref.id)! })
   }}>打开「{ref.label}」</button>))
+  const tableImpact = '随回复采用的数据表变更也会回滚。独立登记和后续修改会保留。'
   async function deleteAfter(index: number, rowIndex: number) {
     const count = session.messages.length - index - 1
     const cards = rowCount - rowIndex - 1 - count
     const writes = memoryWriteSet
-    const rollback = session.messages.slice(index + 1).some(item => writes.has(item.id))
+    const later = session.messages.slice(index + 1)
+    const rollback = later.some(item => writes.has(item.id))
+    const rollbackTables = later.some(item => state.tableWriteMessageIds.includes(item.id))
     if (await ask({
       title: '删除后续消息？',
       description: `保留第 ${index + 1} 条消息及之前的内容，删除后面的 ${count} 条消息${cards ? `并移除 ${cards} 张执行卡片` : ''}。`,
-      impact: `对应语音、插画和绘图任务将移除，关联工具历史将从上下文排除。已提交的绘图仍可能计费。${rollback ? '这些回复写入且未被后续修改的记忆也会回滚。' : ''}原始执行记录和历史请求仍保留。`,
+      impact: `对应语音、插画和绘图任务将移除，关联工具历史将从上下文排除。已提交的绘图仍可能计费。${rollback ? '这些回复写入且未被后续修改的记忆也会回滚。' : ''}${rollbackTables ? tableImpact : ''}原始执行记录和历史请求仍保留。`,
       warning: '此操作无法撤销。', confirmLabel: '删除后续消息', tone: 'danger', destructiveIcon: true,
     })) send({ type: 'message.deleteAfter', sessionId: session.id, version: session.version, messageId: session.messages[index].id })
   }
@@ -389,9 +392,9 @@ const TimelineRow = memo(function TimelineRow(props: RowProps) {
     if (await ask({
       title: '删除消息？',
       description: row.hasIllustrations || drawingJobs?.length ? '删除这条消息也将移除对应插画和绘图任务。已提交的绘图仍可能计费。' : '确定删除这条消息吗？',
-      impact: hasMemoryWrites
+      impact: (hasMemoryWrites
         ? '对应工具历史将自动排除上下文，此回复写入且未被后续修改的记忆条目也将一并回滚；原始执行记录和过去的请求快照仍保留。'
-        : '对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。',
+        : '对应工具历史将自动排除上下文，原始执行记录和过去的请求快照仍保留。') + (state.tableWriteMessageIds.includes(message.id) ? tableImpact : ''),
       warning: '此操作无法撤销。',
       confirmLabel: '删除消息',
       destructiveIcon: true,

@@ -63,7 +63,7 @@ export function visualAssets(library: ImageLibrary) {
   return library.filter(item => allowsImage(item, 'visual'))
 }
 export function visualConditionFields(items: readonly ContentItem[], draft: ContentDraft, memberFields?: string[]) {
-  const fields = items.filter(item => item.kind !== 'image' && item.kind !== 'audio' && !isMemberStatusField(draft, item.ref, memberFields))
+  const fields = items.filter(item => item.kind !== 'image' && item.kind !== 'audio' && item.kind !== 'rows' && !isMemberStatusField(draft, item.ref, memberFields))
   if (memberFields) fields.push(sceneSituationField)
   return fields
 }

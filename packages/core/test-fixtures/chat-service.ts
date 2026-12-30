@@ -17,6 +17,7 @@ import { processingTables } from '../src/storage/processing-store'
 import { migrateReplyResources } from '../src/storage/reply-resources'
 import { drawingJobTable, illustrationTables } from '../src/storage/illustrations'
 import { speechTables } from '../src/storage/speech'
+import { migrateDataTables } from '../src/storage/data-tables'
 import { migrateMemory } from '../src/storage/memory-store'
 import { ChatService } from '../src/runtime/chat-service'
 import type { SelectTokenCounter } from '../src/context/token-count'
@@ -36,7 +37,7 @@ import { guideTable } from '../src/storage/chat-store'
 import { initialSessionTable } from '../src/storage/initial-sessions'
 import { runSnapshotTables } from '../src/storage/run-snapshots'
 import { entityToolGrantsTable, structuredToolGrants } from '../src/storage/migrate-tools'
-import { sceneTables, sessionSituationColumn } from '../src/storage/scenes'
+import { migrateSceneOptions, sceneTables, sessionSituationColumn } from '../src/storage/scenes'
 import { sceneStatusWriters, statusTurnTable } from '../src/storage/status-store'
 import { entityLibraryTable } from '../src/storage/entity-library'
 
@@ -107,10 +108,9 @@ function createTestDatabase(): Database.Database & { close: () => void } {
   raw.exec(sceneTables)
   raw.exec(initialSessionTable)
   raw.exec(entityLibraryTable)
-  raw.exec(`ALTER TABLE scenes ADD COLUMN pinned_at INTEGER;
-    ALTER TABLE scenes ADD COLUMN options_json TEXT;
-    CREATE TABLE scene_status (scene_id TEXT NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
-      binding TEXT NOT NULL, owner TEXT NOT NULL, values_json TEXT NOT NULL, PRIMARY KEY(scene_id, binding, owner));`)
+  raw.exec('ALTER TABLE scenes ADD COLUMN pinned_at INTEGER;')
+  migrateMemory(proxy)
+  migrateSceneOptions(proxy)
   raw.exec(statusTurnTable)
   raw.exec(sceneStatusWriters)
   raw.exec(sessionSituationColumn)
@@ -120,19 +120,19 @@ function createTestDatabase(): Database.Database & { close: () => void } {
   raw.exec(drawingJobTable)
   raw.exec(speechTables)
   migrateReplyResources(proxy)
-  migrateMemory(proxy)
+  migrateDataTables(proxy)
   return proxy
 }
 
 const cleanups: (() => void)[] = []
 afterEach(() => { while (cleanups.length) cleanups.pop()!() })
 
-export async function createHarness(selectTokenCounter?: SelectTokenCounter) {
+export async function createHarness(selectTokenCounter?: SelectTokenCounter, modules?: ModuleRegistry) {
   const dir = mkdtempSync(join(tmpdir(), 'chatsupi-memory-sync-'))
   const db = createTestDatabase()
   cleanups.push(() => { db.close(); rmSync(dir, { recursive: true, force: true }) })
-  const registry = new ModuleRegistry()
-  registry.register(testMemoryModule)
+  const registry = modules ?? new ModuleRegistry()
+  if (!modules) registry.register(testMemoryModule)
   const configs = new ConfigFiles(dir, db)
   const connectionId = randomUUID(), modelId = randomUUID()
   const global: GlobalConfiguration = globalConfigurationSchema.parse({

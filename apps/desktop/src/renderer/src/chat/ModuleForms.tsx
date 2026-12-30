@@ -1,3 +1,5 @@
+import { TableDefinition } from './TableDefinition'
+import type { TableConfig } from '@chatsupi/core/data-table'
 import { VisualEditor } from './VisualEditor'
 import { PanelContentBindings } from './PanelContentBindings'
 import type { ContentDraft } from '@chatsupi/core/entity-content'
@@ -189,6 +191,7 @@ export function ModuleForm({ sceneMemberFields, contentDraft, peers = [], curren
     if (field.kind === 'number') return <label key={field.key} className="setting-row">{field.label}<input type="number" min={field.min} step={1} value={typeof value === 'number' ? value : ''} onChange={(event) => change({ ...config, [field.key]: event.target.valueAsNumber })} /></label>
     if (field.kind === 'boolean') return <label key={field.key} className="setting-row">{field.label}<input type="checkbox" className="settings-switch" checked={value === true} onChange={(event) => change({ ...config, [field.key]: event.target.checked })} /></label>
     if (field.kind === 'select') return <label key={field.key} className="setting-row">{field.label}<select className="settings-choice" disabled={installed && field.fixedAfterInstall} value={String(value)} onChange={(event) => change({ ...config, [field.key]: event.target.value })}>{field.options.map((option) => <option value={option.value} key={option.value}>{option.label}</option>)}</select></label>
+    if (field.kind === 'data-table') return <TableDefinition key={`${field.key}:${installed}`} config={config as TableConfig} change={change} installed={installed} members={field.members} />
     if (field.kind === 'memory-entries') return <InitialNotes key={field.key} entries={Array.isArray(value) ? value as MemoryEntry[] : []} change={(entries) => change({ ...config, [field.key]: entries })} />
     if (field.kind === 'regex-rules') return <RegexRulesField key={field.key} label={field.label}
       rules={Array.isArray(value) ? value : []} change={(rules) => change({ ...config, [field.key]: rules })} />

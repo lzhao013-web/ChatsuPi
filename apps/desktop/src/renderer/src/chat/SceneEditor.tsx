@@ -1,3 +1,4 @@
+import { tableIdentity } from '@chatsupi/core/data-table'
 import { appearanceImageIds } from '@chatsupi/core/appearance'
 import { entityFileLimit, shareImport, shareSummary, sceneFileSchema } from '@chatsupi/core/exchange'
 import { useEffect, useRef, useState } from 'react'
@@ -105,7 +106,6 @@ export function SceneEditor({ editor, state, save, deleteScene, scope: actions }
   const updateMember = (next: MemberProfile) => patch({ members: { ...options.members, [member!.id]: next } })
   const instances = (member ? profile?.instances : options.instances) ?? []
   const installed = (member ? scene?.options?.members?.[member.id]?.instances : scene?.options?.instances) ?? []
-  const modules = member ? state.modules : sceneCatalog(state.modules)
   const owner = member ? sceneMember(member, options) : { name, appearance: options.appearance, imageLibrary: options.imageLibrary }
   const change = (items: ModuleInstance[]) => {
     if (member) updateMember({ ...profile, instances: items })
@@ -113,6 +113,7 @@ export function SceneEditor({ editor, state, save, deleteScene, scope: actions }
   }
   const originals = new Map(state.entities.map(e => [e.id, e]))
   const roster = ids.flatMap(id => { const e = originals.get(id); return e ? [{ id, name: sceneMember(e, options).name }] : [] })
+  const modules = member ? state.modules : sceneCatalog(state.modules, roster)
   const before = scene?.options ?? {}
   const changed = (...keys: (keyof SceneOptions)[]) => keys.some(k => JSON.stringify(options[k]) !== JSON.stringify(before[k]))
   const modified: string[] = []
@@ -140,7 +141,7 @@ export function SceneEditor({ editor, state, save, deleteScene, scope: actions }
     const next = { ...options, members: options.members && Object.fromEntries(Object.entries(options.members).filter(([id]) => ids.includes(id))) }
     const owned = (o?: SceneOptions) => [...o?.instances ?? [], ...Object.values(o?.members ?? {}).flatMap(m => m.instances ?? [])]
     const removed = owned(scene?.options).filter(i => !owned(next).some(n => n.instanceId === i.instanceId))
-    if (removed.length && !await ask({ title: '移除场景内的模块？', description: `将移除：${removed.map(i => i.name).join('、')}。对应的动态记忆、状态和授权也会清除。原实体不受影响。`, confirmLabel: '移除并保存', destructiveIcon: true })) return
+    if (removed.length && !await ask({ title: '移除场景内的模块？', description: `将移除：${removed.map(i => i.name).join('、')}。对应的数据表记录、动态记忆、状态和授权也会清除。原实体不受影响。`, confirmLabel: '移除并保存', destructiveIcon: true })) return
     setBusy(true)
     try {
       if (scene) await save({ type: 'scene.save', id: scene.id, revision: value.revision, name, background, memberIds: ids, options: next })
@@ -214,7 +215,8 @@ export function SceneEditor({ editor, state, save, deleteScene, scope: actions }
         select(instanceId); setCatalog(false)
       }} />}
       {(editing || !member) && <section className="module-editor-main" {...(editing ? { hidden: catalog } : panelProps('modules'))}>
-        <ModuleAssembly key={memberId ?? 'scene'} mode="entity" sceneMemberFields={editing ? undefined : options.memberFields ?? []} items={instances} change={change} contentOwner={{ name: owner.name, appearance: owner.appearance, imageLibrary: owner.imageLibrary }}
+        <ModuleAssembly key={memberId ?? 'scene'} mode="entity" sceneMemberFields={editing ? undefined : options.memberFields ?? []} items={instances} change={change} contentOwner={{ name: owner.name, appearance: owner.appearance, imageLibrary: owner.imageLibrary, sceneMemberId: member?.id,
+            sceneTables: member && options.instances?.filter(i => i.moduleId === tableIdentity.moduleId) }}
           selectedId={selected} select={select} modules={modules} installedIds={installed.map(i => i.instanceId)} identity={i => i.instanceId}
           catalogOpen={catalog} openCatalog={() => setCatalog(true)} global={state.global} books={state.global.worldBooks} persona={state.global.personas.find(p => p.id === state.global.defaultUserPersonaId)}
           manageStatusPanels={() => setManage('module:status-panel')} manageBooks={() => setManage('module:world-books')} manageVoices={() => setManage('module:character-speech')}

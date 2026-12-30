@@ -4,6 +4,7 @@ import type { DisplayResource, ReplyResource, ResourcePresentation, ResourcePubl
 import type { SessionContext } from '../contracts/chat'
 import { entityContentReader, type ContentSource, type PublishedContent } from './entity-content'
 import { characterProfileId, moduleFieldValues } from '../contracts/character'
+import type { TableConfig } from '../contracts/data-table'
 import type { MemoryConfig } from '../contracts/memory'
 import { inspectStatusStyle, statusStyleEntry, statusValidationMessage, statusRangeIssue, statusStyle, statusValues, statusValueIssue, panelUpdateMode, type PanelBatch, type PanelProposal, type StatusPanelBinding } from '../contracts/status-panel'
 import type { z } from 'zod'
@@ -130,6 +131,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
   resourceBinding?: WorldBookBinding & { field: keyof T & string }
   shareBindings?: Partial<Record<keyof T & string, ShareBinding>>
   usesWorkspaceDirectory?: true
+  dataTable?: (config: T) => TableConfig
   memoryBook?: (config: T) => MemoryConfig
   diceSheet?: (config: T) => import('../contracts/dice').CharacterSheet
   statusBinding?: (config: T) => StatusPanelBinding
@@ -146,6 +148,7 @@ export interface ModuleDefinition<T extends Record<string, unknown>> {
 }
 interface BoundConfig {
   config: Record<string, unknown>
+  tableConfig?: TableConfig
   memoryConfig?: MemoryConfig
   diceSheet?: import('../contracts/dice').CharacterSheet
   statusBinding?: StatusPanelBinding
@@ -174,7 +177,7 @@ export class ModuleRegistry {
   forInstances(instances: ModuleInstance[]) {
     return new ModuleRegistry(this.scope, this.definitions, new Map(instances.map((item) => [item, this.bind(item)])))
   }
-  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'sessionIllustrations' | 'otherEntityImages' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'sceneId' | 'dice' | 'statusText' | 'statusCurrent' | 'statusUpdate' | 'publicField'>) {
+  withRuntimeContext(context: Pick<ModuleSessionScope, 'memoryText' | 'messageImages' | 'sessionIllustrations' | 'otherEntityImages' | 'entityAppearance' | 'imageLibrary' | 'sessionId' | 'sceneId' | 'dice' | 'statusText' | 'statusCurrent' | 'statusUpdate' | 'publicField' | 'tableValue' | 'tableMemberId'>) {
     return new ModuleRegistry({ ...this.scope, ...context }, this.definitions, this.bindings)
   }
 
@@ -209,7 +212,7 @@ export class ModuleRegistry {
       ...(definition.globalSettings ? { globalSettings: structuredClone(definition.globalSettings) } : {}),
       ...(definition.experimental ? { experimental: true } : {}),
       hasContextEntries: !!definition.contributeContext && !definition.resourceBinding,
-      hasTools: !!definition.contributeTools || !!definition.memoryBook,
+      hasTools: !!definition.contributeTools || !!definition.memoryBook || !!definition.dataTable,
       ...(definition.memoryBook ? { memoryBook: true as const } : {}),
       ...(definition.resourceBinding ? { resourceBinding: structuredClone(definition.resourceBinding) } : {}),
       ...(definition.shareBindings && { shareBindings: structuredClone(definition.shareBindings) }),
@@ -220,7 +223,7 @@ export class ModuleRegistry {
         const parsed = definition.configSchema.safeParse(values)
         if (!parsed.success) return { issue: '模块配置无效：' + parsed.error.issues.map((issue) => issue.path.length ? `${issue.path.join('.')}：${issue.message}` : issue.message).join('，') }
         const config = parsed.data
-        return { config, diceSheet: definition.diceSheet?.(config), memoryConfig: definition.memoryBook?.(config), statusBinding: definition.statusBinding?.(config),
+        return { config, tableConfig: definition.dataTable?.(config), diceSheet: definition.diceSheet?.(config), memoryConfig: definition.memoryBook?.(config), statusBinding: definition.statusBinding?.(config),
           presentation: definition.presentContent?.bind(undefined, config),
           visuals: definition.contributeVisuals?.bind(undefined, config),
           published: definition.publishContent?.bind(undefined, config),
@@ -302,6 +305,10 @@ export class ModuleRegistry {
   diceSheet(instance: ModuleInstance) {
     const bound = this.bind(instance)
     return 'issue' in bound ? undefined : bound.diceSheet
+  }
+  tableConfig(instance: ModuleInstance): TableConfig | undefined {
+    const bound = this.bind(instance)
+    return 'issue' in bound ? undefined : bound.tableConfig
   }
   memoryConfig(instance: ModuleInstance): MemoryConfig | undefined {
     const bound = this.bind(instance)
@@ -401,6 +408,8 @@ export class ModuleRegistry {
       ids.add(instance.instanceId)
       const issue = registry.configurationIssue(instance)
       if (issue) throw new ToolError(`${instance.name}：${issue}`)
+      const table = registry.tableConfig(instance)
+      if (table && (target === 'scene') !== (table.scope === 'scene' || table.scope === 'member')) throw new ToolError('数据表保存范围与装配位置不符')
       registry.resolve(instance)
     }
     this.validateModuleAssembly(instances.map(i => i.moduleId), target)

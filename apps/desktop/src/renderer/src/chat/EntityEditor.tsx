@@ -117,7 +117,10 @@ export function EntityEditor({ entity, state, save, scope, target, remove }: {
       title: '确认移除模块实例？',
       description: `将移除：${removed.map((item) => item.name).join('、')}。`,
       impact: affected.length ? `将清理该实例在以下 ${affected.length} 个会话中的引用、覆盖与工具授权：` : '此实体当前没有关联会话。',
-      ...(removed.some((item) => state.modules.find((module) => module.moduleId === item.moduleId)?.memoryBook) ? { warning: '这些记忆本的动态条目（包括跨会话共享条目）将被删除，重新装配不会恢复。' } : {}),
+      warning: [
+        removed.some(item => state.modules.find(m => m.moduleId === item.moduleId)?.memoryBook) && '这些记忆本的动态条目（包括跨会话共享条目）将被删除，重新装配不会恢复。',
+        removed.some(item => state.modules.find(m => m.moduleId === item.moduleId)?.fields.some(f => f.kind === 'data-table')) && '数据表的全部记录和版本变更将被删除，重新装配不会恢复。需要保留时请先在「管理记录」中复制。',
+      ].filter(Boolean).join('') || undefined,
       impactListLabel: '受影响会话',
       impactItems: affected.map((item) => item.title),
       impactFooter: affected.length ? '会话内的消息、执行记录和历史请求仍保留。' : undefined,

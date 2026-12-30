@@ -139,7 +139,7 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
   catalogOpen?: boolean
   openCatalog: () => void
   sceneMemberFields?: string[]
-  contentOwner?: Omit<ContentDraft, 'instances'>
+  contentOwner?: Omit<ContentDraft, 'instances'> & { sceneTables?: ContentDraft['instances'] }
   installedIds?: string[]; mode?: 'preset' | 'entity'; books?: WorldBook[]; manageBooks?: () => void; manageVoices?: () => void; manageStatusPanels?: () => void
 }) {
   const [ordering, setOrdering] = useState(false)
@@ -204,7 +204,9 @@ export function ModuleAssembly<T extends ModuleEntryItem>({
     : '可添加指令、资料或工具，也可以保存空白预设。'
 
   const peers = indexedRows.map(({ id, label, compatible, item }) => ({ id, name: label, enabled: item.enabled, material: !!(compatible?.hasContextEntries || compatible?.resourceBinding) }))
-  const fields = selected?.compatible && selected.values && <ModuleForm sceneMemberFields={sceneMemberFields} contentDraft={{ name: '', ...contentOwner, instances: rows.map(({ item, id }) => ({ moduleId: item.moduleId, name: item.name, enabled: item.enabled, configVersion: item.configVersion, config: item.config, instanceId: id })) }} global={global} currentId={selected.id} peers={peers} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
+  const { sceneTables = [], ...owner } = contentOwner ?? {}
+  const fields = selected?.compatible && selected.values && <ModuleForm sceneMemberFields={sceneMemberFields} contentDraft={{ name: '', ...owner,
+    instances: [...sceneTables, ...rows.map(({ item, id }) => ({ moduleId: item.moduleId, name: item.name, enabled: item.enabled, configVersion: item.configVersion, config: item.config, instanceId: id }))] }} global={global} currentId={selected.id} peers={peers} installed={installedIds?.includes(selected.id)} descriptor={selected.compatible}
     config={selected.values} change={(config) => update(selected.id, { config })} bindings={bindings} readOnly={selected.values !== selected.item.config}
     fieldPreviews={selected.previews} mode={mode} books={books} manageBooks={manageBooks} manageVoices={manageVoices} manageStatusPanels={manageStatusPanels} />
 

@@ -248,13 +248,14 @@ export class SceneMemberActions {
       if (speechVoiceBindings(next.instances, '').some(v => !voices.has(v.voiceId))) throw new ToolError('成员引用的音色不存在。')
       for (const i of next.instances) {
         const previous = before.instances?.find(old => old.instanceId === i.instanceId)
+        if (previous && registry.tableConfig(previous)?.scope !== registry.tableConfig(i)?.scope) throw new ToolError('既有数据表不能改变保存范围。')
         if (previous && registry.memoryConfig(previous)?.scope !== registry.memoryConfig(i)?.scope) throw new ToolError('既有记忆本不能改变作用域。')
       }
     }
     const text = [`场景「${scene.name}」 · 成员「${profile.name ?? original.name}」（${entityId}）`, change.summary,
       direct ? '发言结束后修改本场景专属实体原件。已有场景覆盖仍优先。新增模块不会自动纳入已有会话。' : '发言结束后影响本场景的所有会话，不改原实体。',
-      ...(!before.instances && next.instances ? ['将复制成员装配并停止跟随原实体。不复制动态记忆和授权，撤销原有成员授权。'] : []),
-      ...(removed.length ? [`移除模块「${removed.map(i => i.name).join('、')}」及相关会话覆盖、记忆和授权。`] : [])].join('\n')
+      ...(!before.instances && next.instances ? ['将复制成员装配并停止跟随原实体。不复制动态记忆、数据表记录和授权，撤销原有成员授权。'] : []),
+      ...(removed.length ? [`移除模块「${removed.map(i => i.name).join('、')}」及相关会话覆盖、记忆、数据表记录和授权。`] : [])].join('\n')
     const pending = draft.profiles.get(entityId), staged = draft.originals.get(entityId)
     return { text, apply: () => {
       ensure()

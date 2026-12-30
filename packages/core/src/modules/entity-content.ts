@@ -4,7 +4,7 @@ import type { ModuleEntry, ModuleInstance, SessionContext, VariableName } from '
 import { contentRefKey, sceneSituationField, type ContentDraft, type ContentItem, type ContentKind, type ContentRef, type ContentResult, type ContentValue, type EntityContentReader, type ReplyResource } from '../contracts/entity-content'
 
 /** 贡献正文与名称引用由宿主应用会话覆盖。普通值来自模块显式声明的只读输出。 */
-export type PublishedContent = { key: string; label: string; step?: { id: string; enabled: boolean } } & (ContentValue | { kind: ContentKind; issue: string } | { kind: 'text'; contribution: string } | { kind: 'text'; variable: VariableName })
+export type PublishedContent = { automatic?: false; localOnly?: boolean; key: string; label: string; step?: { id: string; enabled: boolean } } & (ContentValue | { kind: ContentKind; get: () => ContentResult } | { kind: ContentKind; issue: string } | { kind: 'text'; contribution: string } | { kind: 'text'; variable: VariableName })
 export interface ContentProvider {
   items: PublishedContent[]
   context: (key: string) => { text: string; sourceDisabled?: true } | undefined
@@ -20,10 +20,10 @@ export function entityContentReader(entity: ContentSource, context: SessionConte
     if (index) return index
     const result = new Map<string, Entry>()
     const hidden = new Set(entity.imageLibrary?.filter(asset => !allowsImage(asset, 'gallery')).map(asset => asset.id))
-    const add = (ref: ContentRef, kind: ContentItem['kind'], label: string, get: Entry['get'], imageId?: string | null) => {
+    const add = (ref: ContentRef, kind: ContentItem['kind'], label: string, get: Entry['get'], imageId?: string | null, automatic?: false, localOnly?: boolean) => {
       const id = contentRefKey(ref)
       if (result.has(id)) throw new Error(`重复的公开内容标识：${label} / ${ref.key}`)
-      result.set(id, { ref, kind, label, get, ...(imageId && hidden.has(imageId) && { automatic: false as const }) })
+      result.set(id, { ref, kind, label, get, ...((automatic === false || imageId && hidden.has(imageId)) && { automatic: false as const }), ...(localOnly && { localOnly }) })
     }
     add({ source: 'entity', key: 'name' }, 'text', '实体名称', () => ({ kind: 'text', value: entity.name }))
     const { sceneSituation } = entity
@@ -41,6 +41,7 @@ export function entityContentReader(entity: ContentSource, context: SessionConte
         if (context && !context.includedInstances.includes(instanceId)) return { issue: '来源模块未纳入此会话' }
         if (!(context?.instanceStates[instanceId] ?? instance.enabled)) return { issue: '来源模块已停用' }
         if (item.step && !stepEnabled(context?.processingStates, instanceId, item.step)) return { issue: '来源步骤未启用' }
+        if ('get' in item) return item.get()
         if ('issue' in item) return { issue: item.issue }
         if ('contribution' in item) {
           const entry = context?.entries.find((e): e is ModuleEntry => e.source.kind === 'module' && e.source.instanceId === instanceId && e.source.contributionId === item.contribution)
@@ -53,13 +54,17 @@ export function entityContentReader(entity: ContentSource, context: SessionConte
           return original === undefined ? { issue: '来源未提供此名称' } : { kind: 'text', value: context?.variableOverrides[instanceId]?.[item.variable] ?? original }
         }
         return { kind: item.kind, value: item.value } as ContentValue
-      })
+      }, undefined, item.automatic, item.localOnly)
     }
     return index = result
   }
   return {
     replies: kind => structuredClone(replies.filter(item => !kind || item.content.kind === kind)),
-    list: kind => Array.from(entries().values()).filter(item => !kind || item.kind === kind).map(({ ref, kind, label, automatic }) => ({ ref: structuredClone(ref), kind, label, ...(automatic === false && { automatic }) })),
-    read: ref => structuredClone(entries().get(contentRefKey(ref))?.get() ?? { issue: '来源已移除或不再提供此项内容' }),
+    list: kind => Array.from(entries().values()).filter(item => !kind || item.kind === kind).map(({ ref, kind, label, automatic, localOnly }) => ({ ref: structuredClone(ref), kind, label, ...(automatic === false && { automatic }), ...(localOnly && { localOnly }) })),
+    read: (ref, usage) => {
+      const item = entries().get(contentRefKey(ref))
+      if (usage === 'model' && item?.localOnly) return { issue: '此来源仅供本机使用，未允许作为模型材料' }
+      return structuredClone(item?.get() ?? { issue: '来源已移除或不再提供此项内容' })
+    },
   }
 }

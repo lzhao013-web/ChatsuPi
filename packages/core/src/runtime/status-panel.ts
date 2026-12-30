@@ -17,9 +17,9 @@ import { inventoryOffer } from '../contracts/dice'
 import type { SettlementInput } from '../contracts/processing-resume'
 import type { ResourceReceiver } from './resource-presentation'
 
-function showsResourceSlot(nodes: StatusTemplateNode[], slot: string, values: StatusValues): boolean {
+function showsResourceSlot(nodes: StatusTemplateNode[], slot: string, values: StatusValues, content: StatusPanelView['content']): boolean {
   const visible = (items: StatusTemplateNode[], inside: boolean): boolean => items.some(node => {
-    if (typeof node === 'string' || (node.when && !matchesStatus(values, node.when))) return false
+    if (typeof node === 'string' || (node.when && !matchesStatus(values, node.when, content))) return false
     if (node.kind === 'element') return visible(node.children, inside)
     if (inside) return node.kind === 'resource-value' || node.kind === 'list'
     if (node.kind !== 'panel-resources' || node.binding.slot !== slot) return false
@@ -37,7 +37,7 @@ export function panelResourceReceiver(panel: StatusPanelView): ResourceReceiver 
     return (resource, slot) => {
       const turn = turns.get(resource.messageId)
       const target = turn && turn !== panel.current ? turn : panel
-      if (slot !== undefined && !showsResourceSlot(nodes ??= parseStatusTemplate(panel.design.html).nodes, slot, target.values)) return false
+      if (slot !== undefined && !showsResourceSlot(nodes ??= parseStatusTemplate(panel.design.html).nodes, slot, target.values, target.content)) return false
       const item = slot === undefined ? resource : { ...resource, slot }
       const values = target.resources ??= []
       values.push(item)

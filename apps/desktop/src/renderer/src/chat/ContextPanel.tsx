@@ -3,6 +3,8 @@ import { ModuleParticipation } from './ModuleParticipation'
 import { useState, type ReactNode } from 'react'
 import { memoryScopeLabel } from '@chatsupi/core/memory'
 import { moduleOwner, moduleSources, type EntityTarget, type SceneTarget, type SessionTarget } from './settings-targets'
+import { tableIdentity, tableSchema, tableScopes } from '@chatsupi/core/data-table'
+import { TableRecords } from './TableRecords'
 import { MemoryEditor } from './MemoryEditor'
 import { InitialStatus } from './StatusReply'
 import { ArrowDown, ArrowUp, ChevronRight, Eye, Layers3, Plus, RotateCcw, Trash2, Wrench, X } from 'lucide-react'
@@ -34,6 +36,13 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
   const locked = (item: ContextItem | undefined) => item?.source.kind === 'message' &&
     (active?.userMessageId === item.source.messageId || ((active?.result.kind === 'replace' || active?.result.kind === 'extend') && active.result.messageId === item.source.messageId))
   const entity = state.currentEntity
+  const [tableId, setTableId] = useState<string>()
+  const tables = entity.instances.flatMap(instance => {
+    if (instance.moduleId !== tableIdentity.moduleId || !session.context.includedInstances.includes(instance.instanceId) || !(session.context.instanceStates[instance.instanceId] ?? instance.enabled)) return []
+    const config = tableSchema.safeParse(instance.config).data
+    return config ? [{ instanceId: instance.instanceId, name: instance.name, config }] : []
+  })
+  const openTable = tables.find(table => table.instanceId === tableId)
   const scene = state.scenes.find(s => s.id === session.scene?.id)
   const sources = moduleSources(state, scene)
   const sourceLabel = (id: string) => moduleOwner(sources.get(id))
@@ -247,6 +256,10 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
         })}
       </PanelGroup>
 
+      {tables.length > 0 && <PanelGroup title="数据表" count={`${tables.length} 张`}>{tables.map(table => <div key={table.instanceId} className="context-card">
+        <strong>{table.name}</strong><p className="hint">{tableScopes[table.config.scope]} · {table.config.fields.length} 个字段</p>
+        <div className="context-card-actions"><button type="button" className="text-button" onClick={() => setTableId(table.instanceId)}>管理记录</button></div>
+      </div>)}</PanelGroup>}
       {state.memoryBooks.length > 0 && <PanelGroup title="记忆本" count={`${state.memoryBooks.length} 本`}>{state.memoryBooks.map((book) => <div key={book.instanceId} className="context-card">
         <strong>{book.name}</strong><p className="hint">{memoryScopeLabel(book.scope)} · {book.entries.length} 条{book.lockedBy && ' · 运行中，仅可查看'}</p>
         <div className="context-card-actions"><button className="text-button" onClick={() => setBookId(book.instanceId)}>查看与编辑条目</button>
@@ -272,6 +285,7 @@ export function ContextPanel({ state, send, save, edit, create, include, editVar
       </PanelGroup>}
     </div>
   </aside>
+  {openTable && <TableRecords key={`${session.id}:${session.entityId}:${openTable.instanceId}`} {...openTable} session={session} save={save} active={!!active} close={() => setTableId(undefined)} />}
   {openBook && <MemoryEditor key={`${session.id}:${openBook.instanceId}`} session={session} book={openBook} owner={state.sessions.find((item) => item.id === openBook.lockedBy)?.title} save={save} close={() => setBookId(null)} />}
   {confirmDialog}</>
 }

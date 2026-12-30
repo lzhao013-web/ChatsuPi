@@ -115,9 +115,12 @@ export function SceneMemberProfile({ entity, state, options, change, edit, focus
   </>
 }
 
-export function sceneCatalog(modules: ModuleDescriptor[]): ModuleDescriptor[] {
+export function sceneCatalog(modules: ModuleDescriptor[], members: { id: string; name: string }[] = []): ModuleDescriptor[] {
   return modules.filter(m => m.scenePolicy).map(module => {
     const m = module.sceneDefaultConfig ? { ...module, defaultConfig: module.sceneDefaultConfig, starts: undefined } : module
+    if (m.fields.some(f => f.kind === 'data-table')) return { ...m, defaultConfig: { ...m.defaultConfig, scope: 'scene' },
+      starts: m.starts?.map(start => ({ ...start, config: { ...start.config, scope: 'scene' } })),
+      fields: m.fields.map(f => f.kind === 'data-table' ? { ...f, members } : f) }
     if (m.memoryBook) return { ...m, fields: m.fields.filter(f => f.key !== 'scope'), hints: ['条目对本场景所有成员和会话共享。初始条目只在首次装配时使用。'], description: '在本场景的所有会话和成员间共享笔记。' }
     if (m.moduleId === statusPanelModuleId) return { ...m, description: '可与成员面板一起使用。每块面板分别设置公共字段和成员字段，跨会话保存。' }
     if (m.scenePolicy === 'separate') return { ...m, description: '切换公共背景、配色和特效。立绘与动作由成员自己的规则决定。' }

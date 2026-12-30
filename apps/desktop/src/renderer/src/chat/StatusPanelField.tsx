@@ -172,12 +172,13 @@ export function StatusPanelField({ name, setName, design, change, lockedFields, 
       <label>展示方式<select value={displayMode} onChange={event => {
         const value = event.target.value
         if (value === 'source' || value === 'automatic' || value === 'placement') setDisplayMode(value)
+        if (value !== 'source' && slotType === 'rows') setSlotType('text')
       }}><option value="source">绑定一个来源</option><option value="automatic">接管这一类型的资源</option><option value="placement">接收模型指定的资源</option></select></label>
       <p className="hint">{displayMode === 'source' ? '装配到实体时选择具体来源。' : displayMode === 'automatic'
         ? '选择接管哪些来源。没有接管的会话产出仍随原消息展示。'
         : '模型可以把本轮选中的资源放到这里，不在消息下方重复展示。没有投递的同类资源不受影响。'}</p>
       <label>位置名称<input value={slotLabel} maxLength={80} onChange={event => setSlotLabel(event.target.value)} placeholder="例如：立绘、项目要求" /></label>
-      <label>内容类型<select value={slotType} onChange={event => setSlotType(contentKind.parse(event.target.value))}>{contentKind.options.map(type => <option key={type} value={type}>{contentKindLabels[type]}</option>)}</select></label>
+      <label>内容类型<select value={slotType} onChange={event => setSlotType(contentKind.parse(event.target.value))}>{contentKind.options.filter(type => type !== 'rows' || displayMode === 'source').map(type => <option key={type} value={type}>{contentKindLabels[type]}</option>)}</select></label>
       {displayMode === 'automatic' && <fieldset className="status-design-options">
         <legend>接管范围</legend>
         <label className="check-label"><input type="checkbox" checked={selectedSources === 'all'} onChange={event => setResourceSources(event.target.checked ? 'all' : [])} />全部同类来源</label>

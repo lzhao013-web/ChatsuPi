@@ -21,6 +21,17 @@ describe('状态面板配置与变更', () => {
     expect(statusPanelSchema.safeParse({ ...panel, layout: [{ kind: 'meter', field: 'hp' }] }).success).toBe(false)
   })
 
+  it('数值来源可限制固定动作和本机显示，不能借上下文规则把结果传给模型', () => {
+    const when = { slot: 'stock', op: 'gte', value: { field: 'hp' } } as const
+    const html = `<panel-content slot="stock" type="number" label="补给"></panel-content><span data-when='${JSON.stringify(when)}'>足够</span>`
+    expect(statusPanelSchema.safeParse({ ...panel, html }).success).toBe(true)
+    expect(statusPanelSchema.safeParse({ ...panel, html: html.replace('number', 'list') }).success).toBe(false)
+    expect(statusPanelSchema.safeParse({ ...panel, html, contextRules: [{ when, text: '补给充足' }] }).success).toBe(false)
+    expect(matchesStatus({ hp: 10 }, when, { stock: { kind: 'number', value: 10 } })).toBe(true)
+    expect(matchesStatus({ hp: 10 }, when, { stock: { issue: '来源已停用' } })).toBe(false)
+    expect(statusPanelSchema.safeParse({ ...panel, html: '<panel-resources type="rows" label="补给"></panel-resources>' }).success).toBe(false)
+  })
+
   it('原生元素绑定字段、列表与动作，按作用域校验模板内容和引用', () => {
     const parse = (html: string) => statusPanelSchema.safeParse({ ...panel, fields: [...panel.fields,
       { id: 'items', kind: 'list', label: '随身物品', initial: [], model: false }], html })
