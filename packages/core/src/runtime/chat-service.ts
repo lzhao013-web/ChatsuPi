@@ -521,6 +521,10 @@ export class ChatService {
             this.store.saveSession(session); return { kind: 'done', ...(entryId && { entryId }) }
           })
       }
+      case 'compression.cleanTools': {
+        const session = this.query.session(command.sessionId, command.version)
+        return this.compression.cleanTools(session, this.query.contextGroups(session), command.groupIds)
+      }
       case 'compression.configure': case 'compression.generate': case 'compression.apply': case 'compression.edit':
         return this.compression.command(this.query.session(command.sessionId, command.version), command)
       case 'context.participation': {

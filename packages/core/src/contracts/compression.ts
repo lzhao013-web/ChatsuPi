@@ -14,7 +14,7 @@ export const compressionSettingsSchema = z.strictObject({
 }).refine(value => value.target < value.trigger, '目标占用必须低于触发比例')
 export type CompressionSettings = z.infer<typeof compressionSettingsSchema>
 export const defaultCompression: CompressionSettings = {
-  mode: 'notify', trigger: 85, target: 60, keep: 12, modelId: null, archiveTools: false,
+  mode: 'notify', trigger: 85, target: 60, keep: 12, modelId: null, archiveTools: true,
   instruction: `用原对话的语言写一份供后续对话接续的简短摘要。先交代当前目标、进展和有效约束，再按需保留：
 - 关键事实、姓名、数字、用户偏好与明确约定。决定有变更时以最后确认的版本为准，保留必要的变更原因。
 - 影响后续的事件及因果、未完成事项、承诺与待确认的问题。
@@ -24,7 +24,7 @@ export const defaultCompression: CompressionSettings = {
 export interface HistoryArchive {
   id: string; createdAt: string; automatic: boolean; model: string | null
   messageIds: string[]; digest: string; text: string
-  tools: { id: string; anchor: string }[]
+  tools: { id: string; anchor: string | null }[]
 }
 export interface CompressionState {
   settings: CompressionSettings; protectedIds: string[]; archives: HistoryArchive[]

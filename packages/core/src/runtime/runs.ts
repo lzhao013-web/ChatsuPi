@@ -257,7 +257,7 @@ export class RunService {
               this.store.transaction(() => {
                 const current = this.store.session(session.id, entity.id)
                 if (current.version !== session.version + Number(sessionChanged) || this.store.configs.global().revision !== global.revision || this.store.entity(entity.id).revision !== entity.revision) throw new Error('压缩期间会话或设置已改变，请重试。')
-                saveArchive(current, result.archives[0])
+                for (const archive of result.archives) saveArchive(current, archive)
                 this.store.saveSession(current)
                 this.store.freezeProcessedContext(runId, result.value)
               })

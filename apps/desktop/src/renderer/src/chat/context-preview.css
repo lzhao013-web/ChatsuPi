@@ -1,6 +1,16 @@
 .app-dialog.input-preview-dialog { width: min(876px, calc(100vw - 32px)); }
 .app-dialog.compression-dialog { width: min(660px, calc(100vw - 32px)); }
 .compression-dialog fieldset { border: none; padding: 0; min-width: 0; }
+.compression-actions { margin-top: 12px; border-top: 1px solid var(--border-subtle); }
+.compression-actions > .setting-row, .compression-actions > .settings-switch-row { padding: 12px 0; overflow-wrap: anywhere; }
+.compression-actions strong, .compression-result strong { font-size: var(--ui-body); font-weight: 600; }
+.compression-actions .setting-row > button { flex: none; min-width: 72px; }
+.compression-range { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr) auto; padding-bottom: 12px; }
+.compression-actions > .compression-range { border: none; padding-top: 0; }
+.compression-result { flex-wrap: wrap; background: var(--control-wash); padding: 10px 12px; border-radius: var(--radius-control); margin-top: 12px; }
+.compression-result :is(strong, button) { display: inline-flex; align-items: center; gap: 5px; }
+.compression-result strong svg { color: var(--source-history); }
+.compression-record:focus { outline: 2px solid var(--primary); outline-offset: 2px; }
 .compression-dialog .settings-section select { max-inline-size: 100%; }
 .compression-dialog .compression-record label { display: grid; gap: 6px; overflow-wrap: anywhere; }
 .compression-dialog .settings-fold > summary { cursor: pointer; }
@@ -54,7 +64,7 @@
 :is(.input-preview-dialog, .context-panel) [data-source='tools'] { --segment: var(--source-tools); }
 :is(.input-preview-dialog, .context-panel) [data-source='draft'] { --segment: var(--source-draft); }
 .input-preview-legend { display: flex; flex-wrap: wrap; gap: 2px 6px; margin: 8px -6px 6px; }
-.input-preview-legend > button { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: var(--radius-small); font-size: var(--ui-meta); color: var(--muted-foreground); }
+.input-preview-legend > :is(button, span) { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: var(--radius-small); font-size: var(--ui-meta); color: var(--muted-foreground); }
 .input-preview-legend i { width: 9px; height: 9px; border-radius: 3px; background: var(--segment); }
 .input-preview-legend strong { color: var(--foreground); font-variant-numeric: tabular-nums; font-weight: 600; }
 .input-preview-legend button[aria-pressed='true'] { color: var(--foreground); background: color-mix(in srgb, var(--segment) 13%, transparent); }

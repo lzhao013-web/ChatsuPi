@@ -202,7 +202,7 @@ export function Composer({ state, actions, draftState, generation, setEditor, se
           <Minimize size={14} aria-hidden="true" />退出沉浸阅读
         </button> : <ContextUsage key={`usage-${session.id}`} state={state} hasDraft={hasDraft}
           busy={busy || !!active || statusPending || !!sceneTurn || editing}
-          openCompression={advanced => setEditor({ kind: 'compression', fromUsage: true, advanced })}
+          openCompression={() => setEditor({ kind: 'compression', fromUsage: true })}
           openPreview={() => setEditor({ kind: 'input-preview', intent: composerIntent(), fromUsage: true })}
           preview={inputPreview} />}
         <ComposerNotices key={`notices-${session.id}`} modelBlocked={!canConnect} chatGptSubscription={state.sessionModel?.provider.kind === 'chatgpt-subscription'} thinkingIssue={thinkingIssue}

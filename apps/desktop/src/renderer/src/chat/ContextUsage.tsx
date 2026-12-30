@@ -29,7 +29,7 @@ function ContextMeter({ percent }: { percent: number | null }) {
 }
 
 export function ContextUsage({ state, hasDraft, openPreview, openCompression, busy, preview }: {
-  state: SessionChatState; hasDraft: boolean; openPreview: () => void; openCompression: (advanced?: boolean) => void
+  state: SessionChatState; hasDraft: boolean; openPreview: () => void; openCompression: () => void
   busy: boolean; preview?: ReactNode
 }) {
   const { session } = state
@@ -75,13 +75,10 @@ export function ContextUsage({ state, hasDraft, openPreview, openCompression, bu
           <div><dt>缓存命中率</dt><dd>{totals.cacheRate === null ? '暂无数据' : totals.cacheRate > 0 && totals.cacheRate < .001 ? '<0.1%' : rate.format(totals.cacheRate)}</dd></div>
         </dl>
       </section>
-      <button type="button" className="context-usage-preview usage-compression" aria-haspopup="dialog" disabled={busy} onClick={() => openCompression(true)}>
-        自动压缩 · {settings.mode === 'auto' ? capacity === null ? '窗口未知，暂不触发' : `达到 ${settings.trigger}% 时触发` : '已关闭'}
-        <ChevronRight size={13} className="context-usage-preview-arrow" aria-hidden="true" />
-      </button>
       <div className="usage-links">
-      <button type="button" className="context-usage-preview" aria-haspopup="dialog" disabled={busy} onClick={() => openCompression()}>
-        <Minimize2 size={14} aria-hidden="true" />压缩旧对话
+      <button type="button" className="context-usage-preview" aria-haspopup="dialog" disabled={busy} onClick={openCompression}>
+        <Minimize2 size={14} aria-hidden="true" />上下文压缩
+        {settings.mode === 'auto' && <span>{capacity === null ? '自动暂停' : `自动 ${settings.trigger}%`}</span>}
       </button>
       <button type="button" className="context-usage-preview" aria-haspopup="dialog" onClick={openPreview}>
         <Layers3 size={14} aria-hidden="true" />查看上下文预览

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { includedToolIds } from '../context/archives'
 import { participatingEntity, speakerSettings, activeInstance } from './scene-profile'
 import { planLine } from './processing'
 import { contextBudget } from '../contracts/compression'
@@ -54,7 +55,7 @@ export class SessionQuery {
     this.tools = new ToolStore(store.db)
   }
 
-  private contextGroups(session: Session) {
+  contextGroups(session: Session) {
     return versionToolGroups(session, new ReplyRelations(session, this.store.executions(session.id)), this.tools.groups(session.id, session.scene && session.entityId))
   }
 
@@ -293,7 +294,8 @@ export class SessionQuery {
       sessionModel: resolved?.model ?? null, hasCredential: !!resolved && this.dependencies.credentials.has(resolved.model.provider, resolved.connection.id),
       sessionThinking: resolved && { capability: modelThinking[resolved.profile.id], modelDefault: resolved.profile.thinkingLevel ?? null,
         sessionOverride: sessionThinkingOverride(speakerSettings(session)) ?? null, effective: resolved.model.thinkingLevel ?? null, issue: thinkingIssue(resolved.model) },
-      preview, contextUsage: { ...(resolved ? resolveContextWindow(resolved.model) : { contextWindow: null, source: 'unknown' as const }), ...(pendingId && { pendingId }), estimatedInputTokens: estimate?.total ?? null, tokensBySource: estimate?.tokensBySource ?? {} },
+      preview, contextUsage: { ...(resolved ? resolveContextWindow(resolved.model) : { contextWindow: null, source: 'unknown' as const }), ...(pendingId && { pendingId }), estimatedInputTokens: estimate?.total ?? null, tokensBySource: estimate?.tokensBySource ?? {},
+        toolGroupIds: preview.ok ? includedToolIds(preview.value) : [] },
       generation: { regenerate: target ? { messageId: target } : null, continue: continuation ? { messageId: continuation } : null,
         retry: latest && canRetry(latest) ? { runId: latest.id, result: latest.result, ...(latest.processing?.recovery === 'compression' ? { compressionFailed: true } : {}) } : null,
         resume: latest && retained ? { runId: latest.id, result: latest.result, issue: retained.issue } : null },

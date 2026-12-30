@@ -122,6 +122,11 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   }, [setError])
   const memoryWriteSet = useMemo(() => new Set(history.memoryWriteMessageIds), [history.memoryWriteMessageIds])
   const activity = useMemo(() => activityIndex(history), [history])
+  const summaries = useMemo(() => {
+    const activeIds = new Set(history.preview.ok ? history.preview.value.activeArchives : [])
+    return new Map(history.session.context.compression?.archives.flatMap(a => a.messageIds.length && activeIds.has(a.id)
+      ? [[a.messageIds.at(-1)!, a] as const] : []))
+  }, [history])
   const { runSteps, toolCalls } = state
   const liveActivity = useMemo(() => runSteps === history.runSteps && toolCalls === history.toolCalls
     ? activity : activityIndex({ runSteps, toolCalls }), [runSteps, toolCalls, history, activity])
@@ -188,14 +193,18 @@ export const ConversationTimeline = memo(function ConversationTimeline({ state, 
   }, [send, busy, activity, active?.runId, setEditor])
   // 只有当前运行所在行订阅流式正文和工具增量。用量回填不重建历史元素。
   const messages = useMemo(() => rows.slice(from).map(row => {
-    return <TimelineRow key={row.id} row={row} rowCount={rows.length}
+    const summary = row.message && summaries.get(row.message.id)
+    return <Fragment key={row.id}><TimelineRow row={row} rowCount={rows.length}
       state={history} destinations={destinations} copied={copiedMessageId === row.sourceKey}
       drawingJobs={drawings?.get(row.id)} activity={activity} memoryWriteSet={memoryWriteSet}
       {...{ busy, send, setError, readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage,
         setEditor, choose, follow, active, canSend, generationBlocked, statusPending, statusFailed, statusTurns,
         closeInlineEdit, copyMessage, outcome, ask }} />
+      {summary && <div className="message-date-divider"><span>已压缩 {summary.messageIds.length} 条消息 · <button type="button" className="text-button" aria-haspopup="dialog"
+        onClick={() => setEditor({ kind: 'compression', archiveId: summary.id })}>查看摘要</button></span></div>}
+    </Fragment>
   }), [
-    rows, from, history, destinations, copiedMessageId, drawings, activity, memoryWriteSet,
+    rows, from, history, destinations, copiedMessageId, drawings, activity, memoryWriteSet, summaries,
     busy, send, setError, readingLayout, perform, activeInlineEdit, setInlineEditId, lockedMessage, setEditor, choose, follow,
     active, canSend, generationBlocked, statusPending, statusFailed, statusTurns, closeInlineEdit, copyMessage, outcome, ask,
   ])

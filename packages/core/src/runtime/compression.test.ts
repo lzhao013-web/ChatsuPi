@@ -324,19 +324,77 @@ it('新成员只压缩在场时的有效历史，摘要不跨成员共享', asyn
   expect((await service.load(sessionId)).session!.messages).toHaveLength(3)
 })
 
-it('可选的工具归档以完整批次为单位，恢复后重新参与，原始结果不发给摘要模型', async () => {
-  const { sharedId, insert, send, configure, compress, preview, capturedInputs, service, target, planToolThenAnswer } = await conversation()
+it('短会话也可独立清理当前输入的完整工具批次，重新打开后能恢复，参与开关和执行记录不变', async () => {
+  const { sharedId, send, preview, capturedInputs, service, target, planToolThenAnswer, sessionId } = await conversation()
+  for (const id of ['excluded', 'included']) {
+    planToolThenAnswer([{ id, args: { operation: 'read', book: sharedId, key: 'pref' } }], '已记住')
+    await send('读取偏好')
+  }
+  const [first, last] = (await service.load(sessionId)).toolGroups
+  await service.command({ type: 'context.participation', ...await target(), groupIds: [first.id], messageIds: [], enabled: false })
+  await service.command({ type: 'tool.group', ...await target(), groupId: last.id, beforeMessageId: null, enabled: true })
+  const before = await service.load(sessionId), requests = capturedInputs.length
+  expect(before.contextUsage!.toolGroupIds).toEqual([last.id])
+  await service.command(chatCommandSchema.parse({ type: 'compression.cleanTools', ...await target(), groupIds: [last.id] }))
+  const after = await service.load(sessionId)
+  expect(after.contextUsage!.toolGroupIds).toEqual([])
+  expect(after.contextUsage!.estimatedInputTokens).toBe(before.contextUsage!.estimatedInputTokens! - before.contextUsage!.tokensBySource[last.id])
+  expect(after.toolGroups).toEqual(before.toolGroups)
+  expect(after.toolCalls).toEqual(before.toolCalls)
+  expect(after.session!.messages).toEqual(before.session!.messages)
+  expect(await preview()).not.toContain('included')
+  const archive = after.session!.context.compression!.archives[0]
+  expect(archive).toMatchObject({ model: null, messageIds: [], tools: [{ id: last.id, anchor: null }] })
+  await service.command({ type: 'compression.edit', ...await target(), archiveId: archive.id, text: null })
+  expect(await preview()).toContain('included')
+  expect((await service.load(sessionId)).contextUsage).toEqual(before.contextUsage)
+  expect(capturedInputs).toHaveLength(requests)
+})
+
+it('自动优先清理能达到目标时不请求摘要模型，手动压缩只替换对话原文', async () => {
+  const { sharedId, send, insert, configure, compress, preview, capturedInputs, service, planToolThenAnswer, sessionId, load } = await conversation()
   planToolThenAnswer([{ id: 'note-read', args: { operation: 'read', book: sharedId, key: 'pref' } }], '已记住')
   await send('读取偏好'); await insert('最新消息')
-  await configure('manual', [], { archiveTools: true })
-  expect(await preview()).toContain('note-read')
+  await configure('auto', [], { archiveTools: true, trigger: 100, target: 99 })
   const draft = await compress()
-  expect(draft.archive.tools).toHaveLength(1)
+  expect(draft.archive.tools).toEqual([])
   expect(capturedInputs.at(-1)).not.toContain('note-read')
-  await draft.apply()
-  expect(await preview()).not.toContain('note-read')
-  await service.command({ type: 'compression.edit', ...await target(), archiveId: draft.archive.id, text: null })
+  await draft.apply('已读取')
   expect(await preview()).toContain('note-read')
+  const before = await service.load(sessionId), requests = capturedInputs.length
+  const config = before.global
+  config.models[0].capabilities = { contextWindow: before.contextUsage!.estimatedInputTokens! }
+  config.runBudget = { requests: 1 }
+  await service.command({ type: 'global.save', config })
+  await send('继续')
+  expect(capturedInputs).toHaveLength(requests + 1)
+  expect(capturedInputs.at(-1)).not.toContain('note-read')
+  expect(capturedInputs.at(-1)).toContain('已读取')
+  expect((await load()).context.compression!.archives.at(-1)).toMatchObject({ automatic: true, model: null, messageIds: [] })
+})
+
+it.each([true, false])('自动清理开关为 %s，仍需摘要时按设置发送工具记录，清理和摘要可独立恢复', async archiveTools => {
+  const { service, sharedId, planToolThenAnswer, send, insert, configure, load, capturedInputs, preview, target, setStream } = await conversation()
+  planToolThenAnswer([{ id: 'retain-call', args: { operation: 'read', book: sharedId, key: 'pref' } }], '记住了')
+  await send('读取偏好')
+  await insert(old, '最近')
+  const config = (await service.load(null)).global
+  config.models[0].capabilities = { contextWindow: 2048 }
+  await service.command({ type: 'global.save', config })
+  await configure('auto', [], { archiveTools, trigger: 50, target: 20 })
+  setStream(() => responseStream(assistant('去城堡')))
+  await send('继续')
+  const archives = (await load()).context.compression!.archives
+  expect(archives).toHaveLength(archiveTools ? 2 : 1)
+  expect(capturedInputs.at(-2)).not.toContain('retain-call')
+  expect(capturedInputs.at(-1)?.includes('retain-call')).toBe(!archiveTools)
+  expect((await preview()).includes('retain-call')).toBe(!archiveTools)
+  expect(await preview()).not.toContain('早期线索')
+  if (archiveTools) {
+    await service.command({ type: 'compression.edit', ...await target(), archiveId: archives.find(a => !a.model)!.id, text: null })
+    expect(await preview()).toContain('retain-call')
+    expect(await preview()).not.toContain('早期线索')
+  }
 })
 
 it('多段手动压缩时记录全部段数的消息统计与变更明细', async () => {
@@ -364,7 +422,7 @@ it('多段手动压缩时记录全部段数的消息统计与变更明细', asyn
     startedAt: performance.now(), usage: { requests: 0, calls: 0, milliseconds: 0 }, changed: () => {},
   })
   expect(out.archives).toHaveLength(2)
-  expect(plan!.attempt.note).toMatch(/^分 2 段压缩 2 条消息，归档 0 组工具记录/)
+  expect(plan!.attempt.note).toBe(`分 2 段压缩 2 条消息，输入约 ${out.before} → ${out.after} Token`)
   expect(plan!.attempt.changes.map(c => ({ label: c.label, after: c.after }))).toEqual([
     { label: '历史压缩（第 1/2 段）', after: '第一段摘要' },
     { label: '历史压缩（第 2/2 段）', after: '第二段摘要' },

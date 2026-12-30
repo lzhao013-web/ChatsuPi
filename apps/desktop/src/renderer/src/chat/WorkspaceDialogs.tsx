@@ -33,7 +33,7 @@ export type Editor =
   | { kind: 'speech'; target: SpeechTarget }
   | { kind: 'illustration'; messageId: string; sessionId: string }
   | { kind: 'input-preview'; intent: RunIntent; fromUsage?: true }
-  | { kind: 'compression'; throughMessageId?: string; advanced?: boolean; fromUsage?: true }
+  | { kind: 'compression'; throughMessageId?: string; archiveId?: string; fromUsage?: true }
   | { kind: 'create'; initialSource?: CreateSource; scene?: Scene; initialDraft?: EntityDraft; initialModelId?: string }
   | { kind: 'official'; initialModelId?: string }
   | { kind: 'library'; sceneId?: string }

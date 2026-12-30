@@ -136,7 +136,7 @@ export type SessionChatState<Details extends WorkspaceDetails = WorkspaceDetails
   dismissedRunIds: string[]
   replySelections: readonly import('./reply-selection').ReplySelection[]
   selection: 'session'; session: Session; currentEntity: Entity; messageEntries: Record<string, MessageEntry>; unavailableSessionEntityId: null
-  sessionModel: ModelSettings | null; sessionThinking: SessionThinkingState | null; contextUsage: ContextWindowInfo & { pendingId?: string; estimatedInputTokens: number | null; tokensBySource: Record<string, number> }
+  sessionModel: ModelSettings | null; sessionThinking: SessionThinkingState | null; contextUsage: ContextWindowInfo & { pendingId?: string; estimatedInputTokens: number | null; tokensBySource: Record<string, number>; toolGroupIds: string[] }
 }
 export type ChatState<Details extends WorkspaceDetails = WorkspaceDetails> = SessionChatState<Details> | (ChatView & Pick<Details, 'toolCalls' | 'toolGroups'> & {
   session: null; currentEntity: null; sessionModel: null; sessionThinking: null; preview: null; contextUsage: null
@@ -250,6 +250,7 @@ export const chatCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('custom.create'), ...memberTarget, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), customMacros: customMacrosSchema.optional() }).strict(),
   z.object({ type: z.literal('custom.save'), ...memberTarget, entryId: id, name, text, enabled: z.boolean(), mode: moduleModeSchema, template: z.boolean().optional(), customMacros: customMacrosSchema.optional() }).strict(),
   z.object({ type: z.literal('custom.delete'), ...memberTarget, entryId: id }).strict(),
+  z.strictObject({ type: z.literal('compression.cleanTools'), ...sessionTarget, groupIds: z.array(id).min(1) }),
   z.strictObject({ type: z.literal('compression.configure'), ...sessionTarget, settings: compressionSettingsSchema, protectedIds: z.array(id) }),
   z.strictObject({ type: z.literal('compression.generate'), ...sessionTarget, jobId: id, archiveId: id.optional(), throughMessageId: id.optional() })
     .refine(value => !value.archiveId || !value.throughMessageId, '不能同时指定历史摘要和压缩范围'),

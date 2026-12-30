@@ -1,5 +1,6 @@
 import { defaultCompression, type ChatCommand, type ChatResult, type HistoryArchive, type Session } from '../contracts/chat'
-import { saveArchive } from '../context/archives'
+import { saveArchive, toolArchive } from '../context/archives'
+import type { ContextToolGroup } from '../contracts/tools'
 import type { ChatStore } from '../storage/chat-store'
 import type { ChatDependencies } from './chat-dependencies'
 import type { Scenes } from './scenes'
@@ -54,7 +55,18 @@ export class CompressionCommands {
     this.drafts.set(jobId, { sessionId: session.id, member: entity.id, version: session.version, revision: global.revision, entityRevision: entity.revision, archives })
     return { kind: 'compression', archives, before, after }
   }
-  command(session: Session, command: Exclude<Command, { type: 'compression.cancel' }>): ChatResult | Promise<ChatResult> {
+  cleanTools(session: Session, groups: ContextToolGroup[], groupIds: string[]): ChatResult {
+    this.assertIdle(session.id)
+    const selected = new Set(groupIds)
+    const tools = groups.filter(g => selected.has(g.id) && g.enabled && !g.otherVersion)
+      .map(g => ({ id: g.id, anchor: g.beforeMessageId }))
+    if (session.settings.toolHistoryMode === 'none' || tools.length !== selected.size) throw new Error('工具记录已变化，请重新检查上下文。')
+    session.context.compression ??= { settings: defaultCompression, protectedIds: [], archives: [] }
+    saveArchive(session, toolArchive(tools, false))
+    this.store.saveSession(session)
+    return { kind: 'done' }
+  }
+  command(session: Session, command: Exclude<Command, { type: 'compression.cancel' | 'compression.cleanTools' }>): ChatResult | Promise<ChatResult> {
     this.assertIdle(session.id)
     const state = session.context.compression
     if (command.type === 'compression.generate') {

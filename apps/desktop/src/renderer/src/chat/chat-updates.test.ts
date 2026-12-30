@@ -24,7 +24,7 @@ function snapshot() {
 
 it('延迟计数只更新对应的工作区快照，不覆盖其他会话或同一会话的新估算', () => {
   const state = snapshot()
-  state.contextUsage = { contextWindow: 500, source: 'manual', estimatedInputTokens: null, tokensBySource: {}, pendingId: 'current' }
+  state.contextUsage = { contextWindow: 500, source: 'manual', estimatedInputTokens: null, tokensBySource: {}, toolGroupIds: [], pendingId: 'current' }
   const ready = { type: 'context.usage' as const, sessionId: run.sessionId, pendingId: 'current', estimate: { total: 31, tokensBySource: { a: 31 } } }
   expect(applyWorkspaceUpdate(state, { ...ready, sessionId: 'other' })).toBe(state)
   expect(applyWorkspaceUpdate(state, { ...ready, pendingId: 'previous' })).toBe(state)

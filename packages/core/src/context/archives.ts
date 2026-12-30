@@ -1,9 +1,17 @@
-import { createHash } from 'node:crypto'
-import type { ContextItem, HistoryArchive, ResolvedContext, Session } from '../contracts/chat'
+import { createHash, randomUUID } from 'node:crypto'
+import type { CompiledContext, ContextItem, HistoryArchive, ResolvedContext, Session } from '../contracts/chat'
 import { compressionSegments } from '../contracts/compression'
 import type { ContextToolGroup } from '../contracts/tools'
 
 export const archiveLabel = (count: number) => `历史摘要 · ${count} 条`
+
+export function includedToolIds(compiled: CompiledContext) {
+  return [...new Set(compiled.messages.flatMap(message => message.toolGroupId ? [message.toolGroupId] : []))]
+}
+
+export function toolArchive(tools: HistoryArchive['tools'], automatic: boolean): HistoryArchive {
+  return { id: randomUUID(), createdAt: new Date().toISOString(), automatic, messageIds: [], tools, digest: archiveDigest([]), model: null, text: '' }
+}
 
 export function archiveDigest(items: ContextItem[]) {
   const hash = createHash('sha256')
@@ -36,7 +44,9 @@ export function projectArchives(resolved: ResolvedContext, session: Session, gro
         position: null, excluded: null, issue: null, defaultText: null, defaultMode: null })
       resolved.order.splice(resolved.order.indexOf(sources[0].entryId), 0, entryId)
     }
-    const hidden = archive.tools.filter(({ id, anchor }) => byGroup.get(id)?.beforeMessageId === anchor && byMessage.has(anchor))
+    // 单独清理的批次只跟随工具本身的位置，不受最近保留条数或原文压缩状态影响。
+    const hidden = archive.tools.filter(({ id, anchor }) => byGroup.get(id)?.beforeMessageId === anchor &&
+      (!sources.length || (anchor !== null && byMessage.has(anchor))))
     if (hidden.length) (resolved.archivedTools ??= []).push(...hidden.map(g => g.id))
     if (sources.length || hidden.length) (resolved.activeArchives ??= []).push(archive.id)
   }

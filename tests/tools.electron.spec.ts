@@ -4332,6 +4332,61 @@ test('多人会话从此条后删除会排除其他成员被删回复的工具�
   expect(after.toolCalls).toEqual(before.toolCalls)
 })
 
+test('上下文压缩独立清理工具记录，色带、剩余用量和撤销与实际输入一致', async () => {
+  const { id } = await setup()
+  await edit(id, { type: 'message.insert', role: 'user', text: '稍后核对文件。'.repeat(20) })
+  responsePlan = ['tool', 'tool', 'answer']; batchSize = 2
+  const run = await runWithApproval(id, true)
+  const config = run.global
+  config.models.find(m => m.id === run.session!.settings.modelProfileId)!.capabilities = { contextWindow: 4096 }
+  await command({ type: 'global.save', config: { ...config, appearance: { theme: 'dark', background: await darkBackground() } } })
+  const original = (await load(id)).contextUsage!
+  const estimated = original.toolGroupIds.reduce((n, group) => n + original.tokensBySource[group], 0)
+  expect(estimated).toBeGreaterThan(0)
+  await page.reload(); await openSession(page, '工具验收会话')
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(480, 640))
+  await page.setViewportSize({ width: 480, height: 640 })
+  await page.locator('.context-usage-trigger').click()
+  await page.getByRole('button', { name: '上下文压缩', exact: true }).press('Enter')
+  const dialog = page.getByRole('dialog', { name: '上下文压缩' })
+  await expect(dialog).toHaveAttribute('data-theme', 'dark')
+  const clean = dialog.getByRole('button', { name: '清理', exact: true })
+  const bar = dialog.locator('.input-preview-rail [data-source="tools"]')
+  await expect(dialog.getByRole('button', { name: '压缩', exact: true })).toBeDisabled()
+  await expect(dialog.getByText(`预计释放 ${estimated.toLocaleString('zh-CN')} Token`, { exact: false })).toBeVisible()
+  await expect(bar).toBeVisible()
+  const count = requests.length
+  await captureWindow(app, test.info().outputPath('tools-before.png'))
+  await clean.press('Enter')
+  await expect(dialog.getByRole('status')).toContainText('已清理 2 组工具记录')
+  await expect(dialog.getByRole('status')).toContainText(`节省约 ${estimated.toLocaleString('zh-CN')} Token`)
+  await expect(bar).toBeHidden()
+  await expect(clean).toBeDisabled()
+  const after = await load(id)
+  expect(after.contextUsage!.estimatedInputTokens).toBe(original.estimatedInputTokens! - estimated)
+  expect(after.toolGroups).toEqual(run.toolGroups)
+  expect(after.toolCalls).toEqual(run.toolCalls)
+  expect(after.session!.messages).toEqual(run.session!.messages)
+  await captureWindow(app, test.info().outputPath('tools-after.png'))
+  await dialog.getByRole('button', { name: '撤销' }).press('Enter')
+  await expect(bar).toBeVisible()
+  expect((await load(id)).contextUsage).toEqual(original)
+  expect(requests).toHaveLength(count)
+  await dialog.getByText('高级设置', { exact: true }).press('Enter')
+  await dialog.getByLabel('最近保留原文（条）').fill('1')
+  await dialog.getByLabel('摘要指令').focus()
+  await expect(dialog.getByLabel('摘要指令')).toBeInViewport()
+  await page.keyboard.press('ControlOrMeta+s')
+  await expect(dialog.getByText('已保存当前成员的压缩设置。')).toBeVisible()
+  responsePlan = ['answer']; answerText = '核对文件'
+  await dialog.getByRole('button', { name: '压缩', exact: true }).press('Enter')
+  await expect(dialog.getByText('已压缩 1 条消息')).toBeVisible()
+  await expect(bar).toBeVisible()
+  await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '查看摘要' }).scrollIntoViewIfNeeded()
+  await captureWindow(app, test.info().outputPath('summary-divider.png'))
+})
+
 test('批量整理按完整工具批次排除、恢复，保留聊天消息、历史位置和运行记录', async () => {
   const { id } = await setup()
   responsePlan = ['tool', 'tool', 'answer']; batchSize = 2
